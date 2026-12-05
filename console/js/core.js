@@ -51,6 +51,7 @@
 
   QT.pages = [
     { id: "overview", label: "总览", icon: "▦", title: "总览驾驶舱", sub: "净值、盈亏、持仓、策略与通讯一屏总览" },
+    { id: "flow", label: "业务流", icon: "⌗", title: "系统业务流", sub: "全局架构、端到端业务流与实时节点状态" },
     { id: "market", label: "行情", icon: "⌁", title: "行情与图表", sub: "四品种自选、多周期 K 线、指标与点差" },
     { id: "account", label: "账户", icon: "▤", title: "账户与持仓", sub: "保证金、净敞口、相关性与持仓明细" },
     { id: "trade", label: "交易", icon: "⇄", title: "订单与交易", sub: "手动下单、风险预览、订单簿与一键全平" },

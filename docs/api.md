@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.5.0）
+# QT Console BFF API（v0.6.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -91,7 +91,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -104,7 +104,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.5.0", "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.6.0", "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,

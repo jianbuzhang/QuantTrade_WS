@@ -145,6 +145,161 @@
       "</div>";
   }
 
+  // ------------------------------------------------------------------ flow
+  function flowStatus(level) {
+    return {
+      ok: ["正常", "b-green"],
+      warn: ["注意", "b-gold"],
+      down: ["异常", "b-red"],
+      sim: ["模拟", "b-blue"],
+      off: ["未启用", "b-gray"]
+    }[level] || ["未启用", "b-gray"];
+  }
+
+  function flowNode(opts) {
+    const st = flowStatus(opts.level);
+    const dot = opts.level === "ok" ? "ok" : opts.level === "warn" ? "warn" : opts.level === "down" ? "danger" : "muted";
+    return '<a class="flow-node status-' + opts.level + '" href="' + opts.href + '" title="' + F.esc(opts.desc) + '">' +
+      '<div class="node-head"><span class="dot ' + dot + '"></span><b>' + F.esc(opts.title) + '</b><span class="badge ' + st[1] + '">' + st[0] + '</span></div>' +
+      '<p>' + F.esc(opts.desc) + '</p>' +
+      '<div class="node-metrics">' + opts.metrics.map(x => '<span>' + x + '</span>').join('') + '</div>' +
+      '<div class="node-foot">' + F.esc(opts.action) + ' →</div>' +
+    '</a>';
+  }
+
+  function flow(s) {
+    const c = s.connectivity, a = s.account, r = s.risk, u = r.usage;
+    const st = s.system.storage || {};
+    const q = s.quotes;
+    const running = s.strategies.filter(x => x.status === "running").length;
+    const p0 = s.alerts.filter(x => x.level === "P0" && !x.acknowledged).length;
+    const online = QT.state.apiOnline;
+    const dataLevel = !online ? "off" : (c.gateway === "online" && c.tick_age_s <= 2) ? "ok" : c.tick_age_s <= 5 ? "warn" : "down";
+    const storeLevel = st.persisted ? "ok" : "warn";
+    const strategyLevel = running > 0 ? "ok" : "warn";
+    const riskLevel = r.kill_switch ? "down" : u.risk_used_pct >= 70 ? "warn" : "ok";
+    const execLevel = c.gateway === "online" ? "ok" : "warn";
+    const accountLevel = a.margin_level > 200 ? "ok" : "warn";
+    const consoleLevel = online ? "ok" : "off";
+    const overall = !online ? "warn" : r.kill_switch ? "down" : dataLevel;
+    const overallSt = flowStatus(overall);
+    const overallDot = overall === "ok" ? "ok" : overall === "warn" ? "warn" : overall === "down" ? "danger" : "muted";
+    const streamLabel = QT.state.stream === "live" ? "SSE 实时" : online ? "轮询" : "离线";
+    const pnl = s.strategies.reduce((sum, x) => sum + x.pnl, 0);
+    const fills = s.orders.filter(o => o.status === "FILLED").length;
+    const sizeKb = (Number(st.size_bytes || 0) / 1024).toFixed(1);
+    const auditCount = st.audit_events != null ? st.audit_events : s.audit.length;
+
+    function stage(no, title, sub, nodes, arrow) {
+      return '<div class="flow-stage">' +
+        '<div class="stage-head"><span class="stage-no">' + no + '</span><div><b>' + title + '</b><small>' + sub + '</small></div></div>' +
+        '<div class="stage-nodes">' + nodes.join('') + '</div>' +
+      '</div>' +
+      (arrow ? '<div class="stage-arrow"><span>↓</span>' + arrow + '</div>' : '');
+    }
+
+    return '<div class="flow-summary">' +
+        '<div class="flow-summary-main"><span class="dot ' + overallDot + '"></span><div><small>整体状态</small><b class="' + (overall === "ok" ? "pos" : overall === "down" ? "neg" : "warn-text") + '">' + overallSt[0] + '</b></div></div>' +
+        '<div><small>数据延迟</small><b>' + c.tick_age_s + ' s</b></div>' +
+        '<div><small>风险占用</small><b>' + F.pct(u.risk_used_pct, 0) + '</b></div>' +
+        '<div><small>审计事件</small><b>' + auditCount + '</b></div>' +
+        '<div><small>实时模式</small><b>' + streamLabel + '</b></div>' +
+        '<div class="flow-updated">更新 ' + F.ts(s.meta.server_time) + ' · SIM 模拟</div>' +
+      '</div>' +
+      '<div class="flow-legend">' +
+        '<span><i class="dot ok"></i>正常</span>' +
+        '<span><i class="dot warn"></i>注意</span>' +
+        '<span><i class="dot danger"></i>异常</span>' +
+        '<span><i class="dot muted"></i>模拟 / 未启用</span>' +
+        '<span class="flow-hint">点击任意节点跳转到对应板块；节点状态随 SSE/轮询更新</span>' +
+      '</div>' +
+      stage('01', '数据接入', '数据源 → 采集治理 → 存储 / 特征', [
+        flowNode({
+          title: '数据源', href: '#/market', level: dataLevel,
+          desc: 'MT5 / Dukascopy / 宏观日历 / 关联资产',
+          metrics: ['4 品种', 'XAU ' + F.price(q.XAUUSD.bid, 2), 'Tick ' + c.tick_age_s + 's'],
+          action: '进入行情'
+        }),
+        flowNode({
+          title: '采集与治理', href: '#/connectivity', level: dataLevel,
+          desc: 'Tick / Bar 采集、清洗、时区与 DST 校准',
+          metrics: ['WS ' + c.ws_latency_ms + 'ms', '心跳 ' + c.heartbeat_ms + 'ms', 'UTC'],
+          action: '查看通讯'
+        }),
+        flowNode({
+          title: '存储 / 特征', href: '#/settings', level: storeLevel,
+          desc: 'SQLite 状态快照 + Feature Store（规划）',
+          metrics: [st.mode || 'memory', sizeKb + ' KB', auditCount + ' 审计'],
+          action: '存储设置'
+        })
+      ], '标准化 / 特征快照') +
+      stage('02', '研究决策', '因子研究 → 策略 / 组合 → 风控', [
+        flowNode({
+          title: '因子研究', href: '#/strategies', level: 'sim',
+          desc: '因子挖掘、IC 检验、回测与验证（研究流水线规划中）',
+          metrics: ['12 因子', s.strategies.length + ' 策略', '模拟研究'],
+          action: '查看策略'
+        }),
+        flowNode({
+          title: '策略 / 组合', href: '#/strategies', level: strategyLevel,
+          desc: 'S1 趋势突破 / S2 伦敦 ORB / S3 均值回归',
+          metrics: [running + ' 运行', F.money(pnl, true), '风险预算'],
+          action: '策略中心'
+        }),
+        flowNode({
+          title: '风控', href: '#/risk', level: riskLevel,
+          desc: '预交易检查、相关性风险桶、熔断与 Kill Switch',
+          metrics: [F.pct(u.risk_used_pct, 0), 'Kill ' + (r.kill_switch ? 'ON' : 'OFF'), F.pct(u.risk_bucket_pct)],
+          action: '风险中心'
+        })
+      ], '信号 / 目标仓位 / 风控审批') +
+      stage('03', '交易执行', 'OMS → MT5 经纪商 → 成交回报', [
+        flowNode({
+          title: '执行 / OMS', href: '#/trade', level: execLevel,
+          desc: '订单状态机、幂等、部分成交、价格保护',
+          metrics: [s.orders.length + ' 订单', c.order_latency_p50 + 'ms', '幂等 ON'],
+          action: '订单与交易'
+        }),
+        flowNode({
+          title: 'MT5 经纪商', href: '#/connectivity', level: execLevel,
+          desc: 'MT5 网关、心跳、成交回报与重连',
+          metrics: [c.gateway === 'online' ? '在线' : '降级', c.heartbeat_ms + 'ms', c.reject_rate_pct + '% 拒单'],
+          action: '通讯监控'
+        }),
+        flowNode({
+          title: '成交回报', href: '#/logs', level: dataLevel,
+          desc: '成交、滑点、对账与审计事件',
+          metrics: [fills + ' 成交', c.slippage_pips + ' pips', '对账 OK'],
+          action: '审计日志'
+        })
+      ], '订单 / 成交 / 对账') +
+      stage('04', '账户与反馈', '账户 / 持仓 → 审计 / 监控 → 控制台', [
+        flowNode({
+          title: '账户 / 持仓', href: '#/account', level: accountLevel,
+          desc: '净值、保证金、敞口、相关性矩阵',
+          metrics: [F.money(a.equity), s.positions.length + ' 持仓', F.pct(a.margin_level, 0)],
+          action: '账户与持仓'
+        }),
+        flowNode({
+          title: '审计 / 监控', href: '#/logs', level: storeLevel,
+          desc: '追加式审计、告警、执行质量与回放',
+          metrics: [auditCount + ' 条', 'P0 ' + p0, '持久化'],
+          action: '监控与审计'
+        }),
+        flowNode({
+          title: '控制台', href: '#/settings', level: consoleLevel,
+          desc: '10 页可视化、登录解锁、人工干预与设置',
+          metrics: ['10 页', streamLabel, QT.auth.canTrade() ? '交易中' : '只读'],
+          action: '控制台设置'
+        })
+      ]) +
+      '<div class="flow-feedback">' +
+        '<div class="fb-head">人工干预闭环</div>' +
+        '<div class="fb-flow">控制台 → 登录解锁 → 手动下单 / 平仓 / 策略启停 / Kill Switch → 风控审批 → 审计</div>' +
+        '<div class="fb-note">控制台不是交易后门：所有人工操作与策略订单走同一条风控、OMS、幂等与审计链路。</div>' +
+      '</div>';
+  }
+
   // ------------------------------------------------------------------ market
   function market(s) {
     const q = s.quotes[QT.state.symbol] || s.quotes.XAUUSD;
@@ -470,7 +625,7 @@
         card("文档与入口", '<div class="doc-links">' +
           '<a href="/docs" target="_blank" rel="noopener"><b>API 文档</b><span>Swagger UI · 在线调试</span></a>' +
           '<a href="/design" target="_blank" rel="noopener"><b>设计方案</b><span>架构 / 风控 / 控制台 / 图集</span></a>' +
-          '<a href="/tasks" target="_blank" rel="noopener"><b>开发任务清单</b><span>15 Epic / 123 任务</span></a>' +
+          '<a href="/tasks" target="_blank" rel="noopener"><b>开发任务清单</b><span>15 Epic / 124 任务</span></a>' +
           '<a href="/api/v1/health" target="_blank" rel="noopener"><b>健康检查</b><span>JSON · 状态与版本</span></a>' +
           '<a href="/api/v1/config" target="_blank" rel="noopener"><b>运行配置</b><span>合约 / 风控 / 成本</span></a>' +
         "</div>", "", "col-5") +
@@ -489,7 +644,7 @@
       "</div>";
   }
 
-  QT.views = { overview, market, account, trade, strategies, risk, connectivity, logs, settings };
+  QT.views = { overview, flow, market, account, trade, strategies, risk, connectivity, logs, settings };
 
   QT.views.after = function (page) {
     const s = QT.state.snapshot;
