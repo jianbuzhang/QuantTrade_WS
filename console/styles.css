@@ -636,3 +636,8 @@ body.light .table tbody tr:hover td { background: rgba(20, 50, 90, .03); }
   .storage-grid { grid-template-columns: repeat(2, 1fr); }
   .storage-item.path { grid-column: span 2; }
 }
+
+/* audit replay */
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 10px; color: var(--dim); flex-wrap: wrap; }
+.pager-actions { display: flex; gap: 6px; }
+.audit-json { margin: 0; padding: 10px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-family: var(--mono); font-size: 10px; line-height: 1.6; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-all; }

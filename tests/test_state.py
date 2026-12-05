@@ -243,3 +243,34 @@ def test_state_persists_across_instances(tmp_path) -> None:
     assert any(o["client_order_id"] == "PERSIST-1" for o in second.orders)
     assert second.store is not None
     assert second.store.stats()["persisted"] is True
+
+
+def test_audit_query_memory_fallback() -> None:
+    st = fresh()
+    result = st.audit_query(limit=10, action="SESSION")
+    assert result["total"] >= 1
+    assert all(a["action"].startswith("SESSION") for a in result["items"])
+
+
+def test_audit_persists_across_instances(tmp_path) -> None:
+    db = tmp_path / "audit_state.sqlite3"
+    first = TradingState(persist=True, db_path=str(db))
+    q = first.quotes["XAUUSD"]
+    req = OrderCreateRequest(
+        **valid_gold_order(
+            first,
+            type="limit",
+            price=round(q["bid"] - 10, 2),
+            sl=round(q["bid"] - 20, 2),
+            tp=round(q["bid"] + 10, 2),
+        ).model_dump(),
+        client_order_id="AUDIT-PERSIST-1",
+    )
+    first.place(req)
+
+    second = TradingState(persist=True, db_path=str(db))
+    result = second.audit_query(limit=50, action="ORDER")
+    assert result["total"] >= 1
+    assert any(a["action"] in ("ORDER_PLACED", "ORDER_FILLED") for a in result["items"])
+    assert second.store is not None
+    assert second.store.stats()["audit_events"] >= 1

@@ -72,6 +72,13 @@
     logout: () => request("/auth/logout", { method: "POST" }),
     mode: () => (online ? "api" : "offline"),
     snapshot: () => withFallback(() => request("/snapshot"), () => QTMock.snapshot()),
+    audit: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/audit" + (qs ? "?" + qs : "")),
+        () => QTMock.auditQuery(params || {})
+      );
+    },
     candles: (symbol, tf) => withFallback(
       () => request("/candles?symbol=" + encodeURIComponent(symbol) + "&tf=" + encodeURIComponent(tf)),
       () => QTMock.candles(symbol, tf, 90)

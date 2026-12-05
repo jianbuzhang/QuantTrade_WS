@@ -18,6 +18,7 @@
     const raw = (location.hash || "#/overview").replace(/^#\/?/, "");
     const page = QT.pages.some(p => p.id === raw) ? raw : "overview";
     QT.state.page = page;
+    if (page === "logs") QT.state.auditData.loaded = false;
     render();
     if (page === "market" && !QT.state.candles) loadCandles();
   }
@@ -75,7 +76,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.4.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.5.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -156,6 +157,38 @@
       if (!silent) QT.ui.toast("刷新失败：" + e.message, "error");
     }
   }
+
+  async function loadAudit(resetOffset) {
+    const a = QT.state.auditData;
+    const focusLogs = !!(document.activeElement && document.activeElement.matches('[data-filter="logs-q"]'));
+    if (resetOffset) a.offset = 0;
+    if (a.loading) return;
+    a.loading = true;
+    try {
+      const res = await QTApi.audit({
+        limit: a.limit,
+        offset: a.offset,
+        action: QT.state.logsFilter.action,
+        q: QT.state.logsFilter.q
+      });
+      a.items = res.items || [];
+      a.total = res.total || 0;
+      a.offset = res.offset || 0;
+      a.loaded = true;
+      a.loading = false;
+      if (QT.state.page === "logs") render();
+      if (focusLogs) {
+        const el = document.querySelector('[data-filter="logs-q"]');
+        if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+      }
+    } catch (e) {
+      a.loading = false;
+      a.loaded = true;
+      if (QT.state.page === "logs") render();
+      QT.ui.toast("审计加载失败：" + e.message, "error");
+    }
+  }
+  QT.loadAudit = loadAudit;
 
   function startPolling() {
     if (pollTimer) clearInterval(pollTimer);
@@ -560,15 +593,41 @@
     });
   }
 
-  function exportAudit() {
-    const s = QT.state.snapshot;
-    if (!s) return;
-    const rows = [["id", "ts", "action", "entity", "actor", "detail", "request_id"]].concat(
-      s.audit.map(a => [a.id, a.ts, a.action, a.entity, a.actor, a.detail, a.request_id])
-    );
-    const csv = rows.map(r => r.map(x => '"' + String(x == null ? "" : x).replace(/"/g, '""') + '"').join(",")).join("\r\n");
-    QT.download("qt-audit-" + new Date().toISOString().slice(0, 10) + ".csv", "\ufeff" + csv, "text/csv;charset=utf-8");
-    QT.ui.toast("审计日志已导出", "success");
+  function showAuditDetail(id) {
+    const item = QT.state.auditData.items.find(x => x.id === id);
+    if (!item) return;
+    QT.ui.modal({
+      title: "审计事件详情",
+      body: '<div class="confirm-grid">' +
+        '<div><span>事件 ID</span><b>' + F.esc(item.id) + "</b></div>" +
+        '<div><span>时间</span><b>' + F.esc(item.ts) + "</b></div>" +
+        '<div><span>动作</span><b>' + F.esc(item.action) + "</b></div>" +
+        '<div><span>实体</span><b>' + F.esc(item.entity) + "</b></div>" +
+        '<div><span>操作者</span><b>' + F.esc(item.actor) + "</b></div>" +
+        '<div><span>请求 ID</span><b>' + F.esc(item.request_id) + "</b></div>" +
+        "</div>" +
+        '<label class="modal-label">原始事件</label><pre class="audit-json">' + F.esc(JSON.stringify(item, null, 2)) + "</pre>",
+      confirmText: "关闭",
+      onConfirm: async () => {}
+    });
+  }
+
+  async function exportAudit() {
+    try {
+      const res = await QTApi.audit({
+        limit: 500, offset: 0,
+        action: QT.state.logsFilter.action,
+        q: QT.state.logsFilter.q
+      });
+      const rows = [["id", "ts", "action", "entity", "actor", "detail", "request_id"]].concat(
+        (res.items || []).map(a => [a.id, a.ts, a.action, a.entity, a.actor, a.detail, a.request_id])
+      );
+      const csv = rows.map(r => r.map(x => '"' + String(x == null ? "" : x).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+      QT.download("qt-audit-" + new Date().toISOString().slice(0, 10) + ".csv", "\ufeff" + csv, "text/csv;charset=utf-8");
+      QT.ui.toast("审计日志已导出（最多 500 条）", "success");
+    } catch (e) {
+      QT.ui.toast("导出失败：" + e.message, "error");
+    }
   }
 
   function setTheme(theme) {
@@ -637,6 +696,19 @@
         return;
       }
       if (action === "export-audit") { exportAudit(); return; }
+      if (action === "audit-prev") {
+        const a = QT.state.auditData;
+        a.offset = Math.max(0, a.offset - a.limit);
+        loadAudit(false);
+        return;
+      }
+      if (action === "audit-next") {
+        const a = QT.state.auditData;
+        if (a.offset + a.limit < a.total) { a.offset += a.limit; loadAudit(false); }
+        return;
+      }
+      if (action === "audit-refresh") { loadAudit(false); return; }
+      if (action === "audit-detail") { showAuditDetail(el.getAttribute("data-id")); return; }
       if (action === "set-theme") { setTheme(el.getAttribute("data-theme")); return; }
     });
 
@@ -664,7 +736,7 @@
       if (t.matches('[data-setting="refresh"]')) { setRefresh(t.value); return; }
       if (t.matches('[data-filter="logs-action"]')) {
         QT.state.logsFilter.action = t.value;
-        render();
+        loadAudit(true);
         return;
       }
     });
@@ -680,7 +752,7 @@
       if (t.matches('[data-filter="logs-q"]')) {
         QT.state.logsFilter.q = t.value;
         clearTimeout(logsTimer);
-        logsTimer = setTimeout(render, 250);
+        logsTimer = setTimeout(() => loadAudit(true), 250);
         return;
       }
       if (t.matches('[data-action="toggle-indicator"]')) {

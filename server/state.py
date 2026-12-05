@@ -6,6 +6,7 @@ idempotent submit -> position / audit.
 """
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
@@ -47,8 +48,18 @@ class TradingState:
         self.market = MarketSimulator()
         self.started_at = time.time()
         self.store = StateStore(db_path) if persist else None
-        if not self._restore():
+        if self._restore():
+            self._backfill_audit()
+        else:
             self.reset()
+
+    def _backfill_audit(self) -> None:
+        if not self.store:
+            return
+        # Keep the append-only audit table in sync with the state snapshot that
+        # was created before the audit table existed.
+        for entry in reversed(self.audit[-1000:]):
+            self.store.append_audit(entry)
 
     # ------------------------------------------------------------- persistence
     def _restore(self) -> bool:
@@ -311,22 +322,45 @@ class TradingState:
         return f"{prefix}-{self._seq}"
 
     def _audit(self, action: str, entity: str, detail: str, actor: str = "demo.trader") -> str:
-        audit_id = f"AUD-{self._audit_seq:05d}"
-        self._audit_seq += 1
-        self.audit.insert(
-            0,
-            {
-                "id": audit_id,
-                "ts": _utc(),
-                "actor": actor,
-                "action": action,
-                "entity": entity,
-                "detail": detail,
-                "request_id": f"REQ-{uuid.uuid4().hex[:8].upper()}",
-            },
-        )
+        audit_id = f"AUD-{uuid.uuid4().hex[:12].upper()}"
+        entry = {
+            "id": audit_id,
+            "ts": _utc(),
+            "actor": actor,
+            "action": action,
+            "entity": entity,
+            "detail": detail,
+            "request_id": f"REQ-{uuid.uuid4().hex[:8].upper()}",
+        }
+        self.audit.insert(0, entry)
         self.audit = self.audit[:1000]
+        if self.store:
+            self.store.append_audit(entry)
         return audit_id
+
+    def audit_query(
+        self,
+        limit: int = 25,
+        offset: int = 0,
+        action: str | None = None,
+        q: str | None = None,
+    ) -> dict[str, Any]:
+        if self.store:
+            return self.store.query_audit(limit, offset, action, q)
+        rows = [dict(a) for a in self.audit]
+        if action and action != "all":
+            rows = [a for a in rows if str(a.get("action", "")).startswith(action)]
+        if q:
+            needle = q.lower()
+            rows = [a for a in rows if needle in json.dumps(a, ensure_ascii=False).lower()]
+        total = len(rows)
+        return {
+            "items": rows[offset : offset + limit],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "filters": {"action": action or "all", "q": q or ""},
+        }
 
     def _refresh_quotes(self) -> None:
         self.quotes = self.market.quotes()
@@ -512,6 +546,7 @@ class TradingState:
                 {"name": "SSE 实时推送", "status": "ready", "detail": "1.5s 快照流，断线降级轮询"},
                 {"name": "审计追踪", "status": "ready", "detail": "订单 / 策略 / 风控 / 设置"},
                 {"name": "审计持久化", "status": "ready", "detail": "SQLite 状态快照，重启保留"},
+                {"name": "审计回放", "status": "ready", "detail": "分页 / 搜索 / 详情 / CSV"},
                 {"name": "离线演示", "status": "ready", "detail": "file:// 打开自动降级"},
                 {"name": "WebSocket 推送", "status": "planned", "detail": "后续迭代（当前 SSE 已上线）"},
                 {"name": "实盘接入", "status": "locked", "detail": "需完成 G4/G5 关卡"},
@@ -524,6 +559,7 @@ class TradingState:
                 {"method": "POST", "path": "/api/v1/orders/{id}/modify", "desc": "修改限价单"},
                 {"method": "POST", "path": "/api/v1/positions/{id}/close", "desc": "平仓 / 部分平仓"},
                 {"method": "GET", "path": "/api/v1/stream", "desc": "SSE 实时快照"},
+                {"method": "GET", "path": "/api/v1/audit", "desc": "审计分页 / 搜索"},
                 {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
                 {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
                 {"method": "GET", "path": "/docs", "desc": "Swagger UI"},

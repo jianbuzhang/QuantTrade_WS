@@ -1,8 +1,10 @@
-"""SQLite persistence for the console state (demo).
+"""SQLite persistence for the console state and append-only audit (demo).
 
-A single-row JSON document is enough for the current simulation: account,
-positions, orders, strategies, alerts and audit are saved atomically after each
-write operation. Production would use normalized tables + append-only audit.
+- `state`: single-row JSON document for fast restore of the simulated account.
+- `audit_events`: append-only audit rows, queryable with filters and pagination.
+
+Production would use normalized trading tables, migrations, backups and an
+immutable audit pipeline; this module is intentionally small for the demo.
 """
 from __future__ import annotations
 
@@ -40,7 +42,20 @@ class StateStore:
                 "payload TEXT NOT NULL, "
                 "updated_at TEXT NOT NULL)"
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS audit_events ("
+                "id TEXT PRIMARY KEY, "
+                "ts TEXT NOT NULL, "
+                "actor TEXT, "
+                "action TEXT, "
+                "entity TEXT, "
+                "detail TEXT, "
+                "request_id TEXT)"
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_events(ts DESC)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action)")
 
+    # ------------------------------------------------------------- state
     def save(self, payload: dict[str, Any]) -> None:
         text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         stamp = _now()
@@ -65,7 +80,78 @@ class StateStore:
     def clear(self) -> None:
         with self.lock, self._connect() as conn:
             conn.execute("DELETE FROM state WHERE id = 1")
+            conn.execute("DELETE FROM audit_events")
 
+    # ------------------------------------------------------------- audit
+    def append_audit(self, entry: dict[str, Any]) -> None:
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO audit_events (id, ts, actor, action, entity, detail, request_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    entry.get("id"),
+                    entry.get("ts"),
+                    entry.get("actor"),
+                    entry.get("action"),
+                    entry.get("entity"),
+                    entry.get("detail"),
+                    entry.get("request_id"),
+                ),
+            )
+
+    def audit_count(self) -> int:
+        with self.lock, self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()
+        return int(row[0]) if row else 0
+
+    def query_audit(
+        self,
+        limit: int = 25,
+        offset: int = 0,
+        action: str | None = None,
+        q: str | None = None,
+    ) -> dict[str, Any]:
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        where: list[str] = []
+        params: list[Any] = []
+        if action and action != "all":
+            where.append("action LIKE ?")
+            params.append(action + "%")
+        if q:
+            like = f"%{q}%"
+            where.append("(id LIKE ? OR actor LIKE ? OR action LIKE ? OR entity LIKE ? OR detail LIKE ?)")
+            params.extend([like, like, like, like, like])
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        with self.lock, self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM audit_events" + clause, params).fetchone()[0]
+            rows = conn.execute(
+                "SELECT id, ts, actor, action, entity, detail, request_id FROM audit_events"
+                + clause
+                + " ORDER BY ts DESC, rowid DESC LIMIT ? OFFSET ?",
+                params + [limit, offset],
+            ).fetchall()
+        items = [
+            {
+                "id": row[0],
+                "ts": row[1],
+                "actor": row[2],
+                "action": row[3],
+                "entity": row[4],
+                "detail": row[5],
+                "request_id": row[6],
+            }
+            for row in rows
+        ]
+        return {
+            "items": items,
+            "total": int(total),
+            "limit": limit,
+            "offset": offset,
+            "filters": {"action": action or "all", "q": q or ""},
+        }
+
+    # ------------------------------------------------------------- stats
     def stats(self) -> dict[str, Any]:
         updated_at = None
         persisted = False
@@ -74,6 +160,8 @@ class StateStore:
             if row:
                 persisted = True
                 updated_at = row[0]
+            audit_row = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()
+            audit_events = int(audit_row[0]) if audit_row else 0
         size = self.path.stat().st_size if self.path.exists() else 0
         return {
             "mode": "sqlite",
@@ -82,4 +170,5 @@ class StateStore:
             "persisted": persisted,
             "size_bytes": size,
             "updated_at": updated_at,
+            "audit_events": audit_events,
         }

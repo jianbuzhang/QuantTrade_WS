@@ -146,6 +146,17 @@ def snapshot():
     return STATE.snapshot()
 
 
+@app.get("/api/v1/audit", tags=["console"])
+def audit_events(
+    limit: int = Query(default=25, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    action: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+):
+    """Append-only audit history with filters and pagination (read-only)."""
+    return STATE.audit_query(limit, offset, action, q)
+
+
 @app.get("/api/v1/stream", tags=["console"])
 async def stream():
     """Server-Sent Events snapshot stream (read-only, public like /snapshot)."""

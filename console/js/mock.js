@@ -196,7 +196,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.4.0", env: "SIM",
+      app: "QT Console", version: "0.5.0", env: "SIM",
       storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
@@ -207,7 +207,7 @@
         { name: "Mock Market", role: "行情模拟器", version: "1.0", status: "online" },
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.4.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.5.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -242,7 +242,7 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.4.0", uptime_s: 3600, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.5.0", uptime_s: 3600, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),
@@ -413,6 +413,15 @@
     return { alert: deep(a), audit_id: audit("ALERT_ACK", id, a.title) };
   }
 
+  function auditQuery(params) {
+    const limit = Math.max(1, Math.min(Number(params.limit) || 25, 500));
+    const offset = Math.max(0, Number(params.offset) || 0);
+    const action = params.action || "all";
+    const q = String(params.q || "").toLowerCase();
+    const rows = state.audit.filter(a => (action === "all" || a.action.indexOf(action) === 0) && (!q || JSON.stringify(a).toLowerCase().includes(q)));
+    return { items: deep(rows.slice(offset, offset + limit)), total: rows.length, limit, offset, filters: { action, q } };
+  }
+
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   function ema(values, n) { const out = []; const k = 2 / (n + 1); let e = values[0]; out.push(e); for (let i = 1; i < values.length; i++) { e = k * values[i] + (1 - k) * e; out.push(e); } return out; }
@@ -449,7 +458,7 @@
 
   window.QTMock = {
     INST, SYMBOLS, LIMITS, state, reset, snapshot, preview, place, cancelOrder,
-    closePosition, modifyOrder, flattenAll, strategyAction, killSwitch, ackAlert, candles,
+    closePosition, modifyOrder, flattenAll, strategyAction, killSwitch, ackAlert, candles, auditQuery,
     resetDemo() { reset(); return snapshot(); }
   };
   reset();

@@ -25,6 +25,7 @@
     stream: "off",
     candles: null,
     logsFilter: { q: "", action: "all" },
+    auditData: { items: [], total: 0, limit: 25, offset: 0, loading: false, loaded: false },
     modal: null,
     auth: { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: false }
   };

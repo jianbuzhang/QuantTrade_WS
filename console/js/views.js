@@ -390,33 +390,43 @@
   // ------------------------------------------------------------------ logs
   function logs(s) {
     const f = QT.state.logsFilter;
-    const q = f.q.toLowerCase();
+    const data = QT.state.auditData;
+    const rows = data.items || [];
+    const total = data.total || 0;
+    const pending = data.loading || !data.loaded;
+    const start = total ? data.offset + 1 : 0;
+    const end = Math.min(data.offset + data.limit, total);
     const actions = ["all", "ORDER", "POSITION", "STRATEGY", "KILL", "ALERT", "DEMO", "SESSION"];
-    const rows = s.audit.filter(a => {
-      const okQ = !q || JSON.stringify(a).toLowerCase().indexOf(q) >= 0;
-      const okA = f.action === "all" || a.action.indexOf(f.action) >= 0;
-      return okQ && okA;
-    });
     const options = actions.map(x => '<option value="' + x + '" ' + (f.action === x ? "selected" : "") + ">" + (x === "all" ? "全部动作" : x) + "</option>").join("");
-    return card("审计日志（" + rows.length + "）",
+    const table = pending && !rows.length
+      ? '<div class="empty">正在加载审计事件…</div>'
+      : rows.length
+        ? '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>动作</th><th>实体</th><th>操作者</th><th>详情</th><th>请求 ID</th><th></th></tr></thead><tbody>' +
+          rows.map(a => "<tr><td class=\"small mono\">" + F.ts(a.ts) + "</td><td>" + badge(a.action, a.action.indexOf("KILL") >= 0 ? "danger" : a.action.indexOf("ORDER") === 0 ? "warn" : "muted") + "</td><td>" + F.esc(a.entity) + "</td><td class=\"small\">" + F.esc(a.actor) + "</td><td class=\"small\">" + F.esc(a.detail) + "</td><td class=\"mono tiny\">" + F.esc(a.request_id) + '</td><td><button class="btn tiny ghost" data-action="audit-detail" data-id="' + F.esc(a.id) + '">详情</button></td></tr>').join("") +
+          "</tbody></table></div>"
+        : empty("没有匹配的日志。");
+    const pager = '<div class="pager"><span>' + (pending ? "加载中…" : "第 " + start + "–" + end + " / " + total + " 条") + "</span>" +
+      '<div class="pager-actions">' +
+        '<button class="btn tiny ghost" data-action="audit-prev" ' + (data.offset <= 0 || pending ? "disabled" : "") + ">上一页</button>" +
+        '<button class="btn tiny ghost" data-action="audit-next" ' + (data.offset + data.limit >= total || pending ? "disabled" : "") + ">下一页</button>" +
+      "</div></div>";
+    return card('审计日志（' + total + '） <span class="badge ok">持久化</span>',
         '<div class="filterbar">' +
           '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
           '<select class="input" data-filter="logs-action">' + options + "</select>" +
+          '<button class="btn tiny ghost" data-action="audit-refresh">刷新</button>' +
           '<button class="btn tiny ghost" data-action="export-audit">导出 CSV</button>' +
         "</div>" +
-        '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>动作</th><th>实体</th><th>操作者</th><th>详情</th><th>请求 ID</th></tr></thead><tbody>' +
-          rows.map(a => "<tr><td class=\"small mono\">" + F.ts(a.ts) + "</td><td>" + badge(a.action, a.action.indexOf("KILL") >= 0 ? "danger" : a.action.indexOf("ORDER") === 0 ? "warn" : "muted") + "</td><td>" + F.esc(a.entity) + "</td><td class=\"small\">" + F.esc(a.actor) + "</td><td class=\"small\">" + F.esc(a.detail) + "</td><td class=\"mono tiny\">" + F.esc(a.request_id) + "</td></tr>").join("") +
-        "</tbody></table></div>" +
-        (rows.length ? "" : empty("没有匹配的日志。")),
+        table + pager,
         "") +
       '<div class="grid-12">' +
         card("告警", alertList(s.alerts, 10), "", "col-7") +
         card("日志说明", '<div class="info-list">' +
+          "<div><span>数据源</span><b>SQLite 追加式审计</b></div>" +
           "<div><span>记录范围</span><b>订单 / 持仓 / 策略 / 风控 / 设置</b></div>" +
-          "<div><span>保留策略</span><b>持久化 1000 条；页面显示 60 条</b></div>" +
-          "<div><span>持久化</span><b>SQLite（API 模式）</b></div>" +
-          "<div><span>审计原则</span><b>不可静默修改</b></div>" +
-          "<div><span>导出</span><b>CSV（演示）</b></div>" +
+          "<div><span>分页</span><b>25 条 / 页 · 最多查询 500 条</b></div>" +
+          "<div><span>审计原则</span><b>只追加，不静默修改</b></div>" +
+          "<div><span>导出</span><b>CSV（最多 500 条）</b></div>" +
         "</div>", "", "col-5") +
       "</div>";
   }
@@ -497,6 +507,9 @@
         showEma50: QT.state.indicators.ema50,
         showBB: QT.state.indicators.bb
       });
+    }
+    if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
+      QT.loadAudit(true);
     }
   };
 })();

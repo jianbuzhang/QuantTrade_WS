@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.4.0）
+# QT Console BFF API（v0.5.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -41,6 +41,7 @@ Authorization: Bearer <token>
 - 可用 `QT_DB_PATH` 环境变量覆盖（测试/多环境隔离）
 - 每次写操作后自动保存；启动时恢复
 - `GET /snapshot` 的 `system.storage` 返回模式、路径、大小、最后写入时间
+- 审计写入独立的 `audit_events` 追加表，支持分页查询
 
 生产环境应改为规范化表 + 追加式审计 + 备份/迁移。
 
@@ -90,7 +91,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -103,7 +104,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.4.0", "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.5.0", "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -144,6 +145,32 @@ data: {"meta":{...},"account":{...},"positions":[...]}
 ```
 
 浏览器用 `EventSource('/api/v1/stream')` 订阅；断线后前端自动降级为轮询。
+
+### GET `/audit?limit=25&offset=0&action=ORDER&q=`
+
+审计分页查询（只读）：
+
+```json
+{
+  "items": [
+    {
+      "id": "AUD-DEB5661E2E6C",
+      "ts": "2026-12-06T06:13:29+00:00",
+      "actor": "demo.trader",
+      "action": "ORDER_FILLED",
+      "entity": "ORD-1101",
+      "detail": "XAUUSD BUY 0.1 @ 2648.46 · FILLED",
+      "request_id": "REQ-EB8F7BF2D"
+    }
+  ],
+  "total": 36,
+  "limit": 25,
+  "offset": 0,
+  "filters": { "action": "ORDER", "q": "" }
+}
+```
+
+`action` 按前缀匹配（如 `ORDER` 匹配 `ORDER_FILLED`）；`q` 搜索 id/actor/action/entity/detail。
 
 ### GET `/candles?symbol=XAUUSD&tf=H1&limit=90`
 
