@@ -1,0 +1,58 @@
+# 合约规格（Iteration 1：模拟行情使用这些参数）
+instruments:
+  XAUUSD:
+    name: Gold Spot
+    description: 现货黄金 / 美元
+    contract_size: 100
+    pip_size: 0.01
+    pip_value: 1.0
+    digits: 2
+    base_price: 2648.35
+    spread: 0.22
+    typical_spread: 0.22
+    volatility: 0.0011
+    currency: USD
+    session: London / New York
+    max_lot: 20
+  EURUSD:
+    name: Euro / US Dollar
+    description: 欧元 / 美元
+    contract_size: 100000
+    pip_size: 0.0001
+    pip_value: 10.0
+    digits: 5
+    base_price: 1.0842
+    spread: 0.00012
+    typical_spread: 0.00012
+    volatility: 0.00006
+    currency: USD
+    session: London / New York
+    max_lot: 50
+  GBPUSD:
+    name: British Pound / US Dollar
+    description: 英镑 / 美元
+    contract_size: 100000
+    pip_size: 0.0001
+    pip_value: 10.0
+    digits: 5
+    base_price: 1.2695
+    spread: 0.00018
+    typical_spread: 0.00018
+    volatility: 0.00007
+    currency: USD
+    session: London / New York
+    max_lot: 50
+  AUDUSD:
+    name: Australian Dollar / US Dollar
+    description: 澳元 / 美元
+    contract_size: 100000
+    pip_size: 0.0001
+    pip_value: 10.0
+    digits: 5
+    base_price: 0.6584
+    spread: 0.00014
+    typical_spread: 0.00014
+    volatility: 0.00008
+    currency: USD
+    session: Sydney / Tokyo
+    max_lot: 50

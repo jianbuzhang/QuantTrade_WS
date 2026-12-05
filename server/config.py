@@ -1,0 +1,33 @@
+"""Configuration loading for the simulation BFF."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG_DIR = ROOT / "configs"
+CONSOLE_DIR = ROOT / "console"
+DOCS_DIR = ROOT / "docs"
+
+
+def _load(name: str) -> dict[str, Any]:
+    path = CONFIG_DIR / name
+    with path.open("r", encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
+
+
+_instruments_doc = _load("instruments.yaml")
+_risk_doc = _load("risk.yaml")
+_costs_doc = _load("costs.yaml")
+
+INSTRUMENTS: dict[str, dict[str, Any]] = _instruments_doc["instruments"]
+ACCOUNT: dict[str, Any] = _risk_doc["account"]
+LIMITS: dict[str, Any] = _risk_doc["limits"]
+RISK_BUCKETS: list[dict[str, Any]] = _risk_doc.get("risk_buckets", [])
+NEWS: dict[str, Any] = _risk_doc.get("news", {})
+COSTS: dict[str, Any] = _costs_doc["costs"]
+
+APP_VERSION = "0.1.0"
+APP_NAME = "QT Console BFF"

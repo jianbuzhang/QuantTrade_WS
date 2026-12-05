@@ -1,0 +1,860 @@
+"""In-memory trading state, risk engine and mock OMS.
+
+Everything in this module is simulation-only. It is deliberately strict about
+the order path so the console cannot bypass risk checks: preview -> validate ->
+idempotent submit -> position / audit.
+"""
+from __future__ import annotations
+
+import math
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import fastapi
+import pydantic
+import uvicorn
+import yaml
+
+from .config import ACCOUNT, APP_VERSION, COSTS, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
+from .market import MarketSimulator
+from .models import OrderCreateRequest, OrderPreviewRequest
+
+
+class OrderRejected(Exception):
+    """Raised when an order fails a hard risk check."""
+
+    def __init__(self, message: str, preview: dict[str, Any]):
+        super().__init__(message)
+        self.message = message
+        self.preview = preview
+
+
+def _utc() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _round(value: float, digits: int = 2) -> float:
+    return round(float(value), digits)
+
+
+class TradingState:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.market = MarketSimulator()
+        self.started_at = time.time()
+        self.reset()
+
+    # ---------------------------------------------------------------- lifecycle
+    def reset(self) -> dict[str, Any]:
+        with self.lock:
+            self.balance = float(ACCOUNT["initial_balance"])
+            self.day_start_equity = 99_500.0
+            self.week_start_equity = 100_100.0
+            self.month_start_equity = 98_700.0
+            self.peak_equity = 101_800.0
+            self.kill_active = False
+            self._seq = 1100
+            self._audit_seq = 1
+            self.quotes = self.market.quotes()
+            self.positions: list[dict[str, Any]] = [
+                {
+                    "id": "POS-1001",
+                    "symbol": "XAUUSD",
+                    "side": "buy",
+                    "qty": 0.50,
+                    "entry": 2641.20,
+                    "sl": 2632.00,
+                    "tp": 2665.00,
+                    "strategy": "S1",
+                    "opened_at": _utc(),
+                },
+                {
+                    "id": "POS-1002",
+                    "symbol": "EURUSD",
+                    "side": "sell",
+                    "qty": 1.00,
+                    "entry": 1.08650,
+                    "sl": 1.09050,
+                    "tp": 1.07850,
+                    "strategy": "S2",
+                    "opened_at": _utc(),
+                },
+                {
+                    "id": "POS-1003",
+                    "symbol": "GBPUSD",
+                    "side": "buy",
+                    "qty": 0.30,
+                    "entry": 1.27100,
+                    "sl": 1.26700,
+                    "tp": 1.27900,
+                    "strategy": "S3",
+                    "opened_at": _utc(),
+                },
+            ]
+            self.orders: list[dict[str, Any]] = [
+                {
+                    "id": "ORD-1001",
+                    "client_order_id": "SEED-1001",
+                    "symbol": "XAUUSD",
+                    "side": "buy",
+                    "qty": 0.50,
+                    "type": "market",
+                    "price": 2641.20,
+                    "sl": 2632.00,
+                    "tp": 2665.00,
+                    "status": "FILLED",
+                    "source": "STRATEGY",
+                    "strategy": "S1",
+                    "reason": "donchian breakout",
+                    "created_at": _utc(),
+                    "filled_at": _utc(),
+                },
+                {
+                    "id": "ORD-1002",
+                    "client_order_id": "SEED-1002",
+                    "symbol": "EURUSD",
+                    "side": "sell",
+                    "qty": 1.00,
+                    "type": "market",
+                    "price": 1.08650,
+                    "sl": 1.09050,
+                    "tp": 1.07850,
+                    "status": "FILLED",
+                    "source": "STRATEGY",
+                    "strategy": "S2",
+                    "reason": "london orb",
+                    "created_at": _utc(),
+                    "filled_at": _utc(),
+                },
+                {
+                    "id": "ORD-1003",
+                    "client_order_id": "SEED-1003",
+                    "symbol": "XAUUSD",
+                    "side": "buy",
+                    "qty": 0.20,
+                    "type": "limit",
+                    "price": 2635.00,
+                    "sl": 2626.00,
+                    "tp": 2658.00,
+                    "status": "NEW",
+                    "source": "MANUAL",
+                    "strategy": "MANUAL",
+                    "reason": "waiting for pullback",
+                    "created_at": _utc(),
+                    "filled_at": None,
+                },
+            ]
+            self.strategies: list[dict[str, Any]] = [
+                {
+                    "id": "S1",
+                    "name": "趋势突破",
+                    "status": "running",
+                    "pnl": 820.0,
+                    "positions": 1,
+                    "last_signal": "15:38 XAUUSD LONG",
+                    "params_version": "v1.0.3",
+                    "win_rate": 42.4,
+                    "trades": 118,
+                    "correlation": 0.36,
+                    "note": "Donchian 55 + ADX 20 + 1.5 ATR",
+                },
+                {
+                    "id": "S2",
+                    "name": "伦敦 ORB",
+                    "status": "waiting",
+                    "pnl": 0.0,
+                    "positions": 1,
+                    "last_signal": "14:05 EURUSD SHORT",
+                    "params_version": "v1.0.1",
+                    "win_rate": 47.1,
+                    "trades": 64,
+                    "correlation": 0.21,
+                    "note": "30 分钟开盘区间 + 0.2 ATR 缓冲",
+                },
+                {
+                    "id": "S3",
+                    "name": "均值回归",
+                    "status": "paused",
+                    "pnl": -120.0,
+                    "positions": 1,
+                    "last_signal": "11:20 GBPUSD LONG",
+                    "params_version": "v0.9.8",
+                    "win_rate": 58.3,
+                    "trades": 92,
+                    "correlation": 0.08,
+                    "note": "亚盘区间 / 布林 + RSI，低波动 regime",
+                },
+            ]
+            self.alerts: list[dict[str, Any]] = [
+                {
+                    "id": "AL-1001",
+                    "level": "P1",
+                    "title": "NFP 事件窗口",
+                    "detail": "15:30 UTC 公布，前后 15 分钟禁止开新仓",
+                    "ts": _utc(),
+                    "acknowledged": False,
+                },
+                {
+                    "id": "AL-1002",
+                    "level": "P2",
+                    "title": "EURUSD 点差扩大",
+                    "detail": "当前点差约为 20 日均值的 1.4 倍",
+                    "ts": _utc(),
+                    "acknowledged": False,
+                },
+                {
+                    "id": "AL-1003",
+                    "level": "P3",
+                    "title": "S3 策略进入观察",
+                    "detail": "连续 3 笔亏损，已自动降权 50%",
+                    "ts": _utc(),
+                    "acknowledged": False,
+                },
+            ]
+            self.audit: list[dict[str, Any]] = []
+            self.risk_events: list[dict[str, Any]] = [
+                {
+                    "id": "RE-1001",
+                    "ts": _utc(),
+                    "rule": "max_open_positions",
+                    "decision": "pass",
+                    "detail": "3 / 6，余量充足",
+                },
+                {
+                    "id": "RE-1002",
+                    "ts": _utc(),
+                    "rule": "correlation_bucket",
+                    "decision": "warn",
+                    "detail": "USD 空头桶 1.0% / 1.5%",
+                },
+                {
+                    "id": "RE-1003",
+                    "ts": _utc(),
+                    "rule": "news_window",
+                    "decision": "pass",
+                    "detail": "距下一个高影响事件 42 分钟",
+                },
+            ]
+            self.connectivity_events: list[dict[str, Any]] = [
+                {"ts": _utc(), "level": "ok", "message": "MT5 gateway heartbeat OK (12 ms)"},
+                {"ts": _utc(), "level": "ok", "message": "WebSocket snapshot #88421 delivered (8 ms)"},
+                {"ts": _utc(), "level": "warn", "message": "Tick age spiked to 1.2 s for 3 seconds"},
+            ]
+            self._audit("SESSION_START", "system", "控制台演示会话启动，SIM 模式")
+            self._audit("SNAPSHOT", "system", "初始快照已生成")
+            self._audit("STRATEGY_PAUSE", "S3", "均值回归进入观察，自动降权 50%")
+            return self.snapshot()
+
+    # ---------------------------------------------------------------- helpers
+    def _next_id(self, prefix: str) -> str:
+        self._seq += 1
+        return f"{prefix}-{self._seq}"
+
+    def _audit(self, action: str, entity: str, detail: str, actor: str = "demo.trader") -> str:
+        audit_id = f"AUD-{self._audit_seq:05d}"
+        self._audit_seq += 1
+        self.audit.insert(
+            0,
+            {
+                "id": audit_id,
+                "ts": _utc(),
+                "actor": actor,
+                "action": action,
+                "entity": entity,
+                "detail": detail,
+                "request_id": f"REQ-{uuid.uuid4().hex[:8].upper()}",
+            },
+        )
+        self.audit = self.audit[:250]
+        return audit_id
+
+    def _refresh_quotes(self) -> None:
+        self.quotes = self.market.quotes()
+
+    def _position_view(self, pos: dict[str, Any]) -> dict[str, Any]:
+        inst = INSTRUMENTS[pos["symbol"]]
+        quote = self.quotes[pos["symbol"]]
+        digits = int(inst["digits"])
+        side = pos["side"]
+        current = quote["bid"] if side == "buy" else quote["ask"]
+        sign = 1 if side == "buy" else -1
+        pnl = (current - pos["entry"]) * float(inst["contract_size"]) * pos["qty"] * sign
+        notional = pos["entry"] * float(inst["contract_size"]) * pos["qty"]
+        margin = notional / float(ACCOUNT["leverage"])
+        risk_amount = abs(pos["entry"] - pos["sl"]) * float(inst["contract_size"]) * pos["qty"]
+        pips = (current - pos["entry"]) / float(inst["pip_size"]) * sign
+        return {
+            "id": pos["id"],
+            "symbol": pos["symbol"],
+            "side": side,
+            "qty": pos["qty"],
+            "entry": round(pos["entry"], digits),
+            "current": round(current, digits),
+            "sl": round(pos["sl"], digits),
+            "tp": round(pos["tp"], digits),
+            "pnl": _round(pnl),
+            "pnl_pct": _round(pnl / notional * 100 if notional else 0),
+            "pips": _round(pips, 1),
+            "margin": _round(margin),
+            "risk_amount": _round(risk_amount),
+            "strategy": pos["strategy"],
+            "opened_at": pos["opened_at"],
+        }
+
+    def _account_view(self, position_views: list[dict[str, Any]]) -> dict[str, Any]:
+        floating = sum(p["pnl"] for p in position_views)
+        equity = self.balance + floating
+        margin_used = sum(p["margin"] for p in position_views)
+        free_margin = equity - margin_used
+        margin_level = equity / margin_used * 100 if margin_used else 0.0
+        self.peak_equity = max(self.peak_equity, equity)
+        day_pnl = equity - self.day_start_equity
+        drawdown = max(0.0, (self.peak_equity - equity) / self.peak_equity * 100)
+        notional = sum(
+            p["entry"] * float(INSTRUMENTS[p["symbol"]]["contract_size"]) * p["qty"]
+            for p in position_views
+        )
+        return {
+            "id": ACCOUNT["account_id"],
+            "broker": ACCOUNT["broker"],
+            "currency": ACCOUNT["currency"],
+            "mode": ACCOUNT["mode"],
+            "balance": _round(self.balance),
+            "equity": _round(equity),
+            "floating_pnl": _round(floating),
+            "margin_used": _round(margin_used),
+            "free_margin": _round(free_margin),
+            "margin_level": _round(margin_level, 1),
+            "leverage": ACCOUNT["leverage"],
+            "effective_leverage": _round(notional / equity, 2) if equity else 0,
+            "day_pnl": _round(day_pnl),
+            "day_pnl_pct": _round(day_pnl / self.day_start_equity * 100),
+            "drawdown_pct": _round(drawdown, 2),
+            "peak_equity": _round(self.peak_equity),
+        }
+
+    def _risk_view(self, account: dict[str, Any], position_views: list[dict[str, Any]]) -> dict[str, Any]:
+        equity = account["equity"]
+        risk_bucket_pct = (
+            sum(p["risk_amount"] for p in position_views) / equity * 100 if equity else 0.0
+        )
+        bucket_limit = float(LIMITS["correlation_bucket_pct"])
+        margin_pct = account["margin_used"] / equity * 100 if equity else 0.0
+        daily_used = max(0.0, -account["day_pnl"]) / (equity * float(LIMITS["max_daily_loss_pct"]) / 100) * 100 if equity else 0.0
+        weekly_used = (
+            max(0.0, self.week_start_equity - equity)
+            / (equity * float(LIMITS["max_weekly_loss_pct"]) / 100)
+            * 100
+            if equity
+            else 0.0
+        )
+        monthly_used = (
+            max(0.0, self.month_start_equity - equity)
+            / (equity * float(LIMITS["max_monthly_loss_pct"]) / 100)
+            * 100
+            if equity
+            else 0.0
+        )
+        drawdown_used = account["drawdown_pct"] / float(LIMITS["max_drawdown_pct"]) * 100
+        risk_used = min(
+            100.0,
+            risk_bucket_pct / bucket_limit * 60 + margin_pct * 0.6 + drawdown_used * 0.2,
+        )
+        buckets = []
+        for bucket in RISK_BUCKETS:
+            used = sum(
+                p["risk_amount"]
+                for p in position_views
+                if p["symbol"] in bucket["instruments"]
+            ) / equity * 100 if equity else 0.0
+            buckets.append(
+                {
+                    "name": bucket["name"],
+                    "instruments": bucket["instruments"],
+                    "used_pct": _round(used),
+                    "limit_pct": bucket["limit_pct"],
+                    "positions": [
+                        p["symbol"] for p in position_views if p["symbol"] in bucket["instruments"]
+                    ],
+                }
+            )
+        return {
+            "limits": {
+                "per_trade_risk_pct": LIMITS["per_trade_risk_pct"],
+                "hard_trade_risk_pct": LIMITS["hard_trade_risk_pct"],
+                "max_daily_loss_pct": LIMITS["max_daily_loss_pct"],
+                "max_weekly_loss_pct": LIMITS["max_weekly_loss_pct"],
+                "max_monthly_loss_pct": LIMITS["max_monthly_loss_pct"],
+                "max_drawdown_pct": LIMITS["max_drawdown_pct"],
+                "max_open_positions": LIMITS["max_open_positions"],
+                "max_leverage": LIMITS["max_leverage"],
+                "correlation_bucket_pct": LIMITS["correlation_bucket_pct"],
+                "news_window_minutes": LIMITS["news_window_minutes"],
+                "stale_tick_seconds": LIMITS["stale_tick_seconds"],
+            },
+            "usage": {
+                "daily_loss_used_pct": _round(daily_used, 1),
+                "weekly_loss_used_pct": _round(weekly_used, 1),
+                "monthly_loss_used_pct": _round(monthly_used, 1),
+                "drawdown_used_pct": _round(drawdown_used, 1),
+                "margin_used_pct": _round(margin_pct, 1),
+                "risk_bucket_pct": _round(risk_bucket_pct),
+                "open_positions": len(position_views),
+                "risk_used_pct": _round(risk_used, 0),
+                "per_trade_risk_pct": LIMITS["per_trade_risk_pct"],
+            },
+            "buckets": buckets,
+            "kill_switch": self.kill_active,
+            "news": NEWS,
+        }
+
+    def _connectivity(self) -> dict[str, Any]:
+        now = time.time()
+        return {
+            "gateway": "online" if not self.kill_active else "degraded",
+            "heartbeat_ms": 10 + int(abs(math.sin(now / 17)) * 7),
+            "tick_age_s": _round(0.2 + abs(math.sin(now / 7)) * 0.35, 1),
+            "ws_latency_ms": 6 + int(abs(math.sin(now / 11)) * 6),
+            "order_latency_p50": 38 + int(abs(math.sin(now / 23)) * 9),
+            "order_latency_p99": 108 + int(abs(math.sin(now / 31)) * 22),
+            "reject_rate_pct": _round(0.1 + abs(math.sin(now / 47)) * 0.2, 2),
+            "slippage_pips": _round(0.12 + abs(math.sin(now / 13)) * 0.10, 2),
+            "reconnect_count": 0,
+            "last_sync": _utc(),
+            "events": self.connectivity_events[:12],
+        }
+
+    def _system(self) -> dict[str, Any]:
+        return {
+            "app": "QT Console",
+            "version": APP_VERSION,
+            "env": ACCOUNT["mode"],
+            "modules": [
+                {"name": "FastAPI", "role": "BFF / REST", "version": fastapi.__version__, "status": "online"},
+                {"name": "Pydantic", "role": "请求校验", "version": pydantic.__version__, "status": "online"},
+                {"name": "Uvicorn", "role": "ASGI Server", "version": uvicorn.__version__, "status": "online"},
+                {"name": "PyYAML", "role": "配置加载", "version": yaml.__version__, "status": "online"},
+                {"name": "Mock Market", "role": "行情模拟器", "version": "1.0", "status": "online"},
+                {"name": "Risk Engine", "role": "预交易风控", "version": "1.0", "status": "online"},
+                {"name": "Mock OMS", "role": "订单 / 持仓 / 审计", "version": "1.0", "status": "online"},
+                {"name": "Console UI", "role": "可视化交易控制台", "version": APP_VERSION, "status": "online"},
+            ],
+            "features": [
+                {"name": "手动下单", "status": "ready", "detail": "预览 → 确认 → 幂等提交 → 持仓"},
+                {"name": "策略启停", "status": "ready", "detail": "运行 / 暂停 / 停止 / 平仓"},
+                {"name": "一键全平", "status": "ready", "detail": "二次确认 + 审计"},
+                {"name": "Kill Switch", "status": "ready", "detail": "停止策略 + 清仓 + P0 告警"},
+                {"name": "审计追踪", "status": "ready", "detail": "订单 / 策略 / 风控 / 设置"},
+                {"name": "离线演示", "status": "ready", "detail": "file:// 打开自动降级"},
+                {"name": "WebSocket 推送", "status": "planned", "detail": "Iteration 2"},
+                {"name": "实盘接入", "status": "locked", "detail": "需完成 G4/G5 关卡"},
+            ],
+            "endpoints": [
+                {"method": "GET", "path": "/api/v1/snapshot", "desc": "全量快照"},
+                {"method": "GET", "path": "/api/v1/candles", "desc": "K 线与指标"},
+                {"method": "POST", "path": "/api/v1/orders/preview", "desc": "下单预览 / 风控检查"},
+                {"method": "POST", "path": "/api/v1/orders", "desc": "幂等提交订单"},
+                {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
+                {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
+                {"method": "GET", "path": "/docs", "desc": "Swagger UI"},
+            ],
+        }
+
+    def _equity_curve(self, equity: float) -> list[dict[str, Any]]:
+        points = []
+        base = self.day_start_equity
+        now = datetime.now(timezone.utc)
+        for i in range(48):
+            ratio = i / 47
+            wave = math.sin(i / 3.2) * 90 + math.cos(i / 7.5) * 55
+            value = base + (equity - base) * ratio + wave
+            ts = now - timedelta(minutes=(47 - i) * 10)
+            points.append({"t": ts.strftime("%H:%M"), "v": _round(value)})
+        return points
+
+    # ---------------------------------------------------------------- snapshot
+    def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            self._refresh_quotes()
+            position_views = [self._position_view(p) for p in self.positions]
+            account = self._account_view(position_views)
+            risk = self._risk_view(account, position_views)
+            strategies = []
+            for strategy in self.strategies:
+                item = dict(strategy)
+                item["positions"] = sum(
+                    1 for p in self.positions if p["strategy"] == strategy["id"]
+                )
+                strategies.append(item)
+            return {
+                "meta": {
+                    "server_time": _utc(),
+                    "mode": ACCOUNT["mode"],
+                    "version": APP_VERSION,
+                    "uptime_s": int(time.time() - self.started_at),
+                    "source": "simulator",
+                    "disclaimer": "SIM 模拟数据，不构成投资建议",
+                },
+                "account": account,
+                "quotes": self.quotes,
+                "positions": position_views,
+                "orders": [dict(o) for o in self.orders[:30]],
+                "strategies": strategies,
+                "risk": risk,
+                "connectivity": self._connectivity(),
+                "alerts": [dict(a) for a in self.alerts],
+                "audit": [dict(a) for a in self.audit[:60]],
+                "risk_events": [dict(r) for r in self.risk_events[:30]],
+                "system": self._system(),
+                "equity_curve": self._equity_curve(account["equity"]),
+            }
+
+    # ---------------------------------------------------------------- preview
+    def preview(self, req: OrderPreviewRequest | dict[str, Any]) -> dict[str, Any]:
+        data = req.model_dump() if isinstance(req, OrderPreviewRequest) else dict(req)
+        with self.lock:
+            self._refresh_quotes()
+            symbol = str(data.get("symbol", "")).upper()
+            side = str(data.get("side", "buy"))
+            qty = float(data.get("qty", 0))
+            order_type = str(data.get("type", "market"))
+            checks: list[dict[str, Any]] = []
+
+            def check(rule: str, ok: bool, message: str, level: str = "fail") -> None:
+                checks.append(
+                    {
+                        "rule": rule,
+                        "ok": ok,
+                        "level": "pass" if ok else level,
+                        "message": message,
+                    }
+                )
+
+            inst = INSTRUMENTS.get(symbol)
+            if not inst:
+                check("symbol", False, f"未知品种：{symbol or '空'}")
+                return {
+                    "ok": False,
+                    "symbol": symbol,
+                    "side": side,
+                    "qty": qty,
+                    "type": order_type,
+                    "checks": checks,
+                    "message": "未知品种",
+                    "quote": None,
+                }
+
+            quote = self.quotes[symbol]
+            digits = int(inst["digits"])
+            price = data.get("price")
+            sl = data.get("sl")
+            tp = data.get("tp")
+            if order_type == "limit" and price:
+                entry = float(price)
+            else:
+                entry = quote["ask"] if side == "buy" else quote["bid"]
+            entry = round(entry, digits)
+
+            check("symbol", True, f"{symbol} 可交易")
+            if order_type == "limit":
+                check("limit_price", price is not None and float(price) > 0, "限价单必须填写价格")
+            max_lot = float(inst.get("max_lot", 20))
+            check("qty", 0.01 <= qty <= max_lot, f"手数需在 0.01–{max_lot:g} 之间")
+            check("kill_switch", not self.kill_active, "Kill Switch 未触发")
+            tick_age = 0.2
+            check(
+                "stale_tick",
+                tick_age <= float(LIMITS["stale_tick_seconds"]),
+                f"行情年龄 {tick_age:.1f}s",
+            )
+            spread_limit = float(inst["typical_spread"]) * 2.5
+            check(
+                "spread",
+                quote["spread"] <= spread_limit,
+                f"点差 {quote['spread']} / 阈值 {spread_limit:.5g}",
+                "warn",
+            )
+            check(
+                "open_positions",
+                len(self.positions) < int(LIMITS["max_open_positions"]),
+                f"持仓数 {len(self.positions)} / {LIMITS['max_open_positions']}",
+            )
+
+            sl_ok = sl is not None and float(sl) > 0
+            check("stop_loss", sl_ok, "必须设置止损")
+            if sl_ok:
+                sl = float(sl)
+                sl_side_ok = (side == "buy" and sl < entry) or (side == "sell" and sl > entry)
+                check("sl_side", sl_side_ok, "止损方向错误")
+            else:
+                sl_side_ok = False
+
+            tp_ok = tp is not None and float(tp) > 0
+            if tp_ok:
+                tp = float(tp)
+                tp_side_ok = (side == "buy" and tp > entry) or (side == "sell" and tp < entry)
+                check("tp_side", tp_side_ok, "止盈方向错误")
+            else:
+                tp_side_ok = True
+
+            # news window (demo: 15:30 UTC +/- 15 min)
+            now = datetime.now(timezone.utc)
+            nfp_hour, nfp_minute = [int(x) for x in str(NEWS.get("nfp_utc", "15:30")).split(":")]
+            event = now.replace(hour=nfp_hour, minute=nfp_minute, second=0, microsecond=0)
+            in_news = abs((now - event).total_seconds()) <= float(LIMITS["news_window_minutes"]) * 60
+            check("news_window", not in_news, "距高影响事件 15 分钟内", "warn")
+            check("market_open", True, "市场开放（模拟）")
+            check("environment", ACCOUNT["mode"] == "SIM", "当前为 SIM 模拟环境", "warn")
+
+            pip_size = float(inst["pip_size"])
+            pip_value = float(inst["pip_value"])
+            contract = float(inst["contract_size"])
+            sl_distance = abs(entry - sl) if sl_ok else 0.0
+            pip_distance = sl_distance / pip_size if pip_size else 0.0
+            risk_amount = pip_distance * pip_value * qty
+            equity = self._account_view([self._position_view(p) for p in self.positions])["equity"]
+            risk_pct = risk_amount / equity * 100 if equity else 0.0
+            margin = entry * contract * qty / float(ACCOUNT["leverage"])
+            free_margin = equity - sum(
+                self._position_view(p)["margin"] for p in self.positions
+            )
+            rr = (
+                abs(tp - entry) / sl_distance
+                if tp_ok and sl_distance > 0
+                else 0.0
+            )
+
+            check(
+                "risk_pct",
+                risk_pct <= float(LIMITS["hard_trade_risk_pct"]),
+                f"单笔风险 {risk_pct:.2f}%（硬上限 {LIMITS['hard_trade_risk_pct']}%）",
+            )
+            if risk_pct > float(LIMITS["per_trade_risk_pct"]):
+                checks.append(
+                    {
+                        "rule": "risk_budget",
+                        "ok": False,
+                        "level": "warn",
+                        "message": f"超过单笔风险预算 {LIMITS['per_trade_risk_pct']}%，请减小手数",
+                    }
+                )
+            check(
+                "margin",
+                margin <= free_margin,
+                f"保证金 ${margin:,.0f} / 可用 ${free_margin:,.0f}",
+            )
+
+            ok = all(c["ok"] for c in checks if c["level"] != "warn")
+            fail = next((c for c in checks if not c["ok"] and c["level"] == "fail"), None)
+            return {
+                "ok": ok,
+                "symbol": symbol,
+                "side": side,
+                "qty": qty,
+                "type": order_type,
+                "entry": entry,
+                "sl": round(sl, digits) if sl_ok else None,
+                "tp": round(tp, digits) if tp_ok else None,
+                "risk_amount": _round(risk_amount),
+                "risk_pct": _round(risk_pct, 2),
+                "margin": _round(margin),
+                "free_margin": _round(free_margin),
+                "rr": _round(rr, 2),
+                "pip_distance": _round(pip_distance, 1),
+                "notional": _round(entry * contract * qty),
+                "checks": checks,
+                "quote": quote,
+                "message": "风控预检通过" if ok else (fail["message"] if fail else "存在警告，请确认"),
+            }
+
+    # ---------------------------------------------------------------- orders
+    def place(self, req: OrderCreateRequest | dict[str, Any]) -> dict[str, Any]:
+        data = req.model_dump() if isinstance(req, OrderCreateRequest) else dict(req)
+        with self.lock:
+            client_order_id = data.get("client_order_id") or f"WEB-{uuid.uuid4().hex[:10].upper()}"
+            for order in self.orders:
+                if order["client_order_id"] == client_order_id:
+                    return {"order": dict(order), "position": None, "preview": None, "duplicate": True, "audit_id": None}
+
+            preview = self.preview(data)
+            if not preview["ok"]:
+                raise OrderRejected(preview["message"], preview)
+
+            symbol = preview["symbol"]
+            inst = INSTRUMENTS[symbol]
+            digits = int(inst["digits"])
+            entry = float(preview["entry"])
+            order_id = self._next_id("ORD")
+            status = "FILLED" if data.get("type", "market") == "market" else "NEW"
+            now = _utc()
+            order = {
+                "id": order_id,
+                "client_order_id": client_order_id,
+                "symbol": symbol,
+                "side": data["side"],
+                "qty": float(data["qty"]),
+                "type": data.get("type", "market"),
+                "price": round(entry, digits),
+                "sl": preview.get("sl"),
+                "tp": preview.get("tp"),
+                "status": status,
+                "source": "MANUAL",
+                "strategy": "MANUAL",
+                "reason": data.get("reason") or "manual order",
+                "created_at": now,
+                "filled_at": now if status == "FILLED" else None,
+            }
+            self.orders.insert(0, order)
+
+            position = None
+            if status == "FILLED":
+                position = {
+                    "id": self._next_id("POS"),
+                    "symbol": symbol,
+                    "side": data["side"],
+                    "qty": float(data["qty"]),
+                    "entry": round(entry, digits),
+                    "sl": float(preview["sl"]),
+                    "tp": float(preview["tp"]) if preview["tp"] else round(entry, digits),
+                    "strategy": "MANUAL",
+                    "opened_at": now,
+                }
+                self.positions.append(position)
+
+            audit_id = self._audit(
+                "ORDER_FILLED" if status == "FILLED" else "ORDER_PLACED",
+                order_id,
+                f"{symbol} {data['side'].upper()} {data['qty']} @ {entry} · {status}",
+            )
+            return {
+                "order": order,
+                "position": self._position_view(position) if position else None,
+                "preview": preview,
+                "duplicate": False,
+                "audit_id": audit_id,
+            }
+
+    def cancel_order(self, order_id: str) -> dict[str, Any]:
+        with self.lock:
+            order = next((o for o in self.orders if o["id"] == order_id), None)
+            if not order:
+                raise KeyError(f"order not found: {order_id}")
+            if order["status"] != "NEW":
+                raise ValueError(f"只有 NEW 状态可撤单，当前 {order['status']}")
+            order["status"] = "CANCELED"
+            audit_id = self._audit("ORDER_CANCELED", order_id, f"{order['symbol']} 撤单")
+            return {"order": dict(order), "audit_id": audit_id}
+
+    def close_position(self, position_id: str, reason: str = "manual close") -> dict[str, Any]:
+        with self.lock:
+            pos = next((p for p in self.positions if p["id"] == position_id), None)
+            if not pos:
+                raise KeyError(f"position not found: {position_id}")
+            view = self._position_view(pos)
+            realized = view["pnl"]
+            self.balance += realized
+            self.positions.remove(pos)
+            audit_id = self._audit(
+                "POSITION_CLOSED",
+                position_id,
+                f"{view['symbol']} 平仓，实现盈亏 ${realized:,.2f}（{reason}）",
+            )
+            return {"closed": view, "realized": _round(realized), "audit_id": audit_id}
+
+    def flatten_all(self, reason: str = "flatten all") -> dict[str, Any]:
+        with self.lock:
+            views = [self._position_view(p) for p in self.positions]
+            realized = sum(v["pnl"] for v in views)
+            self.balance += realized
+            self.positions.clear()
+            audit_id = self._audit(
+                "FLATTEN_ALL",
+                "portfolio",
+                f"一键全平 {len(views)} 笔，实现盈亏 ${realized:,.2f}（{reason}）",
+            )
+            return {"closed": views, "count": len(views), "realized": _round(realized), "audit_id": audit_id}
+
+    def strategy_action(self, strategy_id: str, action: str) -> dict[str, Any]:
+        with self.lock:
+            strategy = next((s for s in self.strategies if s["id"] == strategy_id), None)
+            if not strategy:
+                raise KeyError(f"strategy not found: {strategy_id}")
+            closed = 0
+            realized = 0.0
+            if action == "flatten":
+                for pos in list(self.positions):
+                    if pos["strategy"] == strategy_id:
+                        view = self._position_view(pos)
+                        realized += view["pnl"]
+                        self.balance += view["pnl"]
+                        self.positions.remove(pos)
+                        closed += 1
+            elif action in {"start", "pause", "stop"}:
+                strategy["status"] = {"start": "running", "pause": "paused", "stop": "stopped"}[action]
+            else:
+                raise ValueError(f"unknown action: {action}")
+            audit_id = self._audit(
+                f"STRATEGY_{action.upper()}",
+                strategy_id,
+                f"{strategy['name']} → {strategy['status']}，平仓 {closed} 笔",
+            )
+            return {"strategy": dict(strategy), "closed": closed, "realized": _round(realized), "audit_id": audit_id}
+
+    def kill_switch(self, confirm: str, reason: str = "") -> dict[str, Any]:
+        with self.lock:
+            if confirm.strip().upper() != "KILL":
+                raise ValueError("确认文本必须为 KILL")
+            self.kill_active = True
+            for strategy in self.strategies:
+                strategy["status"] = "stopped"
+            result = self.flatten_all("kill switch")
+            self.alerts.insert(
+                0,
+                {
+                    "id": self._next_id("AL"),
+                    "level": "P0",
+                    "title": "Kill Switch 已触发",
+                    "detail": reason or "人工触发：停止策略并清空所有持仓",
+                    "ts": _utc(),
+                    "acknowledged": False,
+                },
+            )
+            self.risk_events.insert(
+                0,
+                {
+                    "id": self._next_id("RE"),
+                    "ts": _utc(),
+                    "rule": "kill_switch",
+                    "decision": "block",
+                    "detail": reason or "manual kill switch",
+                },
+            )
+            audit_id = self._audit("KILL_SWITCH", "portfolio", reason or "manual kill switch")
+            return {
+                "kill_switch": True,
+                "closed": result["count"],
+                "realized": result["realized"],
+                "audit_id": audit_id,
+                "ts": _utc(),
+            }
+
+    def acknowledge_alert(self, alert_id: str) -> dict[str, Any]:
+        with self.lock:
+            alert = next((a for a in self.alerts if a["id"] == alert_id), None)
+            if not alert:
+                raise KeyError(f"alert not found: {alert_id}")
+            alert["acknowledged"] = True
+            audit_id = self._audit("ALERT_ACK", alert_id, alert["title"])
+            return {"alert": dict(alert), "audit_id": audit_id}
+
+    def reset_demo(self) -> dict[str, Any]:
+        with self.lock:
+            snapshot = self.reset()
+            self._audit("DEMO_RESET", "system", "演示数据已重置")
+            return self.snapshot()
+
+
+STATE = TradingState()

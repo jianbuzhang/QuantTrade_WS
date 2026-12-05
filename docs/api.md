@@ -1,0 +1,213 @@
+# QT Console BFF API（v0.1.0）
+
+Base URL：`http://127.0.0.1:8000/api/v1`  
+交互式文档：<http://127.0.0.1:8000/docs>
+
+> 当前为 SIM 模拟环境。所有数据、订单、持仓与盈亏均为模拟，不连接真实经纪商。
+
+## 1. 约定
+
+- 请求/响应：`application/json; charset=utf-8`
+- 时间：ISO 8601 UTC（如 `2026-12-05T14:05:00+00:00`）
+- 金额：USD 数字；百分比：0–100 的数值
+- 写操作返回 `audit_id`
+- 下单幂等：`client_order_id`；重复提交返回原订单并带 `duplicate: true`
+- 错误：4xx + `{ "detail": { "message": "...", "preview": {...} } }`
+
+---
+
+## 2. 读取接口
+
+### GET `/health`
+
+```json
+{
+  "status": "ok",
+  "app": "QT Console BFF",
+  "version": "0.1.0",
+  "mode": "SIM",
+  "uptime_s": 120,
+  "kill_switch": false
+}
+```
+
+### GET `/snapshot`
+
+返回控制台全量快照，主要字段：
+
+```json
+{
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.1.0", "source": "simulator" },
+  "account": {
+    "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
+    "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
+    "margin_used": 9294.67, "free_margin": 91199.23, "margin_level": 1081.2,
+    "leverage": 30, "effective_leverage": 2.77,
+    "day_pnl": 993.9, "day_pnl_pct": 1.0, "drawdown_pct": 1.28
+  },
+  "quotes": { "XAUUSD": { "bid": 2648.24, "ask": 2648.46, "spread": 0.22, "change_pct": 0.42 } },
+  "positions": [
+    { "id": "POS-1001", "symbol": "XAUUSD", "side": "buy", "qty": 0.5, "entry": 2641.2,
+      "current": 2648.24, "sl": 2632.0, "tp": 2665.0, "pnl": 352.0, "pips": 704.0,
+      "margin": 4402.0, "risk_amount": 460.0, "strategy": "S1" }
+  ],
+  "orders": [],
+  "strategies": [],
+  "risk": {
+    "limits": { "per_trade_risk_pct": 0.5, "max_daily_loss_pct": 2.0, "max_open_positions": 6 },
+    "usage": { "risk_used_pct": 46, "risk_bucket_pct": 0.97, "open_positions": 3 },
+    "buckets": [],
+    "kill_switch": false
+  },
+  "connectivity": { "gateway": "online", "heartbeat_ms": 12, "tick_age_s": 0.3 },
+  "alerts": [],
+  "audit": [],
+  "system": { "modules": [], "features": [], "endpoints": [] },
+  "equity_curve": []
+}
+```
+
+### GET `/candles?symbol=XAUUSD&tf=H1&limit=90`
+
+`tf`：`M15 | H1 | H4 | D1`；`limit`：30–240。
+
+```json
+{
+  "symbol": "XAUUSD",
+  "tf": "H1",
+  "candles": [{ "t": "12-05 14:00", "o": 2648.1, "h": 2649.2, "l": 2647.3, "c": 2648.4, "v": 820 }],
+  "indicators": { "ema20": [], "ema50": [], "bb_upper": [], "bb_lower": [] },
+  "meta": { "source": "simulator", "digits": 2 }
+}
+```
+
+### GET `/config`
+
+返回 `mode`、`account`、`limits`、`instruments`、`costs`。
+
+---
+
+## 3. 交易接口
+
+### POST `/orders/preview`
+
+请求：
+
+```json
+{
+  "symbol": "XAUUSD",
+  "side": "buy",
+  "qty": 0.5,
+  "type": "market",
+  "price": null,
+  "sl": 2638.0,
+  "tp": 2665.0,
+  "deviation": 0.3
+}
+```
+
+响应（节选）：
+
+```json
+{
+  "ok": true,
+  "entry": 2648.46,
+  "risk_amount": 523.0,
+  "risk_pct": 0.52,
+  "margin": 4414.1,
+  "rr": 1.78,
+  "checks": [
+    { "rule": "stop_loss", "ok": true, "level": "pass", "message": "必须设置止损" },
+    { "rule": "risk_pct", "ok": true, "level": "pass", "message": "单笔风险 0.52%（硬上限 1.0%）" },
+    { "rule": "news_window", "ok": true, "level": "pass", "message": "距高影响事件 15 分钟内" }
+  ]
+}
+```
+
+校验项包括：`symbol`、`limit_price`、`qty`、`kill_switch`、`stale_tick`、`spread`、`open_positions`、`stop_loss`、`sl_side`、`tp_side`、`news_window`、`market_open`、`environment`、`risk_pct`、`margin`。
+
+### POST `/orders`
+
+请求在预览字段基础上增加：
+
+```json
+{
+  "client_order_id": "WEB-1733400000-ABCDEF",
+  "reason": "console manual order"
+}
+```
+
+- 市价单：立即 `FILLED` 并生成持仓；
+- 限价单：状态 `NEW`，等待撤单/成交（当前模拟不自动撮合）；
+- 相同 `client_order_id`：返回原订单，`duplicate: true`；
+- 风控拒绝：`422`。
+
+### POST `/orders/{order_id}/cancel`
+
+只有 `NEW` 状态可撤单；否则 `409`。
+
+### POST `/positions/{position_id}/close`
+
+Body 可选：`{ "reason": "manual close" }`。
+
+### POST `/positions/flatten-all`
+
+Body 可选：`{ "reason": "flatten all" }`。
+
+---
+
+## 4. 策略与风控
+
+### POST `/strategies/{strategy_id}/action`
+
+```json
+{ "action": "start" }
+```
+
+`action`：`start | pause | stop | flatten`。  
+`flatten` 会以市价平掉该策略名下全部持仓。
+
+### POST `/risk/kill-switch`
+
+```json
+{ "confirm": "KILL", "reason": "manual risk review" }
+```
+
+效果：停止全部策略、平掉全部持仓、写入 P0 告警、写入 `kill_switch` 风险事件与审计。
+
+### POST `/alerts/{alert_id}/ack`
+
+确认告警。
+
+### POST `/demo/reset`
+
+重置演示数据（订单、持仓、告警、审计、Kill Switch）。
+
+---
+
+## 5. 静态与文档入口
+
+| 路径 | 说明 |
+|---|---|
+| `/` | 控制台 |
+| `/docs` | Swagger UI |
+| `/design` | 设计方案 HTML |
+| `/tasks` | 任务清单 HTML |
+
+---
+
+## 6. 错误示例
+
+```json
+{
+  "detail": {
+    "message": "单笔风险 1.20%（硬上限 1.0%）",
+    "preview": {
+      "ok": false,
+      "checks": [
+        { "rule": "risk_pct", "ok": false, "level": "fail", "message": "单笔风险 1.20%（硬上限 1.0%）" }
+      ]
+    }
+  }
+}
+```

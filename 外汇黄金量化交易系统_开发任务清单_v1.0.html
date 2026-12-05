@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>外汇黄金量化交易系统 · 开发任务清单 v1.0</title>
+<style>
+  :root{
+    --bg:#070a0f;--bg-2:#0b1017;--panel:#0f1620;--panel-2:#131d29;
+    --line:#1d2a3a;--line-soft:#16212e;
+    --text:#dbe5f0;--muted:#8a9bad;--dim:#63758a;
+    --gold:#e6b450;--gold-2:#f7d98c;--teal:#39d3bd;
+    --red:#ff6b6b;--green:#41d392;--blue:#5aa9ff;--violet:#a78bfa;--orange:#ffa94d;
+    --radius:14px;--sidebar:276px;
+    --mono:"JetBrains Mono","Cascadia Code","SFMono-Regular",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;font-size:14.5px;line-height:1.7;
+    font-family:"Inter","SF Pro Display","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    background:
+      radial-gradient(1000px 560px at 80% -10%, rgba(230,180,80,.09), transparent 60%),
+      radial-gradient(900px 500px at 5% 5%, rgba(57,211,189,.05), transparent 55%),
+      var(--bg);
+    color:var(--text);-webkit-font-smoothing:antialiased;
+  }
+  body::before{
+    content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background-image:linear-gradient(rgba(255,255,255,.017) 1px,transparent 1px),
+                     linear-gradient(90deg,rgba(255,255,255,.017) 1px,transparent 1px);
+    background-size:56px 56px;
+    mask-image:radial-gradient(circle at 50% 0%,#000 0%,transparent 78%);
+  }
+  ::selection{background:rgba(230,180,80,.28)}
+  a{color:var(--teal)}
+  code{font-family:var(--mono);font-size:.86em;background:#152130;color:#9fe8dd;padding:2px 6px;border-radius:5px;border:1px solid #1d2d3e}
+  strong{color:#fff;font-weight:600}
+
+  #progress{position:fixed;top:0;left:0;height:2px;width:0;z-index:100;background:linear-gradient(90deg,var(--teal),var(--gold));box-shadow:0 0 12px rgba(230,180,80,.6)}
+
+  /* sidebar */
+  aside{
+    position:fixed;top:0;left:0;bottom:0;width:var(--sidebar);z-index:60;
+    border-right:1px solid var(--line-soft);
+    background:linear-gradient(180deg,rgba(10,15,22,.97),rgba(7,10,15,.97));
+    backdrop-filter:blur(14px);display:flex;flex-direction:column;
+    padding:24px 16px 16px;overflow-y:auto;
+  }
+  aside::-webkit-scrollbar{width:5px}
+  aside::-webkit-scrollbar-thumb{background:#22303f;border-radius:4px}
+  .brand{display:flex;gap:11px;align-items:center;padding:0 8px 16px;border-bottom:1px solid var(--line-soft)}
+  .brand-mark{width:38px;height:38px;border-radius:10px;flex:none;background:linear-gradient(145deg,#f7d98c,#c8952e);color:#151006;display:grid;place-items:center;font-weight:900;font-size:16px;box-shadow:0 6px 18px rgba(230,180,80,.25)}
+  .brand h1{font-size:13.5px;margin:0;line-height:1.35}
+  .brand p{margin:2px 0 0;font-size:10px;color:var(--dim);letter-spacing:.13em;text-transform:uppercase}
+  .side-prog{padding:14px 8px 12px;border-bottom:1px solid var(--line-soft)}
+  .sp-top{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px}
+  .sp-top b{font-family:var(--mono);color:var(--gold-2);font-size:12px}
+  .bar{height:6px;border-radius:4px;background:#16212e;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--teal),var(--gold));transition:width .3s ease}
+  nav{display:flex;flex-direction:column;gap:1px;flex:1;padding-top:10px}
+  nav .group{font-size:10px;letter-spacing:.16em;color:#4f6072;text-transform:uppercase;padding:14px 10px 6px}
+  nav a{position:relative;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px;color:var(--muted);text-decoration:none;font-size:12.5px;transition:.16s}
+  nav a:hover{background:rgba(255,255,255,.04);color:var(--text)}
+  nav a.active{background:linear-gradient(90deg,rgba(230,180,80,.14),rgba(230,180,80,.02));color:var(--gold-2)}
+  nav a.active::before{content:"";position:absolute;left:0;top:22%;bottom:22%;width:2px;border-radius:2px;background:var(--gold)}
+  nav a .num{font-family:var(--mono);font-size:9.5px;color:#4a5b6d;width:20px;flex:none}
+  nav a .nl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  nav a .nc{font-family:var(--mono);font-size:9.5px;color:#61758a}
+  nav a.active .nc{color:var(--gold)}
+  .side-foot{border-top:1px solid var(--line-soft);padding-top:12px;margin-top:10px;display:flex;flex-direction:column;gap:7px}
+  .side-foot button{width:100%;padding:7px;border-radius:7px;cursor:pointer;background:rgba(230,180,80,.09);border:1px solid rgba(230,180,80,.26);color:var(--gold-2);font-size:11.5px;font-family:inherit;transition:.16s}
+  .side-foot button:hover{background:rgba(230,180,80,.17)}
+  .side-foot .sub{font-size:10.5px;color:var(--dim);text-align:center}
+
+  /* layout */
+  main{margin-left:var(--sidebar);max-width:1200px;padding:0 44px 110px}
+  section{padding-top:62px;scroll-margin-top:16px}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);margin-bottom:10px}
+  .eyebrow::before{content:"";width:20px;height:1px;background:var(--gold)}
+  h2{font-size:clamp(22px,2.3vw,30px);line-height:1.28;margin:0 0 8px;letter-spacing:-.01em}
+  h2 .thin{color:var(--dim);font-weight:400}
+  h3{font-size:16.5px;margin:30px 0 10px}
+  p{margin:0 0 13px;color:#c3d0de}
+  .lead{font-size:15.5px;color:#b9c7d6;max-width:80ch}
+  ul,ol{margin:0 0 14px;padding-left:20px;color:#c3d0de}
+  li{margin:4px 0}
+  li::marker{color:var(--gold)}
+  em{color:var(--gold-2);font-style:normal}
+
+  /* hero */
+  .hero{padding-top:56px}
+  .hero-tag{display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border-radius:999px;border:1px solid rgba(230,180,80,.3);background:rgba(230,180,80,.07);color:var(--gold-2);font-size:11px;font-family:var(--mono);letter-spacing:.05em}
+  .pulse{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 rgba(65,211,146,.6);animation:p 2s infinite}
+  @keyframes p{70%{box-shadow:0 0 0 7px rgba(65,211,146,0)}100%{box-shadow:0 0 0 0 rgba(65,211,146,0)}}
+  .hero h1{font-size:clamp(34px,4.6vw,54px);line-height:1.1;letter-spacing:-.03em;margin:18px 0 12px;font-weight:800}
+  .hero h1 .g{background:linear-gradient(100deg,#f7d98c 10%,#e6b450 45%,#9a6b1c 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero .sub{font-size:16px;color:#a9b9c9;max-width:78ch}
+  .hero-meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:18px}
+  .pill{font-family:var(--mono);font-size:10.5px;padding:4px 9px;border-radius:6px;background:#101a26;border:1px solid #1d2c3c;color:#8fa2b6}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:30px}
+  .kpi{background:linear-gradient(160deg,rgba(19,29,41,.9),rgba(12,18,26,.9));border:1px solid var(--line);border-radius:var(--radius);padding:16px;position:relative;overflow:hidden}
+  .kpi::after{content:"";position:absolute;right:-28px;top:-28px;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle,rgba(230,180,80,.14),transparent 70%)}
+  .kpi .k{font-size:10.5px;color:var(--dim);letter-spacing:.07em;text-transform:uppercase}
+  .kpi .v{font-family:var(--mono);font-size:23px;font-weight:600;color:#fff;margin-top:5px;letter-spacing:-.02em}
+  .kpi .v small{font-size:11px;color:var(--muted);font-weight:400}
+  .kpi .n{font-size:11px;color:#75879b;margin-top:3px}
+
+  /* overall panel */
+  .pp{margin-top:22px;border:1px solid rgba(230,180,80,.24);background:linear-gradient(120deg,rgba(230,180,80,.07),rgba(12,18,26,.9));border-radius:var(--radius);padding:20px 22px;display:grid;grid-template-columns:150px 1fr;gap:24px;align-items:center}
+  .pp .pct{font-family:var(--mono);font-size:38px;font-weight:600;color:var(--gold-2);line-height:1;letter-spacing:-.02em}
+  .pp .pct small{font-size:14px;color:var(--muted)}
+  .pp .pl{font-size:11px;color:var(--dim);margin-top:6px;letter-spacing:.06em}
+  .pp .bar.big{height:11px;margin-bottom:12px}
+  .pp-stats{display:flex;flex-wrap:wrap;gap:18px;font-size:12px;color:#93a5b8}
+  .pp-stats b{font-family:var(--mono);color:#fff;font-size:13px}
+  .pp-stats .dot{color:#3d5066}
+
+  /* milestones */
+  .ms-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px;position:relative}
+  .ms{position:relative;padding:14px 13px;border:1px solid var(--line);border-radius:11px;background:linear-gradient(165deg,var(--panel-2),var(--panel))}
+  .ms::before{content:"";position:absolute;top:-1px;left:14px;right:14px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--teal),var(--gold));opacity:.7}
+  .ms .mw{font-family:var(--mono);font-size:10px;color:var(--gold);letter-spacing:.06em}
+  .ms h4{margin:5px 0 6px;font-size:12.5px;color:#fff;line-height:1.4}
+  .ms p{margin:0;font-size:11px;color:#8195a9;line-height:1.55}
+  .critical{margin-top:14px;padding:12px 16px;border:1px dashed #2a3c50;border-radius:10px;background:rgba(90,169,255,.04);font-size:12px;color:#9db0c4;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .critical b{color:#9cc6ff;font-family:var(--mono);font-size:11px}
+  .critical .s{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:5px;background:#101b27;border:1px solid #223246}
+
+  /* table */
+  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin:16px 0;background:rgba(12,18,26,.5)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:620px}
+  thead th{text-align:left;padding:10px 13px;background:#101a25;color:#9db0c4;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;font-weight:600;border-bottom:1px solid var(--line);white-space:nowrap}
+  tbody td{padding:10px 13px;border-bottom:1px solid var(--line-soft);color:#c0cddc;vertical-align:top}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover td{background:rgba(255,255,255,.018)}
+  .mono{font-family:var(--mono);font-size:11.5px}
+  .pos{color:var(--green)}
+
+  /* toolbar */
+  .toolbar{position:sticky;top:0;z-index:45;display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:11px 13px;margin:6px 0 10px;border:1px solid var(--line);border-radius:12px;background:rgba(7,10,15,.93);backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .toolbar input[type=search]{flex:1;min-width:190px;background:#0d1620;border:1px solid #223246;color:var(--text);padding:7px 11px;border-radius:7px;font-size:12.5px;font-family:inherit;outline:none}
+  .toolbar input[type=search]:focus{border-color:rgba(230,180,80,.5)}
+  .chips{display:flex;gap:4px;background:#0d1620;border:1px solid #1d2c3c;border-radius:7px;padding:3px}
+  .chip{padding:4px 9px;border-radius:5px;border:0;background:transparent;color:#8195a9;font-size:11.5px;cursor:pointer;font-family:inherit;transition:.14s;white-space:nowrap}
+  .chip:hover{color:#fff}
+  .chip.active{background:rgba(230,180,80,.16);color:var(--gold-2)}
+  .tbtn{padding:6px 10px;border-radius:7px;border:1px solid #223246;background:#0d1620;color:#9aabbe;font-size:11.5px;cursor:pointer;font-family:inherit;transition:.14s;white-space:nowrap}
+  .tbtn:hover{border-color:#33495f;color:#fff}
+  .tbtn.danger:hover{border-color:rgba(255,107,107,.4);color:#ff9b9b}
+  .result-line{font-size:11.5px;color:#75879b;padding:0 4px 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .result-line b{font-family:var(--mono);color:#c9d6e3;font-size:12px}
+
+  /* epic */
+  .epic{margin:18px 0;border:1px solid var(--line);border-radius:16px;background:linear-gradient(170deg,rgba(19,29,41,.72),rgba(9,14,20,.88));overflow:hidden;scroll-margin-top:130px;transition:border-color .2s}
+  .epic:hover{border-color:#273a4e}
+  .epic.hidden{display:none}
+  .epic-head{display:grid;grid-template-columns:64px 1fr 26px;gap:16px;padding:18px 20px 15px;cursor:pointer;align-items:start}
+  .eid{width:52px;height:52px;border-radius:11px;display:grid;place-items:center;font-family:var(--mono);font-size:14px;font-weight:600;color:var(--gold-2);background:rgba(230,180,80,.08);border:1px solid rgba(230,180,80,.25)}
+  .emain{min-width:0}
+  .etop{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .etop h3{margin:0;font-size:16px;color:#fff;letter-spacing:-.005em}
+  .weeks{font-family:var(--mono);font-size:10.5px;color:#75879b}
+  .epic-head .goal{font-size:12px;color:#8195a9;margin:3px 0 9px}
+  .eprog{display:flex;align-items:center;gap:9px}
+  .eprog .bar{flex:1;max-width:320px;height:5px}
+  .eprog .epct{font-family:var(--mono);font-size:10.5px;color:var(--gold-2);width:32px}
+  .eprog .ecount{font-family:var(--mono);font-size:10.5px;color:#61758a}
+  .eprog .eest{font-size:10.5px;color:#4f6072;margin-left:auto;white-space:nowrap}
+  .chev{color:#4f6072;font-size:14px;transition:transform .2s;padding-top:4px;text-align:center}
+  .epic.collapsed .chev{transform:rotate(-90deg)}
+  .epic.collapsed .tasks{display:none}
+  .tasks{padding:0 20px 8px}
+  .epic.hidden{display:none}
+
+  /* task */
+  .task{display:grid;grid-template-columns:22px 1fr;gap:11px;padding:14px 8px;border-top:1px solid var(--line-soft);transition:background .15s;scroll-margin-top:140px}
+  .task:hover{background:rgba(255,255,255,.016)}
+  .task.hidden{display:none}
+  .task.done{opacity:.46}
+  .task.done h4{text-decoration:line-through;color:#8b9bad}
+  .task.flash{animation:flash 1.6s ease}
+  @keyframes flash{0%,100%{background:transparent}25%{background:rgba(230,180,80,.13)}}
+  .chk{display:flex;justify-content:center;padding-top:2px}
+  .chk input{appearance:none;-webkit-appearance:none;width:16px;height:16px;border-radius:4px;border:1.5px solid #354a61;background:#0d1620;cursor:pointer;position:relative;transition:.15s;margin:0}
+  .chk input:hover{border-color:var(--gold)}
+  .chk input:checked{background:var(--gold);border-color:var(--gold)}
+  .chk input:checked::after{content:"";position:absolute;left:4.5px;top:1px;width:4px;height:8px;border:solid #171006;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .tbody{min-width:0}
+  .thead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .tid{font-family:var(--mono);font-size:10.5px;color:var(--gold);background:rgba(230,180,80,.07);border:1px solid rgba(230,180,80,.18);padding:1px 6px;border-radius:4px;flex:none}
+  .thead h4{margin:0;font-size:13.5px;color:#fff;font-weight:600;line-height:1.5}
+  .badge{display:inline-block;font-size:9.5px;font-family:var(--mono);padding:1px 6px;border-radius:4px;border:1px solid;letter-spacing:.03em;flex:none}
+  .b-gold{color:var(--gold-2);border-color:rgba(230,180,80,.35);background:rgba(230,180,80,.08)}
+  .b-teal{color:var(--teal);border-color:rgba(57,211,189,.3);background:rgba(57,211,189,.07)}
+  .b-red{color:#ff9b9b;border-color:rgba(255,107,107,.3);background:rgba(255,107,107,.07)}
+  .b-blue{color:#9cc6ff;border-color:rgba(90,169,255,.3);background:rgba(90,169,255,.07)}
+  .b-violet{color:#c4b5fd;border-color:rgba(167,139,250,.3);background:rgba(167,139,250,.07)}
+  .b-orange{color:#ffc078;border-color:rgba(255,169,77,.3);background:rgba(255,169,77,.07)}
+  .b-green{color:#7ee7b7;border-color:rgba(65,211,146,.3);background:rgba(65,211,146,.07)}
+  .b-gray{color:#9aabbe;border-color:#2a3a4c;background:#131d29}
+  .est{font-family:var(--mono);font-size:10.5px;color:#61758a;margin-left:auto;white-space:nowrap}
+  .tdesc{font-size:12.5px;color:#93a5b8;margin:6px 0 6px;line-height:1.65}
+  .tmeta{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:11.5px;color:#8195a9;line-height:1.6}
+  .tmeta b{display:block;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:#4f6072;margin-bottom:2px;font-weight:600}
+  .tdep{margin-top:7px;font-size:10.5px;color:#5d7186;display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .tdep .d{font-family:var(--mono);padding:1px 6px;border-radius:4px;background:#101b27;border:1px solid #1d2c3c;color:#8499ae}
+  .tdep .none{color:#3f5165}
+
+  .empty{padding:44px 20px;text-align:center;color:#61758a;border:1px dashed #223246;border-radius:12px;font-size:13px}
+
+  /* conventions */
+  .grid{display:grid;gap:12px}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .card{background:linear-gradient(165deg,var(--panel-2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:17px 18px}
+  .card h4{margin:0 0 5px;color:#fff;font-size:13px}
+  .card p{margin:0;font-size:12px;color:#93a5b8;line-height:1.65}
+  .card .tagline{font-family:var(--mono);font-size:9.5px;color:var(--gold);letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px}
+  .note,.warn,.ok,.info{border-radius:10px;padding:13px 16px;margin:16px 0;font-size:12.5px;border:1px solid}
+  .note{background:rgba(230,180,80,.06);border-color:rgba(230,180,80,.22);color:#e4d3ab}
+  .warn{background:rgba(255,107,107,.06);border-color:rgba(255,107,107,.22);color:#ffc2c2}
+  .ok{background:rgba(65,211,146,.06);border-color:rgba(65,211,146,.2);color:#b6f0d4}
+  .info{background:rgba(90,169,255,.06);border-color:rgba(90,169,255,.2);color:#bfd9ff}
+  .note b,.warn b,.ok b,.info b{color:#fff}
+
+  .start-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+  .start-item{display:flex;gap:11px;align-items:flex-start;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:rgba(19,29,41,.55);text-decoration:none;transition:.16s}
+  .start-item:hover{border-color:rgba(230,180,80,.35);background:rgba(230,180,80,.04)}
+  .start-item .n{font-family:var(--mono);font-size:11px;color:var(--gold);flex:none;padding-top:1px}
+  .start-item .t{font-size:12.5px;color:#c3d0de}
+  .start-item .t small{display:block;color:#75879b;font-size:11px;margin-top:1px}
+
+  footer{margin-left:var(--sidebar);padding:34px 44px 60px;border-top:1px solid var(--line-soft);color:#61758a;font-size:11.5px;max-width:1200px}
+  footer .fl{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+  .menu-btn{display:none}
+  @media(max-width:1180px){
+    .ms-grid{grid-template-columns:repeat(3,1fr)}
+  }
+  @media(max-width:1080px){
+    :root{--sidebar:0px}
+    aside{transform:translateX(-100%);transition:transform .25s;width:276px}
+    aside.open{transform:none}
+    main{margin-left:0;padding:0 20px 90px}
+    footer{margin-left:0;padding:28px 20px 50px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:12px;right:12px;z-index:80;width:42px;height:42px;border-radius:10px;background:#101a25;border:1px solid #223246;color:var(--gold-2);font-size:18px;cursor:pointer}
+    .hero{padding-top:70px}
+    .pp{grid-template-columns:1fr;gap:12px}
+  }
+  @media(max-width:760px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .g2,.g3{grid-template-columns:1fr}
+    .ms-grid{grid-template-columns:repeat(2,1fr)}
+    .tmeta{grid-template-columns:1fr}
+    .epic-head{grid-template-columns:48px 1fr 20px;gap:11px;padding:15px}
+    .eid{width:42px;height:42px;font-size:12px}
+    .tasks{padding:0 13px 6px}
+    .task{padding:12px 4px;grid-template-columns:20px 1fr;gap:8px}
+  }
+  @media(max-width:520px){
+    .kpis{grid-template-columns:1fr}
+    .ms-grid{grid-template-columns:1fr}
+    .hero h1{font-size:33px}
+    .toolbar{gap:6px;padding:9px}
+    .chips{flex-wrap:wrap}
+  }
+  @media print{
+    aside,#progress,.menu-btn,.toolbar,.result-line,.side-foot,.tbtn{display:none!important}
+    main,footer{margin-left:0;max-width:100%;padding:0}
+    body{background:#fff;color:#111;font-size:10.5px}
+    body::before{display:none}
+    section{padding-top:22px}
+    .epic,.card,.table-wrap,.pp,.ms{break-inside:avoid;background:#fff!important;border-color:#ccc!important}
+    .epic.collapsed .tasks{display:block}
+    .task.hidden,.epic.hidden{display:block!important}
+    p,td,li,.tdesc,.tmeta{color:#222!important}
+    h1,h2,h3,h4,.kpi .v,.pp .pct{color:#111!important}
+    .hero h1 .g{-webkit-text-fill-color:#a67c00;color:#a67c00!important}
+    thead th{background:#eee!important;color:#222!important}
+    .task{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="菜单">☰</button>
+
+<aside id="sidebar">
+  <div class="brand">
+    <div class="brand-mark">T</div>
+    <div>
+      <h1>开发任务清单<br>实施与验收</h1>
+      <p>FX · GOLD · v1.0</p>
+    </div>
+  </div>
+  <div class="side-prog">
+    <div class="sp-top"><span>总体进度</span><b id="sidePct">0%</b></div>
+    <div class="bar"><i id="sideBar"></i></div>
+    <div class="sp-top" style="margin-top:8px"><span id="sideDone">0 / 0 项</span><span id="sideDays">246 人日</span></div>
+  </div>
+  <nav id="nav">
+    <div class="group">总览</div>
+    <a href="#top"><span class="num">00</span><span class="nl">任务清单总览</span></a>
+    <a href="#milestones"><span class="num">M</span><span class="nl">里程碑与关键路径</span></a>
+    <a href="#gates"><span class="num">G</span><span class="nl">阶段关卡（Gate）</span></a>
+    <div class="group">任务清单 · 由近及远</div>
+    <div id="epicNav"></div>
+    <div class="group">执行约定</div>
+    <a href="#conventions"><span class="num">C</span><span class="nl">工作方式与 DoD</span></a>
+    <a href="#start"><span class="num">▶</span><span class="nl">本周立即开始</span></a>
+  </nav>
+  <div class="side-foot">
+    <button id="printSide">打印 / 导出 PDF</button>
+    <div class="sub">进度保存在本机浏览器</div>
+  </div>
+</aside>
+
+<main>
+
+<!-- ============ HERO ============ -->
+<header class="hero" id="top">
+  <div class="hero-tag"><span class="pulse"></span>EXECUTION BACKLOG · 可勾选 · 可跟踪</div>
+  <h1>开发任务清单<br><span class="g">从环境到实盘</span></h1>
+  <p class="sub">
+    依据《外汇黄金量化交易系统设计方案 v1.0》拆解：15 个一级任务、123 个二级任务，
+    按“由近及远、依赖优先”排序。每项都包含交付说明、验收标准、依赖与工作量估算。
+  </p>
+  <div class="hero-meta">
+    <span class="pill">15 Epics</span>
+    <span class="pill">123 Tasks</span>
+    <span class="pill">≈246 人日</span>
+    <span class="pill">2 FTE 并行</span>
+    <span class="pill">25–28 周（含缓冲）</span>
+    <span class="pill">P0 / P1 / P2</span>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="k">一级任务</div><div class="v">15</div><div class="n">按阶段划分的 Epic</div></div>
+    <div class="kpi"><div class="k">二级任务</div><div class="v">123</div><div class="n">可直接执行与验收</div></div>
+    <div class="kpi"><div class="k">总工作量</div><div class="v">246<small> 人日</small></div><div class="n">不含 15% 风险缓冲</div></div>
+    <div class="kpi"><div class="k">建议周期</div><div class="v">25–28<small> 周</small></div><div class="n">2 FTE；单人全职约 49 周</div></div>
+  </div>
+
+  <div class="pp">
+    <div>
+      <div class="pct" id="overallPct">0<small>%</small></div>
+      <div class="pl">OVERALL PROGRESS</div>
+    </div>
+    <div>
+      <div class="bar big"><i id="overallBar"></i></div>
+      <div class="pp-stats">
+        <span>已完成 <b id="doneCount">0</b> / 123</span>
+        <span class="dot">·</span>
+        <span>剩余工作量 <b id="remainDays">246</b> 人日</span>
+        <span class="dot">·</span>
+        <span>P0 剩余 <b id="p0Remain">0</b> 项</span>
+        <span class="dot">·</span>
+        <span>当前筛选显示 <b id="shownCount">123</b> 项</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ============ MILESTONES ============ -->
+<section id="milestones">
+  <div class="eyebrow">Milestones</div>
+  <h2>里程碑与关键路径 <span class="thin">— 先打通，再做厚</span></h2>
+  <p class="lead">
+    不要等“全部做完”才验证。每个里程碑都是一次可运行的端到端切片：
+    能拉数、能回测、能下单、能监控、能恢复。任何里程碑不达标，不进入下一阶段。
+  </p>
+
+  <div class="ms-grid">
+    <div class="ms"><div class="mw">M1 · W2</div><h4>基础设施就绪</h4><p>仓库、环境、容器、配置、模拟账户全部可用。</p></div>
+    <div class="ms"><div class="mw">M2 · W4</div><h4>数据可信</h4><p>4 品种 3 年数据入库，审计报告无未解释异常。</p></div>
+    <div class="ms"><div class="mw">M3 · W7</div><h4>回测可信</h4><p>事件驱动 + 全成本模型，任意回测可复现。</p></div>
+    <div class="ms"><div class="mw">M4 · W10</div><h4>策略达标</h4><p>至少 1 个策略通过全部样本外与压力门槛。</p></div>
+    <div class="ms"><div class="mw">M5 · W14</div><h4>执行 + 控制台就绪</h4><p>风控/OMS/网关/控制台联通，手动下单全链路通过。</p></div>
+    <div class="ms"><div class="mw">M6 · W18</div><h4>模拟盘通过</h4><p>连续 4 周稳定运行，滑点/告警/控制台符合预期。</p></div>
+    <div class="ms"><div class="mw">M7 · W22</div><h4>小资金实盘验收</h4><p>连续 4 周实盘，无风控绕过与重大事故。</p></div>
+    <div class="ms"><div class="mw">M8 · W23+</div><h4>复盘与扩容</h4><p>成本/策略/运维复盘，决定是否扩资金、扩品种。</p></div>
+  </div>
+
+  <div class="critical">
+    <span>关键路径</span>
+    <b class="s">E0</b><span>→</span><b class="s">E1</b><span>→</span><b class="s">E3</b><span>→</span><b class="s">E4</b><span>→</span><b class="s">E5</b><span>→</span><b class="s">E6 / E7</b><span>→</span><b class="s">E9A</b><span>→</span><b class="s">E10</b><span>→</span><b class="s">E11</b>
+    <span style="color:#61758a">（E2、E9、E13 可并行；E12 在实盘稳定后启动）</span>
+  </div>
+  <p style="font-size:12px;color:#75879b;margin-top:10px">
+    说明：设计文档中的 22 周是“2 人全职 + 控制台并行”的目标节奏。按本清单全量 246 人日估算，
+    2 FTE 约 25 周；叠加 15% 风险缓冲后建议按 25–28 周排期。单人全职开发请按 49–52 周规划。
+  </p>
+</section>
+
+<!-- ============ GATES ============ -->
+<section id="gates">
+  <div class="eyebrow">Quality Gates</div>
+  <h2>阶段关卡 <span class="thin">— 不达标，不前进</span></h2>
+  <p class="lead">每个关卡都是一次正式评审：有明确证据、有签字、有归档。禁止“先上线再补”。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th style="width:70px">关卡</th><th style="width:100px">时间点</th><th>通过标准（全部满足）</th><th style="width:120px">决策</th></tr></thead>
+      <tbody>
+        <tr><td><strong>G0</strong></td><td class="mono">W2</td><td>仓库可克隆；一条命令启动环境；MT5 模拟账户可读取行情并完成下单/撤单；配置校验生效。</td><td>进入数据阶段</td></tr>
+        <tr><td><strong>G1</strong></td><td class="mono">W4</td><td>4 品种至少 3 年 M1；数据审计通过；时区/DST 测试通过；任意回测可定位数据版本。</td><td>进入回测阶段</td></tr>
+        <tr><td><strong>G2</strong></td><td class="mono">W7</td><td>事件驱动回测可跑通；成本可分解到每笔；同一 run 可复现；向量化与事件驱动结论方向一致。</td><td>进入策略验证</td></tr>
+        <tr><td><strong>G3</strong></td><td class="mono">W10</td><td>至少 1 个策略：OOS Sharpe ≥1.2、MaxDD ≤15%、PF ≥1.3、样本 ≥200；成本翻倍仍为正；参数邻域稳定。</td><td>允许进入系统集成</td></tr>
+        <tr><td><strong>G4</strong></td><td class="mono">W14</td><td>风控规则全部硬编码；订单幂等/对账/部分成交测试通过；故障注入全部通过；控制台手动下单全链路通过，权限/审计/断线重连测试通过。</td><td>允许连接模拟盘</td></tr>
+        <tr><td><strong>G5</strong></td><td class="mono">W18</td><td>模拟盘连续 4 周；实际滑点 ≤ 假设 1.5 倍；P0/P1 告警 1 分钟内送达；控制台稳定；恢复演练通过。</td><td>允许小资金实盘</td></tr>
+        <tr><td><strong>G6</strong></td><td class="mono">W22</td><td>实盘连续 4 周；绩效在模拟盘置信区间内；无风控绕过；事故复盘与扩容决策完成。</td><td>允许逐步扩容</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="warn">
+    <b>关卡纪律：</b>任何一项不达标，只能修复或缩小范围，不能“签字放行”。历史经验表明，
+    带着已知缺陷上线，缺陷一定会在最坏的时间点爆发。
+  </div>
+</section>
+
+<!-- ============ TASKS ============ -->
+<section id="tasks">
+  <div class="eyebrow">Backlog</div>
+  <h2>任务清单 <span class="thin">— 15 个 Epic，123 个可执行任务</span></h2>
+  <p class="lead">
+    每个任务都可独立验收。勾选即记录进度（保存在本机浏览器）；建议按编号顺序推进，
+    有依赖的任务会在卡片下方标注。搜索、筛选、折叠不会丢失进度。
+  </p>
+
+  <div class="toolbar" id="toolbar">
+    <input type="search" id="search" placeholder="搜索编号 / 标题 / 描述，例如 T3.4 或 对账…" autocomplete="off">
+    <div class="chips" id="statusChips">
+      <button class="chip active" data-status="all">全部</button>
+      <button class="chip" data-status="todo">未完成</button>
+      <button class="chip" data-status="done">已完成</button>
+    </div>
+    <div class="chips" id="priChips">
+      <button class="chip active" data-pri="all">全部优先级</button>
+      <button class="chip" data-pri="P0">P0</button>
+      <button class="chip" data-pri="P1">P1</button>
+      <button class="chip" data-pri="P2">P2</button>
+    </div>
+    <button class="tbtn" id="expandBtn">全部展开</button>
+    <button class="tbtn" id="printBtn">打印</button>
+    <button class="tbtn" id="exportBtn">导出进度</button>
+    <button class="tbtn danger" id="resetBtn">重置</button>
+  </div>
+
+  <div class="result-line">
+    <span>显示 <b id="shownCount2">123</b> / 123 项</span>
+    <span>· 已完成 <b id="doneCount2">0</b></span>
+    <span>· 剩余 <b id="remainDays2">246</b> 人日</span>
+    <span id="filterHint" style="color:#4f6072"></span>
+  </div>
+
+  <div id="epicList"></div>
+  <div class="empty" id="emptyState" style="display:none">没有匹配的任务。试试清空搜索或切换筛选条件。</div>
+</section>
+
+<!-- ============ CONVENTIONS ============ -->
+<section id="conventions">
+  <div class="eyebrow">Working Agreements</div>
+  <h2>工作方式与完成定义 <span class="thin">— 让清单真正可执行</span></h2>
+
+  <div class="grid g3">
+    <div class="card">
+      <div class="tagline">Definition of Done</div>
+      <h4>一个任务算“完成”的条件</h4>
+      <p>代码合并 + 测试通过 + 文档更新 + 配置版本化 + 可复现验证 + 已评审。缺一项都不算完成。</p>
+    </div>
+    <div class="card">
+      <div class="tagline">Priority</div>
+      <h4>优先级定义</h4>
+      <p><b>P0</b>：阻塞上线，必须完成；<b>P1</b>：重要但不阻塞首版，可延后一个迭代；<b>P2</b>：增强项，实盘稳定后再做。</p>
+    </div>
+    <div class="card">
+      <div class="tagline">Estimation</div>
+      <h4>估算口径</h4>
+      <p>1 人日 ≈ 6 小时有效工作，含编码、测试、文档，不含等待与会议；已按 15% 缓冲单独提示。</p>
+    </div>
+    <div class="card">
+      <div class="tagline">Change Control</div>
+      <h4>变更管理</h4>
+      <p>策略参数、风控阈值、成本模型变更必须走“配置 + 回测 + 评审 + 版本记录”，禁止在实盘进程热改。</p>
+    </div>
+    <div class="card">
+      <div class="tagline">Cadence</div>
+      <h4>迭代节奏</h4>
+      <p>周一排本周任务，周五复盘并更新清单与风险登记册；每两周一次里程碑检查。</p>
+    </div>
+    <div class="card">
+      <div class="tagline">Evidence</div>
+      <h4>证据留存</h4>
+      <p>每个关卡保留：回测报告、测试输出、审计日志、决策记录（ADR）。口头确认不算证据。</p>
+    </div>
+  </div>
+
+  <div class="ok">
+    <b>控制台（E9A）的完成定义：</b>手动下单全链路通过；权限矩阵、越权审计、幂等、断线重连、数据陈旧保护全部测试通过；
+    首屏 P95 &lt; 2 秒、行情端到端 &lt; 1 秒、下单 UI → 网关 &lt; 300 ms；关键路径 e2e 通过且无 P0/P1 缺陷。
+  </div>
+
+  <div class="note">
+    <b>排序原则：</b>先打通“数据 → 回测 → 风控 → 执行 → 控制台 → 对账”这条最小闭环，再增加策略与优化。
+    任何在闭环打通前做的“策略调参”，都缺乏可信的验证基础。
+  </div>
+</section>
+
+<!-- ============ START ============ -->
+<section id="start">
+  <div class="eyebrow">Start Now</div>
+  <h2>本周立即开始 <span class="thin">— 前 5 项</span></h2>
+  <p class="lead">如果你今天就要动手，按这个顺序完成第一周，不要跳到策略。</p>
+  <div class="start-list">
+    <a class="start-item" href="#task-T0.1"><span class="n">T0.1</span><span class="t">项目章程与边界确认<small>写清楚账户规模、经纪商、品种、风险偏好与“不做什么”</small></span></a>
+    <a class="start-item" href="#task-T0.2"><span class="n">T0.2</span><span class="t">Git 仓库与工程骨架<small>按设计文档第 13 章建目录，确定分支与提交规范</small></span></a>
+    <a class="start-item" href="#task-T0.3"><span class="n">T0.3</span><span class="t">Python 环境与质量基线<small>uv + ruff + black + mypy + pytest + pre-commit</small></span></a>
+    <a class="start-item" href="#task-T0.5"><span class="n">T0.5</span><span class="t">MT5 模拟账户与条款确认<small>确认自动化许可、API 限制、点差/佣金/swap 获取方式</small></span></a>
+    <a class="start-item" href="#task-T1.2"><span class="n">T1.2</span><span class="t">历史数据下载器<small>先跑通一个品种（EURUSD）3 年 M1，再扩展四品种</small></span></a>
+  </div>
+  <div class="ok" style="margin-top:18px">
+    <b>第一周验收：</b>新机器上一条命令拉起环境；EURUSD 数据可下载并入库；MT5 模拟账户能读取行情并完成一笔模拟下单。
+    做到这三点，再进入数据平台建设。
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="fl">
+    <span>外汇黄金量化交易系统 · 开发任务清单 v1.0</span>
+    <span>配套文档：设计方案 v1.0 · 2026-12</span>
+  </div>
+  <p style="margin-top:8px;color:#4f6072">
+    本清单为工程实施计划，不构成投资建议。勾选进度仅保存在当前浏览器 localStorage，不上传任何服务器。
+    更换浏览器或清理缓存会丢失进度，可用“导出进度”备份。
+  </p>
+</footer>
+
+<script>
+/* ============================================================
+   任务数据：一级任务(Epic) → 二级任务(Task)
+   字段：id, title, phase, weeks, goal, tasks[{id,title,desc,acc,dep,est,p}]
+   ============================================================ */
+const EPICS = [
+  {
+    id:"E0", title:"项目启动与基础设施", phase:"启动", weeks:"W1", goal:"把想法变成可版本化、可协作、可复现的工程底座。",
+    tasks:[
+      {id:"T0.1",title:"项目章程与边界确认",desc:"明确账户规模、经纪商、品种、风险偏好、资金与时间约束，并书面化“不做什么”。",acc:"产出一页纸章程，含目标、约束、成功标准与退出条件。",dep:"—",est:1,p:"P0"},
+      {id:"T0.2",title:"Git 仓库与工程骨架",desc:"按设计文档第 13 章建立目录、分支规范、README 与忽略规则。",acc:"仓库可克隆，目录齐全，main/dev 分支保护生效。",dep:"T0.1",est:1,p:"P0"},
+      {id:"T0.3",title:"Python 环境与质量基线",desc:"Python 3.12 + uv 锁定依赖，接入 ruff、black、mypy、pytest、pre-commit。",acc:"一条命令完成安装；提交自动检查；CI 通过。",dep:"T0.2",est:1,p:"P0"},
+      {id:"T0.4",title:"容器化开发环境",desc:"docker-compose 编排 core、PostgreSQL、Prometheus、Grafana。",acc:"一键启动全部服务，端口与凭据有文档。",dep:"T0.3",est:2,p:"P0"},
+      {id:"T0.5",title:"MT5 模拟账户与条款确认",desc:"开通模拟账户，确认自动化许可、API 限制与成本数据获取方式。",acc:"能读取账户与行情；完成至少 2 家经纪商成本对比。",dep:"T0.1",est:1,p:"P0"},
+      {id:"T0.6",title:"配置体系与密钥管理",desc:"instruments、risk、costs、strategies 配置 + schema 校验 + 环境变量密钥。",acc:"配置错误启动即失败；仓库无明文密钥。",dep:"T0.2",est:1,p:"P0"},
+      {id:"T0.7",title:"迭代机制与看板",desc:"导入本清单，确定周节奏、风险登记册与变更记录。",acc:"看板可用，第一次周会完成，风险登记册建立。",dep:"T0.2",est:1,p:"P0"}
+    ]
+  },
+  {
+    id:"E1", title:"数据平台", phase:"数据", weeks:"W2–W4", goal:"让数据拿得到、存得下、查得快、信得过。",
+    tasks:[
+      {id:"T1.1",title:"数据源选型与授权",desc:"对比 Dukascopy、HistData、MT5、日历源，确认许可与覆盖范围。",acc:"输出数据源清单与样本；4 品种至少 3 年 M1 可用。",dep:"T0.5",est:1,p:"P0"},
+      {id:"T1.2",title:"历史数据下载器",desc:"断点续传、重试、校验和、按品种与年份分区。",acc:"一条命令补齐数据；失败可续传；日志完整。",dep:"T1.1",est:3,p:"P0"},
+      {id:"T1.3",title:"Parquet 存储与 manifest",desc:"raw/curated 分层、ZSTD 压缩、manifest 版本化。",acc:"DuckDB 可直接查询；任意回测可定位数据版本。",dep:"T1.2",est:2,p:"P0"},
+      {id:"T1.4",title:"数据访问 API",desc:"统一 load_bars / load_ticks，列裁剪与缓存。",acc:"研究代码不直接读文件；接口有单测。",dep:"T1.3",est:2,p:"P0"},
+      {id:"T1.5",title:"时区与交易日历",desc:"UTC 统一、DST、经纪商服务器时间、节假日。",acc:"DST 切换日测试通过；无重复或缺失 bar。",dep:"T1.3",est:2,p:"P0"},
+      {id:"T1.6",title:"数据质量审计",desc:"缺口、重复、跳变、买卖倒挂、零点差。",acc:"4 品种审计报告；异常均有解释或修复记录。",dep:"T1.4",est:3,p:"P0"},
+      {id:"T1.7",title:"跨源校验与点差重建",desc:"与第二数据源对齐，重建 bid/ask 与点差分布。",acc:"价格偏差小于 0.1%；点差误差小于 20%。",dep:"T1.6",est:2,p:"P0"},
+      {id:"T1.8",title:"成本数据入库",desc:"swap、佣金、分时段点差统计。",acc:"回测直接读取；参数版本化。",dep:"T1.6",est:1,p:"P0"},
+      {id:"T1.9",title:"宏观日历与新闻窗口",desc:"NFP、CPI、FOMC、央行决议及时区。",acc:"任意日期可查；覆盖近 5 年与未来 3 个月。",dep:"T1.1",est:1,p:"P0"},
+      {id:"T1.10",title:"数据 CI 与审计报告",desc:"增量更新后自动质检并告警。",acc:"异常 5 分钟内告警；报告自动归档。",dep:"T1.6",est:1,p:"P0"}
+    ]
+  },
+  {
+    id:"E2", title:"特征与研究工作台", phase:"数据", weeks:"W4–W5", goal:"把原始数据变成无前视、可复用、可测试的特征。",
+    tasks:[
+      {id:"T2.1",title:"特征框架",desc:"滚动窗口、无前视约束、版本化、golden test。",acc:"访问未来数据会报错；特征可复现。",dep:"T1.4",est:2,p:"P0"},
+      {id:"T2.2",title:"基础技术特征",desc:"收益、ATR、ADX、EMA、Donchian、布林、RSI。",acc:"与 TA-Lib 或手工计算对齐；边界正确。",dep:"T2.1",est:3,p:"P0"},
+      {id:"T2.3",title:"微观结构特征",desc:"点差 z-score、tick 不平衡、成交频率。",acc:"tick 与 bar 粒度一致；缺失值策略明确。",dep:"T2.1",est:2,p:"P1"},
+      {id:"T2.4",title:"跨品种与 regime 特征",desc:"DXY beta、滚动相关性、波动分位、趋势强度。",acc:"窗口可配置；regime 标签可复现。",dep:"T2.2",est:2,p:"P1"},
+      {id:"T2.5",title:"特征快照",desc:"按日期与品种落盘，绑定数据 manifest。",acc:"同一 run 复现同一特征集。",dep:"T2.2",est:1,p:"P0"},
+      {id:"T2.6",title:"研究模板",desc:"notebook 模板：加载、画图、统计、导出信号。",acc:"新策略 30 分钟内可开始研究。",dep:"T2.5",est:1,p:"P0"}
+    ]
+  },
+  {
+    id:"E3", title:"回测引擎与成本模型", phase:"回测", weeks:"W5–W7", goal:"用与实盘同构的事件驱动内核，算出扣完成本还剩多少。",
+    tasks:[
+      {id:"T3.1",title:"事件驱动内核",desc:"时钟、bar/tick 事件、订单事件、账户事件。",acc:"3 年 M1 回测小于 5 分钟；事件顺序有测试。",dep:"T2.5",est:4,p:"P0"},
+      {id:"T3.2",title:"策略接口",desc:"on_bar / on_tick 输出目标仓位、止损与原因。",acc:"策略不依赖回测器内部；可复用于实盘。",dep:"T3.1",est:2,p:"P0"},
+      {id:"T3.3",title:"撮合与成交模型",desc:"下一 bar 开盘成交、限价/市价、部分成交、拒单。",acc:"成交价可解释；边界场景有测试。",dep:"T3.2",est:3,p:"P0"},
+      {id:"T3.4",title:"成本模型",desc:"点差、佣金、swap、滑点、延迟、跳空。",acc:"每笔成本可分解；参数可配置。",dep:"T3.3",est:4,p:"P0"},
+      {id:"T3.5",title:"账户与保证金模拟",desc:"净值、可用保证金、强平线、杠杆。",acc:"与经纪商计算误差小于 1%。",dep:"T3.3",est:2,p:"P0"},
+      {id:"T3.6",title:"绩效报告",desc:"CAGR、Sharpe、Sortino、Calmar、回撤、PF、Expectancy、换手。",acc:"一键生成报告；指标定义写文档。",dep:"T3.5",est:2,p:"P0"},
+      {id:"T3.7",title:"向量化初筛",desc:"VectorBT 批量参数扫描与热力图。",acc:"1 万组参数 10 分钟内；抽样与事件驱动一致。",dep:"T3.4",est:2,p:"P1"},
+      {id:"T3.8",title:"回测结果存储",desc:"run_id、数据版本、commit、参数、指标。",acc:"任意历史回测可复现与对比。",dep:"T3.6",est:1,p:"P0"},
+      {id:"T3.9",title:"回测实盘同构校验",desc:"同一策略代码在回测与模拟盘跑，比较信号。",acc:"同时段信号差异小于 1%。",dep:"T3.8",est:2,p:"P0"}
+    ]
+  },
+  {
+    id:"E4", title:"验证体系", phase:"回测", weeks:"W7–W8", goal:"用样本外与压力测试回答：这是真的，还是过拟合。",
+    tasks:[
+      {id:"T4.1",title:"数据划分与冻结",desc:"IS/OOS 边界、manifest 冻结、OOS 访问记录。",acc:"划分书面化；OOS 只允许正式评估。",dep:"T3.8",est:1,p:"P0"},
+      {id:"T4.2",title:"Walk-Forward",desc:"24 个月训练、6 个月测试滚动，多折汇总。",acc:"至少 5 折；输出每折参数与绩效。",dep:"T4.1",est:3,p:"P0"},
+      {id:"T4.3",title:"Purged K-Fold 与 Embargo",desc:"标签重叠 purge、缓冲期 embargo。",acc:"交叉验证无泄漏；与朴素 CV 对比。",dep:"T4.2",est:3,p:"P0"},
+      {id:"T4.4",title:"参数敏感性",desc:"±20% 邻域、二维热力图、平台区识别。",acc:"标记刀锋参数；给出稳健区间。",dep:"T4.2",est:1,p:"P0"},
+      {id:"T4.5",title:"成本压力测试",desc:"点差与滑点 2 倍、佣金加 50%。",acc:"压力下仍为正才可进入下一关。",dep:"T4.4",est:1,p:"P0"},
+      {id:"T4.6",title:"蒙特卡洛",desc:"trade bootstrap、block bootstrap、5% 分位。",acc:"输出终值与回撤分布。",dep:"T4.5",est:1,p:"P0"},
+      {id:"T4.7",title:"上线评分卡",desc:"自动汇总门槛指标，输出 Go/No-Go。",acc:"与设计文档门槛一致；结果归档。",dep:"T4.6",est:2,p:"P0"}
+    ]
+  },
+  {
+    id:"E5", title:"策略研发", phase:"策略", weeks:"W8–W10", goal:"产出 2–3 个通过门槛、低相关、可冻结的策略。",
+    tasks:[
+      {id:"T5.1",title:"策略基类与规范",desc:"状态机、信号字段、日志、参数 schema。",acc:"新策略可自动接入回测与风控。",dep:"T3.2",est:1,p:"P0"},
+      {id:"T5.2",title:"S1 趋势突破 v1",desc:"Donchian 55 + ADX 20 + 1.5 ATR 止损 + 移动止损。",acc:"4 品种独立回测；达标或明确淘汰。",dep:"T5.1",est:4,p:"P0"},
+      {id:"T5.3",title:"S1 参数与 regime 分析",desc:"参数邻域、趋势/震荡、年份拆分。",acc:"参数平台存在；失效区间有解释。",dep:"T5.2",est:2,p:"P0"},
+      {id:"T5.4",title:"S2 伦敦 ORB v1",desc:"30 分钟区间、缓冲、单次入场、日内平仓。",acc:"EUR/GBP 回测；滑点敏感度可接受。",dep:"T5.1",est:4,p:"P0"},
+      {id:"T5.5",title:"S2 过滤器",desc:"区间宽度分位、点差、新闻窗口。",acc:"提升盈亏比或回撤，且样本量足够。",dep:"T5.4",est:2,p:"P0"},
+      {id:"T5.6",title:"S3 均值回归 v1",desc:"亚盘区间或布林 + RSI，低波动 regime。",acc:"与 S1/S2 相关性小于 0.3。",dep:"T5.1",est:3,p:"P1"},
+      {id:"T5.7",title:"多品种参数分组",desc:"黄金与货币对分开标定，禁止一套参数通吃。",acc:"每组独立验证；理由记录。",dep:"T5.2,T5.4",est:1,p:"P0"},
+      {id:"T5.8",title:"组合初测",desc:"风险预算、相关性矩阵、组合曲线。",acc:"组合 Sharpe 高于单策略；回撤下降。",dep:"T5.2,T5.4,T5.6",est:2,p:"P0"},
+      {id:"T5.9",title:"策略文档与 ADR",desc:"逻辑、参数、失效条件、复现步骤。",acc:"他人可按文档复现。",dep:"T5.8",est:1,p:"P0"},
+      {id:"T5.10",title:"策略冻结 v1.0",desc:"代码 tag、配置、数据快照、回测报告。",acc:"一键重跑得到相同结果。",dep:"T5.9",est:1,p:"P0"}
+    ]
+  },
+  {
+    id:"E6", title:"风控体系", phase:"交易", weeks:"W9–W11", goal:"把“能赚”变成“亏得起”，所有规则硬编码。",
+    tasks:[
+      {id:"T6.1",title:"风控参数落地",desc:"risk.yaml、schema、默认值与上限。",acc:"越界启动失败；变更需评审。",dep:"T0.6",est:1,p:"P0"},
+      {id:"T6.2",title:"仓位计算器",desc:"风险%、ATR 止损、pip value、波动调整、手数取整。",acc:"多品种多账户单测；与手工一致。",dep:"T6.1",est:2,p:"P0"},
+      {id:"T6.3",title:"预交易检查链",desc:"单笔、品种、组合、相关性桶、杠杆、次数、保证金。",acc:"每条规则有单测；拒绝原因可读。",dep:"T6.2",est:3,p:"P0"},
+      {id:"T6.4",title:"账户级熔断",desc:"日/周/月亏损、最大回撤、连续亏损。",acc:"触发停止开仓；状态可恢复；有审计。",dep:"T6.3",est:2,p:"P0"},
+      {id:"T6.5",title:"新闻与点差过滤",desc:"事件窗口、点差 z-score、数据延迟。",acc:"过滤可配置；误杀率可评估。",dep:"T6.3",est:1,p:"P0"},
+      {id:"T6.6",title:"Kill Switch",desc:"文件标志、API、一键清仓。",acc:"3 秒内生效；演练通过。",dep:"T6.4",est:1,p:"P0"},
+      {id:"T6.7",title:"风控测试",desc:"边界值、并发、异常输入、绕过尝试。",acc:"覆盖率大于 90%；无高危缺陷。",dep:"T6.6",est:2,p:"P0"},
+      {id:"T6.8",title:"风控审计日志",desc:"记录输入、规则、结果。",acc:"任意拒单可回放。",dep:"T6.3",est:1,p:"P0"},
+      {id:"T6.9",title:"风控演练",desc:"极端行情、断线、重复信号。",acc:"系统按预期保护；有复盘记录。",dep:"T6.7",est:1,p:"P1"}
+    ]
+  },
+  {
+    id:"E7", title:"执行与 OMS", phase:"交易", weeks:"W10–W12", goal:"让订单不重、不丢、不乱，状态始终与经纪商一致。",
+    tasks:[
+      {id:"T7.1",title:"订单模型与状态机",desc:"订单、成交、撤单、拒单、过期状态流转。",acc:"每个转换有测试与落库。",dep:"T3.2",est:2,p:"P0"},
+      {id:"T7.2",title:"幂等与去重",desc:"确定性 client_order_id 与重复检测。",acc:"网络重试不产生重复仓位。",dep:"T7.1",est:2,p:"P0"},
+      {id:"T7.3",title:"订单路由",desc:"限价、市价、止损限价；价格保护。",acc:"路由策略可配置；偏离阈值生效。",dep:"T7.2",est:2,p:"P0"},
+      {id:"T7.4",title:"部分成交与撤改",desc:"剩余数量处理、止损同步、撤改单。",acc:"部分成交场景测试通过。",dep:"T7.3",est:2,p:"P0"},
+      {id:"T7.5",title:"启动与重连对账",desc:"拉取真实持仓与挂单，与本地比对。",acc:"差异必告警；禁止盲目补单。",dep:"T7.4",est:3,p:"P0"},
+      {id:"T7.6",title:"持仓与保证金同步",desc:"净值、保证金、可用资金定期刷新。",acc:"与经纪商误差小于 1%。",dep:"T7.5",est:1,p:"P0"},
+      {id:"T7.7",title:"执行质量统计",desc:"滑点、延迟、拒单率、成交率。",acc:"每日自动汇总；异常触发告警。",dep:"T7.5",est:2,p:"P0"},
+      {id:"T7.8",title:"价格保护",desc:"信号价与最新价偏离校验。",acc:"超过 0.3 ATR 放弃下单。",dep:"T7.3",est:1,p:"P1"},
+      {id:"T7.9",title:"故障注入测试",desc:"断网、重复回报、乱序、重启、部分成交。",acc:"全部场景通过；状态一致。",dep:"T7.5",est:3,p:"P0"},
+      {id:"T7.10",title:"OMS 审计日志",desc:"全链路事件与决策记录。",acc:"单笔订单可完整回放。",dep:"T7.9",est:1,p:"P0"}
+    ]
+  },
+  {
+    id:"E8", title:"MT5 网关", phase:"交易", weeks:"W11–W12", goal:"在 Windows VPS 上建立稳定、可观测的 MT5 执行通道。",
+    tasks:[
+      {id:"T8.1",title:"VPS 与 MT5 部署",desc:"Windows Server、MT5 终端、自动登录、UPS 与网络。",acc:"连续 7 天在线率大于 99%。",dep:"T0.5",est:1,p:"P0"},
+      {id:"T8.2",title:"ZMQ 协议",desc:"REQ/REP 下单、PUB/SUB 行情与回报、心跳。",acc:"断线自动重连；消息不丢不乱序。",dep:"T8.1",est:3,p:"P0"},
+      {id:"T8.3",title:"行情订阅与 bar 聚合",desc:"tick 订阅、M1 聚合、补历史。",acc:"与终端行情一致；断线补齐。",dep:"T8.2",est:2,p:"P0"},
+      {id:"T8.4",title:"交易接口",desc:"下单、撤单、改单、平仓。",acc:"模拟账户全流程通过。",dep:"T8.2",est:2,p:"P0"},
+      {id:"T8.5",title:"查询接口",desc:"持仓、挂单、成交、账户、保证金。",acc:"查询结果与终端一致。",dep:"T8.4",est:1,p:"P0"},
+      {id:"T8.6",title:"重连与看门狗",desc:"进程守护、终端重启、指数退避。",acc:"杀进程后 60 秒内恢复。",dep:"T8.4",est:2,p:"P0"},
+      {id:"T8.7",title:"压测与延迟",desc:"连续下单/撤单、延迟分布、稳定性。",acc:"P99 延迟小于 300 ms；无泄漏。",dep:"T8.6",est:2,p:"P0"}
+    ]
+  },
+  {
+    id:"E9", title:"监控、告警与运维", phase:"上线", weeks:"W11–W13", goal:"让系统会说话，人不在时也能被叫醒。",
+    tasks:[
+      {id:"T9.1",title:"日志规范",desc:"JSON 结构化、字段字典、Loki 采集。",acc:"关键事件可检索；无敏感信息。",dep:"T7.10",est:1,p:"P0"},
+      {id:"T9.2",title:"Prometheus 指标",desc:"PnL、敞口、延迟、点差、心跳、拒单。",acc:"指标齐全；抓取稳定。",dep:"T9.1",est:2,p:"P0"},
+      {id:"T9.3",title:"Grafana 看板",desc:"交易、风险、执行质量三块看板。",acc:"一屏看清状态；阈值可视化。",dep:"T9.2",est:3,p:"P1"},
+      {id:"T9.4",title:"告警分级",desc:"P0/P1/P2 通道与升级策略。",acc:"测试告警 1 分钟内送达。",dep:"T9.2",est:1,p:"P0"},
+      {id:"T9.5",title:"日报与对账",desc:"每日 PnL、成交、持仓、成本。",acc:"自动发送；三方对账一致。",dep:"T9.4",est:2,p:"P0"},
+      {id:"T9.6",title:"Runbook",desc:"每个告警对应处置步骤。",acc:"P0/P1 全覆盖；演练可用。",dep:"T9.4",est:2,p:"P0"},
+      {id:"T9.7",title:"状态快照与恢复",desc:"持仓、挂单、策略状态定期持久化。",acc:"重启后 5 分钟内恢复。",dep:"T7.5",est:2,p:"P0"},
+      {id:"T9.8",title:"灾备演练",desc:"杀进程、断网、磁盘满、终端崩溃。",acc:"全部按 Runbook 恢复；记录改进项。",dep:"T9.7",est:2,p:"P0"}
+    ]
+  },
+  {
+    id:"E9A", title:"可视化交易控制台", phase:"前端", weeks:"W11–W14", goal:"让人能看懂、能干预、能追责：一屏掌握数据、账户、策略、通讯与风险，并安全地手动下单。",
+    tasks:[
+      {id:"T9A.1",title:"控制台技术选型与设计系统",desc:"React + TS + Vite、图表库、深色主题、组件库、路由与状态管理。",acc:"设计 token 与组件库可运行；路由骨架覆盖 9 个页面。",dep:"T0.2",est:2,p:"P0"},
+      {id:"T9A.2",title:"认证、角色与权限",desc:"JWT + RBAC + TOTP；交易员/风控/研发/运维/管理层五类角色；交易模式解锁。",acc:"权限矩阵测试通过；越权访问被拒绝并审计；交易需 2FA。",dep:"T9A.1",est:3,p:"P0"},
+      {id:"T9A.3",title:"实时数据通道",desc:"WebSocket + SSE 兜底；snapshot + delta + sequence；断线重连与背压。",acc:"行情端到端小于 1 秒；断线 5 秒内恢复且状态一致。",dep:"T9A.1",est:4,p:"P0"},
+      {id:"T9A.4",title:"总览驾驶舱",desc:"净值、日盈亏、回撤、风险占用、持仓、策略状态、告警一屏总览。",acc:"首屏 P95 小于 2 秒；关键数字可下钻到明细。",dep:"T9A.3",est:4,p:"P0"},
+      {id:"T9A.5",title:"行情、图表与指标",desc:"四品种自选、多周期 K 线、EMA/ATR/BB/ADX、点差、交易时段、新闻倒计时。",acc:"切换品种小于 300 ms；指标与后端计算一致。",dep:"T9A.3",est:5,p:"P0"},
+      {id:"T9A.6",title:"账户、持仓与风险视图",desc:"余额/权益/保证金/杠杆、持仓明细、净敞口、相关性热力图、风险预算。",acc:"与 MT5/后端对账一致；风险桶可视化准确。",dep:"T9A.4",est:3,p:"P0"},
+      {id:"T9A.7",title:"策略状态面板",desc:"运行/暂停/降级/停止、最近信号、策略持仓、PnL、参数版本、日志。",acc:"状态 2 秒内刷新；启停/平仓操作经风控与审计。",dep:"T9A.4",est:4,p:"P0"},
+      {id:"T9A.8",title:"通讯与执行质量监控",desc:"网关心跳、Tick 年龄、下单延迟 P50/P99、拒单率、滑点、重连次数。",acc:"异常 5 秒内高亮并告警；历史曲线可查。",dep:"T9A.3",est:3,p:"P0"},
+      {id:"T9A.9",title:"手动下单 Ticket",desc:"品种/方向/手数/类型/价格/SL/TP/滑点；保证金与风险预览；二次确认。",acc:"全链路通过；重复点击不产生重复订单；数据陈旧时禁用。",dep:"T9A.2,T9A.6",est:5,p:"P0"},
+      {id:"T9A.10",title:"订单/持仓操作与一键全平",desc:"撤单、改单、平仓、部分平仓、一键全平；双人复核。",acc:"操作可回滚/可审计；失败原因明确。",dep:"T9A.9",est:3,p:"P0"},
+      {id:"T9A.11",title:"风控与 Kill Switch 面板",desc:"限额使用、熔断状态、Kill Switch、审批记录。",acc:"Kill Switch 3 秒内生效；权限隔离；演练通过。",dep:"T9A.2,T9A.8",est:3,p:"P0"},
+      {id:"T9A.12",title:"审计、日志与操作回放",desc:"记录 actor/时间/IP/before/after/request_id；检索与导出。",acc:"任意操作可完整回放；审计不可篡改。",dep:"T9A.9",est:2,p:"P1"},
+      {id:"T9A.13",title:"移动端只读与应急平仓",desc:"响应式只读视图；应急平仓需二次确认。",acc:"手机可查看核心指标；应急平仓全链路通过。",dep:"T9A.10",est:2,p:"P1"},
+      {id:"T9A.14",title:"UI 测试、性能与验收",desc:"Vitest + Playwright e2e；权限矩阵；性能与可访问性；UAT。",acc:"关键路径 e2e 通过；无 P0/P1 缺陷；性能达标。",dep:"T9A.11,T9A.13",est:3,p:"P0"}
+    ]
+  },
+  {
+    id:"E10", title:"模拟盘验证", phase:"上线", weeks:"W15–W18", goal:"用 4 周模拟盘证明系统能在真实环境中按预期工作。",
+    tasks:[
+      {id:"T10.1",title:"模拟盘部署与冻结",desc:"部署生产同构环境，冻结策略与参数。",acc:"部署清单完成；版本可追溯。",dep:"T9.8",est:1,p:"P0"},
+      {id:"T10.2",title:"四周运行与巡检",desc:"每日检查心跳、成交、告警、对账。",acc:"连续 4 周无重大事故；日志完整。",dep:"T10.1",est:4,p:"P0"},
+      {id:"T10.3",title:"理论与实际成交对比",desc:"滑点、延迟、成交率、点差。",acc:"实际滑点不超过假设 1.5 倍。",dep:"T10.2",est:2,p:"P0"},
+      {id:"T10.4",title:"告警与恢复实战",desc:"真实触发并处理至少 3 类告警。",acc:"处理时长与 Runbook 一致。",dep:"T10.2",est:1,p:"P1"},
+      {id:"T10.5",title:"成本模型校准",desc:"用实际数据更新点差、滑点、swap。",acc:"回测成本与实盘偏差小于 20%。",dep:"T10.3",est:1,p:"P0"},
+      {id:"T10.6",title:"模拟盘验收报告",desc:"汇总绩效、事故、偏差与 Go/No-Go。",acc:"相关人签字确认。",dep:"T10.5",est:1,p:"P0"}
+    ]
+  },
+  {
+    id:"E11", title:"小资金实盘", phase:"上线", weeks:"W19–W22", goal:"用最小资金验证人、系统、经纪商三方的真实配合。",
+    tasks:[
+      {id:"T11.1",title:"实盘账户与资金",desc:"开通/确认账户，划转 10–20% 计划资金。",acc:"出入金通道验证；资金到账。",dep:"T10.6",est:1,p:"P0"},
+      {id:"T11.2",title:"上线检查清单",desc:"配置、风控、告警、对账、应急联系。",acc:"清单逐项打勾；双人复核。",dep:"T11.1",est:1,p:"P0"},
+      {id:"T11.3",title:"首周人工盯盘",desc:"交易时段全程观察，记录异常。",acc:"每日日志；无未记录异常。",dep:"T11.2",est:5,p:"P0"},
+      {id:"T11.4",title:"周度偏差分析",desc:"实盘 vs 模拟 vs 回测。",acc:"偏差有解释；必要时校准。",dep:"T11.3",est:1,p:"P0"},
+      {id:"T11.5",title:"事故复盘模板",desc:"时间线、根因、影响、改进。",acc:"模板可用；首次复盘完成。",dep:"T11.3",est:1,p:"P0"},
+      {id:"T11.6",title:"四周实盘验收",desc:"绩效、回撤、事故、执行质量。",acc:"在模拟盘置信区间内；无风控绕过。",dep:"T11.4",est:2,p:"P0"},
+      {id:"T11.7",title:"扩容决策",desc:"资金、策略、品种、经纪商。",acc:"书面决策与风险预算更新。",dep:"T11.6",est:1,p:"P0"}
+    ]
+  },
+  {
+    id:"E12", title:"复盘与能力扩展", phase:"扩展", weeks:"W23+", goal:"在稳定运行的基础上，扩展 alpha 与容量。",
+    tasks:[
+      {id:"T12.1",title:"项目复盘",desc:"成本、策略、工程、运维全面复盘。",acc:"复盘报告与改进清单。",dep:"T11.6",est:2,p:"P1"},
+      {id:"T12.2",title:"S4 黄金 regime",desc:"实际利率、美元、波动状态。",acc:"通过同一套门槛。",dep:"T4.7",est:3,p:"P2"},
+      {id:"T12.3",title:"S5 协整套利",desc:"EUR/GBP 残差、协整检验、z-score。",acc:"市场中性；回撤可控。",dep:"T4.7",est:4,p:"P2"},
+      {id:"T12.4",title:"ML 元标签",desc:"三重障碍、LightGBM、Purged CV。",acc:"相对主策略有增量；无泄漏。",dep:"T4.3",est:4,p:"P2"},
+      {id:"T12.5",title:"多经纪商多账户",desc:"抽象执行适配器、资金分配。",acc:"切换经纪商不影响策略层。",dep:"T8.7",est:3,p:"P2"},
+      {id:"T12.6",title:"策略退役机制",desc:"滚动绩效监控、自动降权/下线。",acc:"规则明确；有演练。",dep:"T11.6",est:2,p:"P2"},
+      {id:"T12.7",title:"下阶段路线图",desc:"3–6 个月目标与资源。",acc:"路线图评审通过。",dep:"T12.1",est:1,p:"P2"}
+    ]
+  },
+  {
+    id:"E13", title:"质量、文档与合规（贯穿）", phase:"贯穿", weeks:"W1–W22", goal:"贯穿全周期的质量、文档、安全与合规保障。",
+    tasks:[
+      {id:"T13.1",title:"文档与 ADR",desc:"架构、风控、决策记录持续更新。",acc:"每个重大决策有 ADR。",dep:"T0.2",est:1,p:"P1"},
+      {id:"T13.2",title:"代码评审与覆盖率",desc:"PR 模板、评审清单、覆盖率门槛。",acc:"合并前必须评审；核心模块覆盖率大于 80%。",dep:"T0.3",est:1,p:"P1"},
+      {id:"T13.3",title:"安全审计",desc:"密钥、权限、依赖漏洞、登录记录。",acc:"每季度一次；高危清零。",dep:"T0.6",est:1,p:"P1"},
+      {id:"T13.4",title:"合规检查",desc:"经纪商条款、杠杆、税务、数据许可。",acc:"清单完成；风险可接受。",dep:"T0.5",est:1,p:"P1"},
+      {id:"T13.5",title:"周迭代与风险登记",desc:"每周计划/复盘、风险登记册更新。",acc:"每周记录；风险有负责人。",dep:"T0.7",est:1,p:"P1"},
+      {id:"T13.6",title:"版本与变更管理",desc:"发布 tag、变更日志、回滚方案。",acc:"每次上线可回滚。",dep:"T0.2",est:1,p:"P1"}
+    ]
+  }
+];
+
+/* ============================================================
+   状态与工具
+   ============================================================ */
+const STORE_KEY = "qt_tasks_v1";
+const PHASE_CLASS = {启动:"b-gold",数据:"b-blue",回测:"b-teal",策略:"b-violet",交易:"b-orange",前端:"b-blue",上线:"b-green",扩展:"b-gray",贯穿:"b-gray"};
+const PRI_CLASS = {P0:"b-gold",P1:"b-blue",P2:"b-gray"};
+let state = {};
+try { state = JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; } catch(e){ state = {}; }
+
+const allTasks = EPICS.flatMap(e => e.tasks);
+const TOTAL = allTasks.length;
+const TOTAL_EST = allTasks.reduce((s,t)=>s+t.est,0);
+
+function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(e){} }
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function fmt(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1); }
+function isDone(id){ return !!state[id]; }
+function epicEst(e){ return e.tasks.reduce((s,t)=>s+t.est,0); }
+function epicDone(e){ return e.tasks.filter(t=>isDone(t.id)).length; }
+function epicPct(e){ return e.tasks.length ? Math.round(epicDone(e)/e.tasks.length*100) : 0; }
+function doneCount(){ return allTasks.filter(t=>isDone(t.id)).length; }
+function remainEst(){ return allTasks.filter(t=>!isDone(t.id)).reduce((s,t)=>s+t.est,0); }
+function p0Remain(){ return allTasks.filter(t=>t.p==="P0" && !isDone(t.id)).length; }
+
+/* ============================================================
+   渲染
+   ============================================================ */
+function renderNav(){
+  const box = document.getElementById("epicNav");
+  box.innerHTML = EPICS.map(e =>
+    '<a href="#epic-'+e.id.toLowerCase()+'"><span class="num">'+e.id+'</span><span class="nl">'+esc(e.title)+'</span><span class="nc" id="nav-'+e.id+'">'+epicDone(e)+'/'+e.tasks.length+'</span></a>'
+  ).join("");
+}
+
+function renderEpics(){
+  const list = document.getElementById("epicList");
+  list.innerHTML = EPICS.map(e => {
+    const pct = epicPct(e);
+    const tasks = e.tasks.map(t => `
+      <article class="task${isDone(t.id)?" done":""}" id="task-${t.id}" data-id="${t.id}" data-pri="${t.p}" data-title="${esc((t.id+" "+t.title+" "+t.desc+" "+t.acc).toLowerCase())}">
+        <div class="chk"><input type="checkbox" data-id="${t.id}" ${isDone(t.id)?"checked":""} aria-label="完成任务 ${t.id}"></div>
+        <div class="tbody">
+          <div class="thead">
+            <span class="tid">${t.id}</span>
+            <h4>${esc(t.title)}</h4>
+            <span class="badge ${PRI_CLASS[t.p]}">${t.p}</span>
+            <span class="est">${fmt(t.est)} d</span>
+          </div>
+          <p class="tdesc">${esc(t.desc)}</p>
+          <div class="tmeta">
+            <div><b>验收标准</b>${esc(t.acc)}</div>
+            <div><b>产出 / 说明</b>${esc(t.desc)}</div>
+          </div>
+          <div class="tdep">依赖：${t.dep==="—" ? '<span class="none">无</span>' : t.dep.split(",").map(d=>'<span class="d">'+esc(d.trim())+'</span>').join("")}</div>
+        </div>
+      </article>`).join("");
+
+    return `<section class="epic" id="epic-${e.id.toLowerCase()}" data-epic="${e.id}">
+      <div class="epic-head" data-toggle="${e.id}">
+        <div class="eid">${e.id}</div>
+        <div class="emain">
+          <div class="etop">
+            <h3>${esc(e.title)}</h3>
+            <span class="badge ${PHASE_CLASS[e.phase]||"b-gray"}">${esc(e.phase)}</span>
+            <span class="weeks">${esc(e.weeks)}</span>
+          </div>
+          <p class="goal">${esc(e.goal)}</p>
+          <div class="eprog">
+            <div class="bar"><i id="bar-${e.id}" style="width:${pct}%"></i></div>
+            <span class="epct" id="pct-${e.id}">${pct}%</span>
+            <span class="ecount" id="cnt-${e.id}">${epicDone(e)}/${e.tasks.length}</span>
+            <span class="eest">${fmt(epicEst(e))} 人日</span>
+          </div>
+        </div>
+        <div class="chev">⌄</div>
+      </div>
+      <div class="tasks">${tasks}</div>
+    </section>`;
+  }).join("");
+}
+
+/* ============================================================
+   统计刷新
+   ============================================================ */
+function updateStats(){
+  const d = doneCount();
+  const pct = TOTAL ? Math.round(d/TOTAL*100) : 0;
+  const remain = remainEst();
+
+  document.getElementById("overallPct").innerHTML = pct + '<small>%</small>';
+  document.getElementById("overallBar").style.width = pct + "%";
+  document.getElementById("doneCount").textContent = d;
+  document.getElementById("remainDays").textContent = fmt(remain);
+  document.getElementById("p0Remain").textContent = p0Remain();
+
+  document.getElementById("sidePct").textContent = pct + "%";
+  document.getElementById("sideBar").style.width = pct + "%";
+  document.getElementById("sideDone").textContent = d + " / " + TOTAL + " 项";
+  document.getElementById("sideDays").textContent = fmt(remain) + " 人日剩余";
+
+  document.getElementById("doneCount2").textContent = d;
+  document.getElementById("remainDays2").textContent = fmt(remain);
+
+  EPICS.forEach(e=>{
+    const p = epicPct(e);
+    const bar = document.getElementById("bar-"+e.id);
+    if(bar) bar.style.width = p + "%";
+    const pc = document.getElementById("pct-"+e.id);
+    if(pc) pc.textContent = p + "%";
+    const c = document.getElementById("cnt-"+e.id);
+    if(c) c.textContent = epicDone(e) + "/" + e.tasks.length;
+    const nav = document.getElementById("nav-"+e.id);
+    if(nav) nav.textContent = epicDone(e) + "/" + e.tasks.length;
+  });
+}
+
+/* ============================================================
+   筛选
+   ============================================================ */
+let filterStatus = "all";
+let filterPri = "all";
+let query = "";
+
+function applyFilters(){
+  const q = query.trim().toLowerCase();
+  let shown = 0;
+
+  EPICS.forEach(e=>{
+    const epicEl = document.getElementById("epic-"+e.id.toLowerCase());
+    if(!epicEl) return;
+    const epicMatch = q && (e.title.toLowerCase().includes(q) || e.goal.toLowerCase().includes(q) || e.id.toLowerCase().includes(q));
+    let visibleInEpic = 0;
+
+    e.tasks.forEach(t=>{
+      const el = document.getElementById("task-"+t.id);
+      if(!el) return;
+      const done = isDone(t.id);
+      const okStatus = filterStatus==="all" || (filterStatus==="done" ? done : !done);
+      const okPri = filterPri==="all" || t.p===filterPri;
+      const okQuery = !q || epicMatch || el.dataset.title.includes(q);
+      const show = okStatus && okPri && okQuery;
+      el.classList.toggle("hidden", !show);
+      if(show){ visibleInEpic++; shown++; }
+    });
+
+    const showEpic = visibleInEpic > 0;
+    epicEl.classList.toggle("hidden", !showEpic);
+    if(q && showEpic) epicEl.classList.remove("collapsed");
+  });
+
+  document.getElementById("shownCount").textContent = shown;
+  document.getElementById("shownCount2").textContent = shown;
+  document.getElementById("emptyState").style.display = shown === 0 ? "block" : "none";
+
+  const parts = [];
+  if(q) parts.push("搜索：“"+query+"”");
+  if(filterStatus!=="all") parts.push(filterStatus==="done"?"只看已完成":"只看未完成");
+  if(filterPri!=="all") parts.push("优先级 "+filterPri);
+  document.getElementById("filterHint").textContent = parts.length ? "· " + parts.join(" · ") : "";
+}
+
+/* ============================================================
+   交互绑定
+   ============================================================ */
+function bindEvents(){
+  // checkbox
+  document.getElementById("epicList").addEventListener("change", function(ev){
+    const cb = ev.target.closest('input[type=checkbox]');
+    if(!cb) return;
+    const id = cb.dataset.id;
+    if(cb.checked) state[id] = true; else delete state[id];
+    save();
+    const task = document.getElementById("task-"+id);
+    if(task) task.classList.toggle("done", cb.checked);
+    updateStats();
+    if(filterStatus!=="all") applyFilters();
+  });
+
+  // 折叠
+  document.getElementById("epicList").addEventListener("click", function(ev){
+    const head = ev.target.closest(".epic-head");
+    if(!head) return;
+    const epic = document.getElementById("epic-"+head.dataset.toggle.toLowerCase());
+    if(epic) epic.classList.toggle("collapsed");
+  });
+
+  // 搜索
+  let timer = null;
+  document.getElementById("search").addEventListener("input", function(e){
+    query = e.target.value;
+    clearTimeout(timer);
+    timer = setTimeout(applyFilters, 120);
+  });
+
+  // 状态筛选
+  document.querySelectorAll("#statusChips .chip").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      filterStatus = btn.dataset.status;
+      document.querySelectorAll("#statusChips .chip").forEach(b=>b.classList.toggle("active", b===btn));
+      applyFilters();
+    });
+  });
+
+  // 优先级筛选
+  document.querySelectorAll("#priChips .chip").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      filterPri = btn.dataset.pri;
+      document.querySelectorAll("#priChips .chip").forEach(b=>b.classList.toggle("active", b===btn));
+      applyFilters();
+    });
+  });
+
+  // 全部展开 / 收起
+  const expandBtn = document.getElementById("expandBtn");
+  expandBtn.addEventListener("click", ()=>{
+    const anyCollapsed = EPICS.some(e=>document.getElementById("epic-"+e.id.toLowerCase()).classList.contains("collapsed"));
+    EPICS.forEach(e=>{
+      const el = document.getElementById("epic-"+e.id.toLowerCase());
+      if(anyCollapsed) el.classList.remove("collapsed");
+      else el.classList.add("collapsed");
+    });
+    expandBtn.textContent = anyCollapsed ? "全部收起" : "全部展开";
+  });
+
+  // 打印
+  function preparePrint(){
+    document.querySelectorAll(".task.hidden").forEach(el=>el.classList.remove("hidden"));
+    document.querySelectorAll(".epic.hidden").forEach(el=>el.classList.remove("hidden"));
+    document.querySelectorAll(".epic.collapsed").forEach(el=>el.classList.remove("collapsed"));
+  }
+  document.getElementById("printBtn").addEventListener("click", ()=>{
+    preparePrint();
+    setTimeout(()=>window.print(), 60);
+  });
+  document.getElementById("printSide").addEventListener("click", ()=>{
+    preparePrint();
+    setTimeout(()=>window.print(), 60);
+  });
+  window.addEventListener("beforeprint", preparePrint);
+  window.addEventListener("afterprint", ()=>{ applyFilters(); });
+
+  // 导出进度
+  document.getElementById("exportBtn").addEventListener("click", ()=>{
+    const payload = {
+      project: "外汇黄金量化交易系统 · 开发任务清单",
+      version: "v1.0",
+      exportedAt: new Date().toISOString(),
+      total: TOTAL,
+      done: doneCount(),
+      remainingPersonDays: remainEst(),
+      completedTaskIds: allTasks.filter(t=>isDone(t.id)).map(t=>t.id)
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+    const a = document.createElement("a");
+    const dt = new Date().toISOString().slice(0,10);
+    a.href = URL.createObjectURL(blob);
+    a.download = "qt-tasks-progress-"+dt+".json";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  });
+
+  // 重置
+  document.getElementById("resetBtn").addEventListener("click", ()=>{
+    if(!confirm("确定要清空所有勾选进度吗？此操作不可撤销。建议先导出备份。")) return;
+    state = {};
+    save();
+    document.querySelectorAll('.chk input').forEach(cb=>{ cb.checked = false; });
+    document.querySelectorAll('.task').forEach(el=>el.classList.remove('done'));
+    updateStats();
+    applyFilters();
+  });
+
+  // 移动端菜单
+  const btn = document.getElementById("menuBtn");
+  const side = document.getElementById("sidebar");
+  btn.addEventListener("click", ()=>side.classList.toggle("open"));
+  document.querySelectorAll("aside nav a").forEach(a=>a.addEventListener("click", ()=>side.classList.remove("open")));
+
+  // 搜索跳转高亮
+  document.querySelectorAll('.start-item').forEach(a=>{
+    a.addEventListener("click", ()=>{
+      const id = a.getAttribute("href").replace("#task-","");
+      const el = document.getElementById("task-"+id);
+      if(el){
+        const epic = el.closest(".epic");
+        if(epic) epic.classList.remove("collapsed");
+        el.classList.add("flash");
+        setTimeout(()=>el.classList.remove("flash"), 1700);
+      }
+    });
+  });
+}
+
+/* ============================================================
+   Scrollspy + 进度条
+   ============================================================ */
+function bindScroll(){
+  const bar = document.getElementById("progress");
+  function onScroll(){
+    const h = document.documentElement;
+    const max = h.scrollHeight - h.clientHeight;
+    bar.style.width = (max>0 ? (h.scrollTop/max)*100 : 0) + "%";
+  }
+  document.addEventListener("scroll", onScroll, {passive:true});
+  onScroll();
+
+  const links = Array.from(document.querySelectorAll("#nav a"));
+  const map = {};
+  links.forEach(a=>{ const href=a.getAttribute("href"); if(href && href.startsWith("#")) map[href.slice(1)] = a; });
+
+  const targets = ["top","milestones","gates"]
+    .map(id=>document.getElementById(id))
+    .concat(EPICS.map(e=>document.getElementById("epic-"+e.id.toLowerCase())))
+    .concat([document.getElementById("conventions"), document.getElementById("start")])
+    .filter(Boolean);
+
+  const obs = new IntersectionObserver(entries=>{
+    entries.forEach(en=>{
+      if(en.isIntersecting){
+        links.forEach(l=>l.classList.remove("active"));
+        const a = map[en.target.id];
+        if(a) a.classList.add("active");
+      }
+    });
+  }, {rootMargin:"-12% 0px -78% 0px", threshold:0});
+  targets.forEach(t=>obs.observe(t));
+}
+
+/* ============================================================
+   启动
+   ============================================================ */
+renderNav();
+renderEpics();
+bindEvents();
+bindScroll();
+updateStats();
+applyFilters();
+
+// 顶部统计里的一级/二级数字也按实际数据校准
+document.querySelectorAll(".kpi").forEach((k,i)=>{
+  if(i===0) k.querySelector(".v").textContent = EPICS.length;
+  if(i===1) k.querySelector(".v").textContent = TOTAL;
+  if(i===2) k.querySelector(".v").innerHTML = fmt(TOTAL_EST) + '<small> 人日</small>';
+});
+document.querySelector(".hero-meta").innerHTML =
+  '<span class="pill">'+EPICS.length+' Epics</span>'+
+  '<span class="pill">'+TOTAL+' Tasks</span>'+
+  '<span class="pill">≈'+fmt(TOTAL_EST)+' 人日</span>'+
+  '<span class="pill">2 FTE 并行</span>'+
+  '<span class="pill">25–28 周（含缓冲）</span>'+
+  '<span class="pill">P0 / P1 / P2</span>';
+</script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+# QuantTrade WS — 外汇与黄金量化交易系统
+
+面向 XAUUSD / EURUSD / GBPUSD / AUDUSD 的量化交易系统。当前迭代交付**可视化交易控制台**与**模拟交易 BFF**：
+可看行情、账户、持仓、策略、风险、通讯、日志，并可完成“预览 → 确认 → 下单 → 持仓 → 审计”的闭环。
+
+> ⚠️ 当前仅支持 **SIM 模拟模式**，不连接实盘、不构成投资建议。
+
+![总览驾驶舱](docs/screenshots/overview.png)
+
+## 当前版本（v0.1.0 · Iteration 1）
+
+- 9 页可视化控制台：总览 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
+- FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
+- 手动下单：预览 → 风控检查 → 二次确认 → 幂等提交 → 持仓 → 审计
+- 策略启停、平仓、一键全平、Kill Switch、告警确认
+- 深色/浅色主题、离线演示、CSV 审计导出
+
+## 快速开始
+
+```powershell
+python -m pip install -r requirements.txt
+python -m server.main
+# 或 Windows 双击 start.bat
+```
+
+打开：
+
+- 控制台：<http://127.0.0.1:8000/>
+- API 文档：<http://127.0.0.1:8000/docs>
+- 设计方案：<http://127.0.0.1:8000/design>
+- 任务清单：<http://127.0.0.1:8000/tasks>
+
+也可以直接双击 `console/index.html` 进入**离线演示模式**（无后端，使用内置模拟数据）。
+
+## 目录
+
+```
+AGENTS.md                 工程守则（必读）
+configs/                  合约、风险、成本配置
+server/                   FastAPI BFF、风控、模拟 OMS、行情模拟
+console/                  零构建控制台（HTML/CSS/JS）
+tests/                    pytest 测试
+scripts/                  启动与冒烟测试
+docs/                     软件说明书、开发进度、ADR、API
+```
+
+## 测试
+
+```powershell
+pytest -q
+python scripts/smoke_test.py
+```
+
+## 文档
+
+- [软件说明书](docs/软件说明书.md)
+- [开发进度](docs/开发进度.md)
+- [API 约定](docs/api.md)
+- [设计方案](外汇黄金量化交易系统设计方案_v1.0.html)
+- [开发任务清单](外汇黄金量化交易系统_开发任务清单_v1.0.html)

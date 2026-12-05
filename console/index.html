@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QT Console · 外汇黄金量化交易控制台</title>
+  <meta name="description" content="外汇与黄金量化交易系统可视化控制台（SIM 模拟）">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">Q</div>
+        <div class="brand-text">
+          <h1>QT Console</h1>
+          <p>FX · GOLD · SIM</p>
+        </div>
+      </div>
+
+      <div class="env-card">
+        <span class="dot warn"></span>
+        <div><b>SIM 模拟环境</b><small>不连接实盘账户</small></div>
+      </div>
+
+      <nav id="nav" class="nav">
+        <a href="#/overview" data-page="overview"><span class="nav-icon">▦</span><span>总览驾驶舱</span><em id="alertCount" class="nav-badge">0</em></a>
+        <a href="#/market" data-page="market"><span class="nav-icon">⌁</span><span>行情与图表</span></a>
+        <a href="#/account" data-page="account"><span class="nav-icon">▤</span><span>账户与持仓</span></a>
+        <a href="#/trade" data-page="trade"><span class="nav-icon">⇄</span><span>订单与交易</span></a>
+        <a href="#/strategies" data-page="strategies"><span class="nav-icon">◈</span><span>策略中心</span></a>
+        <a href="#/risk" data-page="risk"><span class="nav-icon">⚠</span><span>风险中心</span></a>
+        <a href="#/connectivity" data-page="connectivity"><span class="nav-icon">⌘</span><span>通讯与执行</span></a>
+        <a href="#/logs" data-page="logs"><span class="nav-icon">▥</span><span>监控与日志</span></a>
+        <a href="#/settings" data-page="settings"><span class="nav-icon">⚙</span><span>设置与系统</span></a>
+      </nav>
+
+      <div class="side-foot">
+        <div class="side-meta" id="sideMeta"><span>— 持仓</span><span>— 告警</span></div>
+        <div class="side-links">
+          <a href="/docs" target="_blank" rel="noopener">API 文档</a>
+          <a href="/design" target="_blank" rel="noopener">设计方案</a>
+          <a href="/tasks" target="_blank" rel="noopener">任务清单</a>
+        </div>
+        <div class="side-version" id="sideVersion">v0.1.0 · SIM</div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="top-left">
+          <button id="menuBtn" class="icon-btn only-mobile" aria-label="菜单">☰</button>
+          <div class="page-id">
+            <h2 id="pageTitle">总览驾驶舱</h2>
+            <p id="pageSub">净值、盈亏、持仓、策略与通讯一屏总览</p>
+          </div>
+        </div>
+        <div class="top-right">
+          <span id="apiStatus" class="pill warn"><span class="dot warn"></span> 连接中…</span>
+          <span id="envBadge" class="pill warn">SIM · 模拟</span>
+          <span id="connBadge" class="pill ok"><span class="dot ok"></span> MT5 —</span>
+          <span id="clock" class="clock">--:--:-- UTC</span>
+          <button id="refreshBtn" class="btn ghost" title="立即刷新快照">刷新</button>
+          <button id="killBtn" class="btn danger" title="停止策略并清空持仓">KILL</button>
+        </div>
+      </header>
+
+      <main id="view" class="view"></main>
+
+      <footer class="statusbar">
+        <span>数据源：Mock Market · SIM</span>
+        <span id="statusTick">Tick —</span>
+        <span id="statusLatency">下单 —</span>
+        <span id="statusSync">同步 —</span>
+        <span class="status-right">QT Console v0.1.0 · 仅用于模拟与教学，不构成投资建议</span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" aria-live="polite"></div>
+
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/chart.js"></script>
+  <script src="js/views.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

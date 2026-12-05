@@ -1,0 +1,488 @@
+/* Page renderers. Pure functions return HTML; app.js binds events. */
+(function () {
+  "use strict";
+  const QT = window.QT;
+  const F = QT.fmt;
+
+  const dot = status => '<span class="dot ' + (status || "muted") + '"></span>';
+  const badge = (text, tone) => '<span class="badge ' + (tone || "muted") + '">' + F.esc(text) + "</span>";
+
+  function card(title, body, actions, cls) {
+    return '<section class="card ' + (cls || "") + '">' +
+      '<div class="card-head"><div class="card-title">' + title + '</div><div class="card-actions">' + (actions || "") + "</div></div>" +
+      '<div class="card-body">' + body + "</div></section>";
+  }
+
+  function kpi(label, value, sub, tone) {
+    return '<div class="kpi ' + (tone || "") + '"><div class="kpi-label">' + F.esc(label) + '</div><div class="kpi-value">' + value + '</div><div class="kpi-sub">' + sub + "</div></div>";
+  }
+
+  function empty(text) {
+    return '<div class="empty">' + F.esc(text) + "</div>";
+  }
+
+  function pnl(v) {
+    return '<span class="' + F.cls(v) + '">' + F.money(v, true) + "</span>";
+  }
+
+  function side(s) {
+    return s === "buy" ? '<span class="side buy">多</span>' : '<span class="side sell">空</span>';
+  }
+
+  function statusLabel(status) {
+    return { running: "运行中", waiting: "等待", paused: "暂停", stopped: "已停止", degraded: "降级", online: "在线" }[status] || status;
+  }
+
+  function statusTone(status) {
+    return { running: "ok", waiting: "warn", paused: "warn", stopped: "muted", degraded: "warn" }[status] || "muted";
+  }
+
+  function positionsTable(rows, compact) {
+    if (!rows || !rows.length) return empty("当前没有持仓。策略信号或手动下单后会出现在这里。");
+    const head = "<tr><th>品种</th><th>方向</th><th>手数</th><th>开仓</th><th>现价</th><th>浮动盈亏</th>" +
+      (compact ? "" : "<th>止损 / 止盈</th><th>策略</th>") + "<th></th></tr>";
+    const body = rows.map(p =>
+      "<tr>" +
+        '<td><b>' + F.esc(p.symbol) + "</b></td>" +
+        "<td>" + side(p.side) + "</td>" +
+        '<td class="num">' + p.qty.toFixed(2) + "</td>" +
+        '<td class="num">' + F.price(p.entry, F.priceDigits(p.symbol)) + "</td>" +
+        '<td class="num">' + F.price(p.current, F.priceDigits(p.symbol)) + "</td>" +
+        '<td class="num">' + pnl(p.pnl) + '<span class="sub">' + (p.pips >= 0 ? "+" : "") + p.pips + " pips</span></td>" +
+        (compact ? "" : '<td class="num small">' + F.price(p.sl, F.priceDigits(p.symbol)) + " / " + F.price(p.tp, F.priceDigits(p.symbol)) + "</td><td>" + badge(p.strategy, "muted") + "</td>") +
+        '<td><button class="btn tiny ghost" data-action="close-position" data-id="' + p.id + '">平仓</button></td>' +
+      "</tr>").join("");
+    return '<div class="table-wrap"><table class="table"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>";
+  }
+
+  function strategyRow(s) {
+    return '<div class="strategy-row">' +
+      '<div class="strategy-main">' + dot(statusTone(s.status)) + '<b>' + F.esc(s.id + " " + s.name) + "</b>" + badge(statusLabel(s.status), statusTone(s.status)) + "</div>" +
+      '<div class="strategy-meta"><span>持仓 ' + s.positions + "</span><span>PnL " + pnl(s.pnl) + "</span></div>" +
+      "</div>";
+  }
+
+  function alertList(alerts, limit) {
+    const list = (alerts || []).slice(0, limit || 6);
+    if (!list.length) return empty("暂无告警。");
+    return '<div class="alert-list">' + list.map(a =>
+      '<div class="alert ' + (a.acknowledged ? "acked" : "") + '">' +
+        '<div class="alert-level ' + (a.level === "P0" ? "p0" : a.level === "P1" ? "p1" : a.level === "P2" ? "p2" : "p3") + '">' + F.esc(a.level) + "</div>" +
+        '<div class="alert-body"><div class="alert-title">' + F.esc(a.title) + "</div><div class=\"alert-detail\">" + F.esc(a.detail) + "</div><div class=\"alert-time\">" + F.ts(a.ts) + "</div></div>" +
+        (a.acknowledged ? '<span class="muted small">已确认</span>' : '<button class="btn tiny ghost" data-action="ack-alert" data-id="' + a.id + '">确认</button>') +
+      "</div>").join("") + "</div>";
+  }
+
+  function gauge(label, fillPct, valueText, hint) {
+    const pct = Math.max(0, Math.min(100, Number(fillPct) || 0));
+    const tone = pct >= 90 ? "danger" : pct >= 70 ? "warn" : "ok";
+    return '<div class="gauge">' +
+      '<div class="gauge-head"><span>' + F.esc(label) + "</span><b>" + valueText + "</b></div>" +
+      '<div class="gauge-track"><i class="' + tone + '" style="width:' + pct.toFixed(1) + '%"></i></div>' +
+      (hint ? '<div class="gauge-hint">' + hint + "</div>" : "") +
+      "</div>";
+  }
+
+  function connChips(c) {
+    const items = [
+      ["网关心跳", c.heartbeat_ms + " ms", c.heartbeat_ms < 50 ? "ok" : "warn"],
+      ["Tick 年龄", c.tick_age_s + " s", c.tick_age_s < 2 ? "ok" : "warn"],
+      ["WS 延迟", c.ws_latency_ms + " ms", c.ws_latency_ms < 80 ? "ok" : "warn"],
+      ["下单 P50", c.order_latency_p50 + " ms", c.order_latency_p50 < 150 ? "ok" : "warn"],
+      ["下单 P99", c.order_latency_p99 + " ms", c.order_latency_p99 < 300 ? "ok" : "warn"],
+      ["拒单率", c.reject_rate_pct + "%", c.reject_rate_pct < 1 ? "ok" : "warn"],
+      ["滑点", c.slippage_pips + " pips", c.slippage_pips < 0.5 ? "ok" : "warn"],
+      ["重连", c.reconnect_count + " 次", c.reconnect_count === 0 ? "ok" : "warn"]
+    ];
+    return '<div class="conn-grid">' + items.map(x =>
+      '<div class="conn-item ' + x[2] + '"><span>' + x[0] + "</span><b>" + x[1] + "</b></div>"
+    ).join("") + "</div>";
+  }
+
+  function orderTable(orders) {
+    if (!orders || !orders.length) return empty("暂无订单。");
+    const body = orders.map(o =>
+      "<tr>" +
+        '<td class="mono small">' + F.esc(o.id) + "</td>" +
+        '<td class="small">' + F.ts(o.created_at) + "</td>" +
+        '<td><b>' + F.esc(o.symbol) + "</b></td>" +
+        "<td>" + side(o.side) + "</td>" +
+        '<td class="num">' + Number(o.qty).toFixed(2) + "</td>" +
+        '<td class="small">' + F.esc(o.type) + "</td>" +
+        '<td class="num">' + F.price(o.price, F.priceDigits(o.symbol)) + "</td>" +
+        '<td>' + badge(o.status, o.status === "FILLED" ? "ok" : o.status === "NEW" ? "warn" : o.status === "CANCELED" ? "muted" : "danger") + "</td>" +
+        '<td class="small">' + F.esc(o.source) + "</td>" +
+        '<td>' + (o.status === "NEW" ? '<button class="btn tiny ghost" data-action="cancel-order" data-id="' + o.id + '">撤单</button>' : "") + "</td>" +
+      "</tr>").join("");
+    return '<div class="table-wrap"><table class="table"><thead><tr><th>订单号</th><th>时间</th><th>品种</th><th>方向</th><th>手数</th><th>类型</th><th>价格</th><th>状态</th><th>来源</th><th></th></tr></thead><tbody>' + body + "</tbody></table></div>";
+  }
+
+  // ------------------------------------------------------------------ overview
+  function overview(s) {
+    const a = s.account, r = s.risk, c = s.connectivity;
+    return '<div class="kpi-grid">' +
+        kpi("净值", F.money(a.equity), '<span class="' + F.cls(a.day_pnl) + '">' + F.money(a.day_pnl, true) + " · " + F.pct(a.day_pnl_pct) + "</span>") +
+        kpi("今日盈亏", F.money(a.day_pnl, true), "峰值 " + F.money(a.peak_equity) + " · 回撤 " + F.pct(a.drawdown_pct), a.day_pnl >= 0 ? "good" : "bad") +
+        kpi("保证金水平", F.pct(a.margin_level, 0), "已用 " + F.money(a.margin_used) + " · 可用 " + F.money(a.free_margin)) +
+        kpi("风险占用", F.pct(r.usage.risk_used_pct, 0), "风险桶 " + F.pct(r.usage.risk_bucket_pct) + " / " + F.pct(r.limits.correlation_bucket_pct), "warn") +
+      "</div>" +
+      '<div class="grid-12">' +
+        card("权益曲线", '<div class="chart-head"><span class="muted small">今日 · ' + s.equity_curve.length + " 个采样点</span>" + badge("SIM", "warn") + '</div><svg id="equityChart" class="spark"></svg>', '<a class="link" href="#/account">账户明细 →</a>', "col-8") +
+        card("风险预算", '<div class="gauges">' +
+          gauge("日亏损", r.usage.daily_loss_used_pct, F.pct(r.usage.daily_loss_used_pct, 0) + " 已用", "限额 " + F.pct(r.limits.max_daily_loss_pct)) +
+          gauge("回撤", r.usage.drawdown_used_pct, F.pct(a.drawdown_pct) + " / " + F.pct(r.limits.max_drawdown_pct)) +
+          gauge("保证金", r.usage.margin_used_pct, F.pct(r.usage.margin_used_pct)) +
+          gauge("风险桶", r.usage.risk_bucket_pct / r.limits.correlation_bucket_pct * 100, F.pct(r.usage.risk_bucket_pct) + " / " + F.pct(r.limits.correlation_bucket_pct)) +
+        "</div>", '<a class="link" href="#/risk">风险中心 →</a>', "col-4") +
+      "</div>" +
+      '<div class="grid-12">' +
+        card("持仓（" + s.positions.length + "）", positionsTable(s.positions, true), '<button class="btn tiny danger-ghost" data-action="flatten-all">一键全平</button>', "col-7") +
+        card("策略状态", '<div class="strategy-list">' + s.strategies.map(strategyRow).join("") + "</div>", '<a class="link" href="#/strategies">策略中心 →</a>', "col-5") +
+      "</div>" +
+      '<div class="grid-12">' +
+        card("告警", alertList(s.alerts, 4), '<a class="link" href="#/logs">全部日志 →</a>', "col-6") +
+        card("通讯与执行质量", connChips(c), '<a class="link" href="#/connectivity">通讯详情 →</a>', "col-6") +
+      "</div>";
+  }
+
+  // ------------------------------------------------------------------ market
+  function market(s) {
+    const q = s.quotes[QT.state.symbol] || s.quotes.XAUUSD;
+    const d = F.priceDigits(q.symbol);
+    const tabs = Object.keys(s.quotes).map(sym =>
+      '<button class="tab ' + (sym === q.symbol ? "active" : "") + '" data-action="set-symbol" data-symbol="' + sym + '">' + sym + "</button>"
+    ).join("");
+    const tfs = ["M15", "H1", "H4", "D1"].map(tf =>
+      '<button class="chip ' + (tf === QT.state.tf ? "active" : "") + '" data-action="set-tf" data-tf="' + tf + '">' + tf + "</button>"
+    ).join("");
+    const inds = [["ema20", "EMA20"], ["ema50", "EMA50"], ["bb", "BB(20,2)"], ["volume", "成交量"]].map(x =>
+      '<label class="check"><input type="checkbox" data-action="toggle-indicator" data-ind="' + x[0] + '" ' + (QT.state.indicators[x[0]] ? "checked" : "") + "> " + x[1] + "</label>"
+    ).join("");
+    const watch = Object.values(s.quotes).map(x =>
+      '<tr class="' + (x.symbol === q.symbol ? "selected" : "") + '" data-action="set-symbol" data-symbol="' + x.symbol + '">' +
+        '<td><b>' + x.symbol + "</b><span class=\"sub\">" + F.esc(x.session) + "</span></td>" +
+        '<td class="num">' + F.price(x.bid, F.priceDigits(x.symbol)) + "</td>" +
+        '<td class="num"><span class="' + F.cls(x.change_pct) + '">' + (x.change_pct > 0 ? "+" : "") + x.change_pct + "%</span></td>" +
+      "</tr>").join("");
+    return '<div class="quote-strip">' +
+        '<div class="quote-main"><div class="quote-symbol">' + q.symbol + '<span class="muted small">' + F.esc(q.name) + "</span></div>" +
+        '<div class="quote-price">' + F.price(q.bid, d) + '<span class="bidask">BID</span></div>' +
+        '<div class="quote-price ask">' + F.price(q.ask, d) + '<span class="bidask">ASK</span></div>' +
+        '<div class="' + F.cls(q.change_pct) + ' big-change">' + (q.change_pct > 0 ? "+" : "") + q.change_pct + "%</div></div>" +
+        '<div class="quote-stats"><div><span>点差</span><b>' + q.spread + '</b></div><div><span>日内高</span><b>' + F.price(q.day_high, d) + '</b></div><div><span>日内低</span><b>' + F.price(q.day_low, d) + '</b></div><div><span>时段</span><b>' + F.esc(q.session) + "</b></div></div>" +
+      "</div>" +
+      '<div class="market-layout">' +
+        card('<div class="market-title">' + q.symbol + " · " + QT.state.tf + ' <span class="muted small">' + (QT.state.candles ? QT.state.candles.meta.source : "loading") + "</span></div>",
+          '<div class="chart-toolbar">' + tfs + '<span class="spacer"></span>' + inds + "</div>" +
+          '<div class="chart-legend"><span class="lg gold">EMA20</span><span class="lg blue">EMA50</span><span class="lg violet">BB(20,2)</span><span class="lg muted">成交量</span></div>' +
+          (QT.state.candles ? '<svg id="marketChart" class="chart"></svg>' : '<div class="chart-skeleton">正在加载 K 线与指标…</div>'),
+          '<a class="link" href="#/trade">用此品种下单 →</a>', "col-9") +
+        '<div class="col-3 market-side">' +
+          card("自选品种", '<div class="table-wrap"><table class="table watch"><thead><tr><th>品种</th><th>Bid</th><th>涨跌</th></tr></thead><tbody>' + watch + "</tbody></table></div>") +
+          card("执行提示", '<div class="info-list">' +
+            '<div><span>Tick 年龄</span><b class="ok-text">' + s.connectivity.tick_age_s + " s</b></div>" +
+            '<div><span>下单延迟</span><b>' + s.connectivity.order_latency_p50 + " / " + s.connectivity.order_latency_p99 + " ms</b></div>" +
+            '<div><span>点差 / 均值</span><b>' + q.spread + " / " + (q.spread / 1.4).toFixed(3) + "</b></div>" +
+            '<div><span>新闻窗口</span><b class="warn-text">15:30 UTC NFP</b></div>' +
+          "</div>") +
+        "</div>" +
+      "</div>";
+  }
+
+  // ------------------------------------------------------------------ account
+  function account(s) {
+    const a = s.account;
+    const exposure = Object.keys(s.quotes).map(sym => {
+      const p = s.positions.filter(x => x.symbol === sym).reduce((sum, x) => sum + x.entry * (s.quotes[sym].contract_size || 100000) * x.qty, 0);
+      const pct = a.equity ? p / a.equity * 100 : 0;
+      return { sym, pct, notional: p };
+    });
+    const max = Math.max.apply(null, exposure.map(x => x.pct).concat([1]));
+    const matrix = [
+      [1.00, 0.72, 0.61, 0.55],
+      [0.72, 1.00, 0.58, 0.49],
+      [0.61, 0.58, 1.00, 0.66],
+      [0.55, 0.49, 0.66, 1.00]
+    ];
+    const syms = Object.keys(s.quotes);
+    return '<div class="kpi-grid">' +
+        kpi("账户净值", F.money(a.equity), "余额 " + F.money(a.balance)) +
+        kpi("可用保证金", F.money(a.free_margin), "已用 " + F.money(a.margin_used)) +
+        kpi("保证金水平", F.pct(a.margin_level, 0), "强平线 100%", a.margin_level < 200 ? "warn" : "good") +
+        kpi("有效杠杆", a.effective_leverage.toFixed(2) + "×", "上限 " + s.risk.limits.max_leverage + "×") +
+      "</div>" +
+      card("持仓（" + s.positions.length + "）", positionsTable(s.positions, false), '<button class="btn tiny danger-ghost" data-action="flatten-all">一键全平</button>') +
+      '<div class="grid-12">' +
+        card("品种敞口", '<div class="exposure">' + exposure.map(x =>
+          '<div class="exposure-row"><span>' + x.sym + "</span><div class=\"bar\"><i style=\"width:" + (x.pct / max * 100).toFixed(1) + "%\"></i></div><b>" + F.pct(x.pct) + "</b></div>"
+        ).join("") + "</div>", "", "col-6") +
+        card("相关性矩阵", '<div class="corr">' +
+          '<div class="corr-row head"><span></span>' + syms.map(x => "<b>" + x.slice(0, 3) + "</b>").join("") + "</div>" +
+          matrix.map((row, i) => '<div class="corr-row"><b>' + syms[i] + "</b>" + row.map(v => '<span class="corr-cell" style="background:rgba(90,169,255,' + (v * 0.35).toFixed(2) + ')">' + v.toFixed(2) + "</span>").join("") + "</div>").join("") +
+        "</div>", "", "col-6") +
+      "</div>" +
+      card("账户明细", '<div class="info-list two">' +
+        '<div><span>经纪商</span><b>' + F.esc(a.broker) + "</b></div>" +
+        '<div><span>账户</span><b>' + F.esc(a.id) + "</b></div>" +
+        '<div><span>模式</span><b class="warn-text">' + F.esc(a.mode) + " 模拟</b></div>" +
+        '<div><span>币种</span><b>' + F.esc(a.currency) + "</b></div>" +
+        '<div><span>杠杆</span><b>1:' + a.leverage + "</b></div>" +
+        '<div><span>峰值净值</span><b>' + F.money(a.peak_equity) + "</b></div>" +
+        '<div><span>浮动盈亏</span><b class="' + F.cls(a.floating_pnl) + '">' + F.money(a.floating_pnl, true) + "</b></div>" +
+        '<div><span>回撤</span><b class="' + (a.drawdown_pct > 10 ? "neg" : "pos") + '">' + F.pct(a.drawdown_pct) + "</b></div>" +
+      "</div>");
+  }
+
+  // ------------------------------------------------------------------ trade
+  function previewPanel(p) {
+    if (!p) {
+      return '<div class="preview-empty"><div class="preview-icon">⌁</div><b>先预览，再提交</b><p>填写品种、方向、手数与止损，点击“预览校验”。系统会检查保证金、单笔风险、风险桶与数据新鲜度。</p></div>';
+    }
+    const checks = (p.checks || []).map(c => {
+      const icon = c.level === "pass" ? "✓" : c.level === "warn" ? "!" : "×";
+      return '<div class="check-row ' + c.level + '"><span class="check-icon">' + icon + "</span><span>" + F.esc(c.message) + "</span></div>";
+    }).join("");
+    return '<div class="preview-result ' + (p.ok ? "ok" : "bad") + '">' +
+        '<div class="preview-banner">' + (p.ok ? "✓ 风控预检通过" : "× " + F.esc(p.message)) + "</div>" +
+        '<div class="preview-grid">' +
+          '<div><span>入场价</span><b>' + F.price(p.entry, F.priceDigits(p.symbol)) + "</b></div>" +
+          '<div><span>保证金</span><b>' + F.money(p.margin) + "</b></div>" +
+          '<div><span>风险金额</span><b>' + F.money(p.risk_amount) + "</b></div>" +
+          '<div><span>风险占比</span><b class="' + (p.risk_pct > 0.5 ? "neg" : "pos") + '">' + F.pct(p.risk_pct) + "</b></div>" +
+          '<div><span>R : R</span><b>' + p.rr.toFixed(2) + "</b></div>" +
+          '<div><span>名义敞口</span><b>' + F.money(p.notional) + "</b></div>" +
+        "</div>" +
+        '<div class="checks">' + checks + "</div>" +
+      "</div>";
+  }
+
+  function trade(s) {
+    const t = QT.state.ticket;
+    const syms = Object.keys(s.quotes).map(sym => '<option value="' + sym + '" ' + (t.symbol === sym ? "selected" : "") + ">" + sym + " · " + s.quotes[sym].name + "</option>").join("");
+    const p = QT.state.lastPreview;
+    return '<div class="trade-layout">' +
+      '<div class="trade-ticket">' +
+        card("手动下单 <span class=\"badge warn\">需解锁</span>",
+          '<div class="side-toggle">' +
+            '<button type="button" class="side-btn buy ' + (t.side === "buy" ? "active" : "") + '" data-action="set-side" data-side="buy">BUY 买入</button>' +
+            '<button type="button" class="side-btn sell ' + (t.side === "sell" ? "active" : "") + '" data-action="set-side" data-side="sell">SELL 卖出</button>' +
+          "</div>" +
+          '<form id="ticketForm" class="form-grid" autocomplete="off">' +
+            '<label class="field span-2"><span>品种</span><select data-ticket="symbol" name="symbol">' + syms + "</select></label>" +
+            '<label class="field"><span>手数</span><input data-ticket="qty" name="qty" type="number" step="0.01" min="0.01" value="' + t.qty + '"></label>' +
+            '<label class="field"><span>订单类型</span><select data-ticket="type" name="type"><option value="market" ' + (t.type === "market" ? "selected" : "") + ">市价 Market</option><option value=\"limit\" " + (t.type === "limit" ? "selected" : "") + ">限价 Limit</option></select></label>" +
+            '<label class="field ' + (t.type === "market" ? "disabled" : "") + '"><span>限价</span><input data-ticket="price" name="price" type="number" step="0.00001" value="' + F.esc(t.price) + '" placeholder="限价单必填" ' + (t.type === "market" ? "disabled" : "") + "></label>" +
+            '<label class="field"><span>止损 SL *</span><input data-ticket="sl" name="sl" type="number" step="0.00001" value="' + F.esc(t.sl) + '"></label>' +
+            '<label class="field"><span>止盈 TP</span><input data-ticket="tp" name="tp" type="number" step="0.00001" value="' + F.esc(t.tp) + '"></label>' +
+            '<label class="field"><span>滑点容差</span><input data-ticket="deviation" name="deviation" type="number" step="0.01" value="' + t.deviation + '"></label>' +
+          "</form>" +
+          '<div class="ticket-actions">' +
+            '<button class="btn ghost" data-action="preview-order" ' + (QT.state.previewing ? "disabled" : "") + ">" + (QT.state.previewing ? "校验中…" : "预览校验") + "</button>" +
+            '<button class="btn primary" data-action="submit-order" ' + (!p || !p.ok || QT.state.submitting ? "disabled" : "") + ">" + (QT.state.submitting ? "提交中…" : "提交订单") + "</button>" +
+          "</div>" +
+          '<p class="hint">手动订单与策略订单走同一条风控、OMS、幂等与审计链路。当前为 SIM 模拟环境。</p>',
+          "", "ticket-card") +
+      "</div>" +
+      '<div class="trade-preview">' + card("风险预览", previewPanel(p), p && p.ok ? '<span class="badge ok">可提交</span>' : '<span class="badge muted">待校验</span>') + "</div>" +
+      "</div>" +
+      card("订单簿", orderTable(s.orders), '<button class="btn tiny danger-ghost" data-action="flatten-all">一键全平</button>') +
+      '<div class="note">当前只读/交易模式为演示：提交后立即在模拟账户生成持仓与审计记录。真实接入前必须完成 T9A.2（认证/权限）与 T9A.9（下单安全链路）的剩余验收。</div>';
+  }
+
+  // ------------------------------------------------------------------ strategies
+  function strategies(s) {
+    const cards = s.strategies.map(st => {
+      const tone = statusTone(st.status);
+      const actions = st.status === "running"
+        ? '<button class="btn tiny ghost" data-action="strategy" data-id="' + st.id + '" data-op="pause">暂停</button><button class="btn tiny ghost" data-action="strategy" data-id="' + st.id + '" data-op="stop">停止</button>'
+        : st.status === "stopped"
+          ? '<button class="btn tiny primary" data-action="strategy" data-id="' + st.id + '" data-op="start">启动</button>'
+          : '<button class="btn tiny primary" data-action="strategy" data-id="' + st.id + '" data-op="start">启动</button><button class="btn tiny ghost" data-action="strategy" data-id="' + st.id + '" data-op="stop">停止</button>';
+      return '<div class="strategy-card">' +
+        '<div class="strategy-card-head">' + dot(tone) + "<h4>" + F.esc(st.id + " " + st.name) + "</h4>" + badge(statusLabel(st.status), tone) + "</div>" +
+        '<div class="strategy-pnl ' + F.cls(st.pnl) + '">' + F.money(st.pnl, true) + '<span class="muted small">今日 PnL</span></div>' +
+        '<div class="strategy-stats">' +
+          "<div><span>持仓</span><b>" + st.positions + "</b></div>" +
+          "<div><span>胜率</span><b>" + F.pct(st.win_rate, 1) + "</b></div>" +
+          "<div><span>交易</span><b>" + st.trades + "</b></div>" +
+          "<div><span>相关性</span><b>" + st.correlation.toFixed(2) + "</b></div>" +
+        "</div>" +
+        '<div class="strategy-note">' + F.esc(st.note) + "</div>" +
+        '<div class="strategy-signal"><span>最近信号</span><b>' + F.esc(st.last_signal) + "</b></div>" +
+        '<div class="strategy-params">参数 ' + F.esc(st.params_version) + " · 状态 2s 刷新</div>" +
+        '<div class="strategy-actions">' + actions + '<button class="btn tiny danger-ghost" data-action="strategy" data-id="' + st.id + '" data-op="flatten">平仓</button></div>' +
+      "</div>";
+    }).join("");
+    const logs = s.audit.filter(a => a.action.indexOf("STRATEGY") === 0 || a.action === "KILL_SWITCH").slice(0, 10);
+    return '<div class="strategy-grid">' + cards + "</div>" +
+      card("策略操作日志", logs.length ? '<div class="timeline">' + logs.map(a => '<div class="timeline-item"><span class="mono small">' + F.ts(a.ts) + '</span><b>' + F.esc(a.action) + "</b><span>" + F.esc(a.detail) + "</span></div>").join("") + "</div>" : empty("暂无策略操作记录。"), "") +
+      '<div class="note"><b>策略干预规则：</b>暂停只停止新信号，不自动平仓；停止会阻止后续运行；平仓会以市价平掉该策略名下持仓。所有动作都会写入审计日志。</div>';
+  }
+
+  // ------------------------------------------------------------------ risk
+  function risk(s) {
+    const r = s.risk, a = s.account;
+    const lim = r.limits, u = r.usage;
+    return '<div class="kpi-grid">' +
+        kpi("风险占用", F.pct(u.risk_used_pct, 0), "综合日亏/保证金/回撤/风险桶", u.risk_used_pct > 70 ? "warn" : "good") +
+        kpi("风险桶", F.pct(u.risk_bucket_pct), "上限 " + F.pct(lim.correlation_bucket_pct)) +
+        kpi("保证金占用", F.pct(u.margin_used_pct), "可用 " + F.money(a.free_margin)) +
+        kpi("回撤", F.pct(a.drawdown_pct), "上限 " + F.pct(lim.max_drawdown_pct), a.drawdown_pct > 10 ? "warn" : "good") +
+      "</div>" +
+      '<div class="grid-12">' +
+        card("限额使用", '<div class="gauges">' +
+          gauge("日亏损", u.daily_loss_used_pct, F.pct(u.daily_loss_used_pct / 100 * lim.max_daily_loss_pct) + " / " + F.pct(lim.max_daily_loss_pct)) +
+          gauge("周亏损", u.weekly_loss_used_pct, F.pct(u.weekly_loss_used_pct / 100 * lim.max_weekly_loss_pct) + " / " + F.pct(lim.max_weekly_loss_pct)) +
+          gauge("月亏损", u.monthly_loss_used_pct, F.pct(u.monthly_loss_used_pct / 100 * lim.max_monthly_loss_pct) + " / " + F.pct(lim.max_monthly_loss_pct)) +
+          gauge("回撤", u.drawdown_used_pct, F.pct(a.drawdown_pct) + " / " + F.pct(lim.max_drawdown_pct)) +
+          gauge("风险桶", u.risk_bucket_pct / lim.correlation_bucket_pct * 100, F.pct(u.risk_bucket_pct) + " / " + F.pct(lim.correlation_bucket_pct)) +
+          gauge("保证金", u.margin_used_pct, F.pct(u.margin_used_pct)) +
+        "</div>", "", "col-7") +
+        card("Kill Switch", '<div class="kill-card ' + (r.kill_switch ? "active" : "") + '">' +
+          '<div class="kill-status">' + (r.kill_switch ? "已触发 · 策略停止 · 持仓已清空" : "未触发") + "</div>" +
+          '<p>触发后立即停止所有策略、平掉全部持仓、写入 P0 告警与风险事件。需要输入 KILL 二次确认。</p>' +
+          '<button class="btn danger" data-action="kill-switch" ' + (r.kill_switch ? "disabled" : "") + ">" + (r.kill_switch ? "Kill Switch 已触发" : "触发 Kill Switch") + "</button>" +
+          (r.kill_switch ? '<button class="btn ghost" data-action="reset-demo">重置演示数据</button>' : "") +
+        "</div>", "", "col-5") +
+      "</div>" +
+      card("相关性风险桶", '<div class="table-wrap"><table class="table"><thead><tr><th>风险桶</th><th>品种</th><th>已用 / 上限</th><th>使用率</th></tr></thead><tbody>' +
+        r.buckets.map(b => "<tr><td><b>" + F.esc(b.name) + "</b></td><td>" + b.instruments.join(" · ") + '</td><td class="num">' + F.pct(b.used_pct) + " / " + F.pct(b.limit_pct) + '</td><td><div class="bar"><i style="width:' + Math.min(100, b.used_pct / b.limit_pct * 100).toFixed(1) + '%"></i></div></td></tr>').join("") +
+      "</tbody></table></div>") +
+      '<div class="grid-12">' +
+        card("硬性限额", '<div class="info-list two">' +
+          '<div><span>单笔风险预算</span><b>' + F.pct(lim.per_trade_risk_pct) + "</b></div>" +
+          '<div><span>单笔硬上限</span><b>' + F.pct(lim.hard_trade_risk_pct) + "</b></div>" +
+          '<div><span>最大持仓数</span><b>' + lim.max_open_positions + "</b></div>" +
+          '<div><span>有效杠杆上限</span><b>' + lim.max_leverage + "×</b></div>" +
+          '<div><span>新闻窗口</span><b>±' + lim.news_window_minutes + " 分钟</b></div>" +
+          '<div><span>数据陈旧阈值</span><b>' + lim.stale_tick_seconds + " 秒</b></div>" +
+        "</div>", "", "col-5") +
+        card("风险事件", '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>规则</th><th>决策</th><th>说明</th></tr></thead><tbody>' +
+          s.risk_events.map(e => "<tr><td class=\"small\">" + F.ts(e.ts) + "</td><td>" + F.esc(e.rule) + "</td><td>" + badge(e.decision, e.decision === "pass" ? "ok" : e.decision === "warn" ? "warn" : "danger") + "</td><td class=\"small\">" + F.esc(e.detail) + "</td></tr>").join("") +
+        "</tbody></table></div>", "", "col-7") +
+      "</div>";
+  }
+
+  // ------------------------------------------------------------------ connectivity
+  function connectivity(s) {
+    const c = s.connectivity;
+    return '<div class="conn-kpis">' +
+        kpi("MT5 网关", c.gateway === "online" ? "在线" : "降级", "心跳 " + c.heartbeat_ms + " ms", c.gateway === "online" ? "good" : "warn") +
+        kpi("Tick 年龄", c.tick_age_s + " s", "阈值 " + s.risk.limits.stale_tick_seconds + " s", c.tick_age_s < 2 ? "good" : "warn") +
+        kpi("下单延迟", c.order_latency_p50 + " / " + c.order_latency_p99 + " ms", "P50 / P99") +
+        kpi("拒单率", c.reject_rate_pct + "%", "滑点 " + c.slippage_pips + " pips", c.reject_rate_pct < 1 ? "good" : "warn") +
+      "</div>" +
+      card("实时通讯指标", connChips(c), "") +
+      '<div class="grid-12">' +
+        card("延迟分布", '<div class="latency-bars">' +
+          '<div class="lat-row"><span>WebSocket</span><div class="bar"><i style="width:' + Math.min(100, c.ws_latency_ms / 2).toFixed(1) + '%"></i></div><b>' + c.ws_latency_ms + " ms</b></div>" +
+          '<div class="lat-row"><span>下单 P50</span><div class="bar"><i style="width:' + Math.min(100, c.order_latency_p50 / 3).toFixed(1) + '%"></i></div><b>' + c.order_latency_p50 + " ms</b></div>" +
+          '<div class="lat-row"><span>下单 P99</span><div class="bar warn"><i style="width:' + Math.min(100, c.order_latency_p99 / 4).toFixed(1) + '%"></i></div><b>' + c.order_latency_p99 + " ms</b></div>" +
+          '<div class="lat-row"><span>心跳</span><div class="bar"><i style="width:' + Math.min(100, c.heartbeat_ms / 1).toFixed(1) + '%"></i></div><b>' + c.heartbeat_ms + " ms</b></div>" +
+        "</div>", "", "col-6") +
+        card("连接事件", '<div class="timeline">' + c.events.map(e => '<div class="timeline-item"><span class="dot ' + (e.level === "ok" ? "ok" : "warn") + '"></span><span class="mono small">' + F.ts(e.ts) + "</span><span>" + F.esc(e.message) + "</span></div>").join("") + "</div>", "", "col-6") +
+      "</div>" +
+      '<div class="note"><b>数据来源：</b>当前为 Mock Market + BFF 内存状态。接入真实 MT5 后，心跳、Tick 年龄、延迟、拒单与滑点将由网关与 OMS 实时上报，阈值告警写入 P0/P1 通道。</div>';
+  }
+
+  // ------------------------------------------------------------------ logs
+  function logs(s) {
+    const f = QT.state.logsFilter;
+    const q = f.q.toLowerCase();
+    const actions = ["all", "ORDER", "POSITION", "STRATEGY", "KILL", "ALERT", "DEMO", "SESSION"];
+    const rows = s.audit.filter(a => {
+      const okQ = !q || JSON.stringify(a).toLowerCase().indexOf(q) >= 0;
+      const okA = f.action === "all" || a.action.indexOf(f.action) >= 0;
+      return okQ && okA;
+    });
+    const options = actions.map(x => '<option value="' + x + '" ' + (f.action === x ? "selected" : "") + ">" + (x === "all" ? "全部动作" : x) + "</option>").join("");
+    return card("审计日志（" + rows.length + "）",
+        '<div class="filterbar">' +
+          '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
+          '<select class="input" data-filter="logs-action">' + options + "</select>" +
+          '<button class="btn tiny ghost" data-action="export-audit">导出 CSV</button>' +
+        "</div>" +
+        '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>动作</th><th>实体</th><th>操作者</th><th>详情</th><th>请求 ID</th></tr></thead><tbody>' +
+          rows.map(a => "<tr><td class=\"small mono\">" + F.ts(a.ts) + "</td><td>" + badge(a.action, a.action.indexOf("KILL") >= 0 ? "danger" : a.action.indexOf("ORDER") === 0 ? "warn" : "muted") + "</td><td>" + F.esc(a.entity) + "</td><td class=\"small\">" + F.esc(a.actor) + "</td><td class=\"small\">" + F.esc(a.detail) + "</td><td class=\"mono tiny\">" + F.esc(a.request_id) + "</td></tr>").join("") +
+        "</tbody></table></div>" +
+        (rows.length ? "" : empty("没有匹配的日志。")),
+        "") +
+      '<div class="grid-12">' +
+        card("告警", alertList(s.alerts, 10), "", "col-7") +
+        card("日志说明", '<div class="info-list">' +
+          "<div><span>记录范围</span><b>订单 / 持仓 / 策略 / 风控 / 设置</b></div>" +
+          "<div><span>保留策略</span><b>最近 250 条（内存）</b></div>" +
+          "<div><span>审计原则</span><b>不可静默修改</b></div>" +
+          "<div><span>导出</span><b>CSV（演示）</b></div>" +
+        "</div>", "", "col-5") +
+      "</div>";
+  }
+
+  // ------------------------------------------------------------------ settings
+  function settings(s) {
+    const sys = s.system;
+    const theme = QT.state.theme;
+    const mode = s.meta.source === "offline-mock" ? "离线演示" : "API 在线";
+    return '<div class="grid-12">' +
+        card("外观与刷新", '<div class="settings-block">' +
+          '<div class="setting-row"><span>主题</span><div class="seg">' +
+            '<button class="chip ' + (theme === "dark" ? "active" : "") + '" data-action="set-theme" data-theme="dark">深色</button>' +
+            '<button class="chip ' + (theme === "light" ? "active" : "") + '" data-action="set-theme" data-theme="light">浅色</button>' +
+          "</div></div>" +
+          '<div class="setting-row"><span>刷新频率</span><select class="input" data-setting="refresh">' +
+            [1000, 2000, 5000, 10000].map(ms => '<option value="' + ms + '" ' + (QT.state.refreshMs === ms ? "selected" : "") + ">" + (ms / 1000) + " 秒</option>").join("") +
+          "</select></div>" +
+          '<div class="setting-row"><span>数据模式</span><b class="' + (mode === "API 在线" ? "pos" : "warn-text") + '">' + mode + "</b></div>" +
+          '<div class="setting-row"><span>API 基址</span><code>/api/v1</code></div>' +
+        "</div>", "", "col-5") +
+        card("系统模块", '<div class="table-wrap"><table class="table"><thead><tr><th>模块</th><th>职责</th><th>版本</th><th>状态</th></tr></thead><tbody>' +
+          sys.modules.map(m => "<tr><td><b>" + F.esc(m.name) + "</b></td><td class=\"small\">" + F.esc(m.role) + "</td><td class=\"mono small\">" + F.esc(m.version) + "</td><td>" + badge(statusLabel(m.status), m.status === "online" ? "ok" : "warn") + "</td></tr>").join("") +
+        "</tbody></table></div>", "", "col-7") +
+      "</div>" +
+      '<div class="grid-12">' +
+        card("功能状态", '<div class="feature-grid">' + sys.features.map(f =>
+          '<div class="feature ' + f.status + '"><div><b>' + F.esc(f.name) + "</b>" + badge(f.status === "ready" ? "已就绪" : f.status === "planned" ? "计划中" : "已锁定", f.status === "ready" ? "ok" : f.status === "planned" ? "warn" : "muted") + "</div><span>" + F.esc(f.detail) + "</span></div>"
+        ).join("") + "</div>", "", "col-7") +
+        card("文档与入口", '<div class="doc-links">' +
+          '<a href="/docs" target="_blank" rel="noopener"><b>API 文档</b><span>Swagger UI · 在线调试</span></a>' +
+          '<a href="/design" target="_blank" rel="noopener"><b>设计方案</b><span>架构 / 风控 / 控制台 / 图集</span></a>' +
+          '<a href="/tasks" target="_blank" rel="noopener"><b>开发任务清单</b><span>15 Epic / 123 任务</span></a>' +
+          '<a href="/api/v1/health" target="_blank" rel="noopener"><b>健康检查</b><span>JSON · 状态与版本</span></a>' +
+          '<a href="/api/v1/config" target="_blank" rel="noopener"><b>运行配置</b><span>合约 / 风控 / 成本</span></a>' +
+        "</div>", "", "col-5") +
+      "</div>" +
+      card("API 接口", '<div class="table-wrap"><table class="table"><thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead><tbody>' +
+        sys.endpoints.map(e => "<tr><td>" + badge(e.method, e.method === "GET" ? "ok" : "warn") + "</td><td class=\"mono small\">" + F.esc(e.path) + "</td><td class=\"small\">" + F.esc(e.desc) + "</td></tr>").join("") +
+      "</tbody></table></div>") +
+      '<div class="grid-12">' +
+        card("危险区", '<div class="danger-zone"><div><b>重置演示数据</b><p>清空本轮所有订单、持仓、告警与审计，恢复到初始状态。仅影响当前内存状态。</p></div><button class="btn danger" data-action="reset-demo">重置演示数据</button></div>', "", "col-7") +
+        card("关于", '<div class="info-list">' +
+          "<div><span>版本</span><b>" + F.esc(sys.version) + "</b></div>" +
+          "<div><span>环境</span><b class=\"warn-text\">" + F.esc(sys.env) + " 模拟</b></div>" +
+          "<div><span>数据源</span><b>" + (s.meta.source === "offline-mock" ? "离线 Mock" : "BFF 模拟器") + "</b></div>" +
+          "<div><span>声明</span><b>不构成投资建议</b></div>" +
+        "</div>", "", "col-5") +
+      "</div>";
+  }
+
+  QT.views = { overview, market, account, trade, strategies, risk, connectivity, logs, settings };
+
+  QT.views.after = function (page) {
+    const s = QT.state.snapshot;
+    if (!s) return;
+    const light = QT.state.theme === "light";
+    if (page === "overview") {
+      const el = document.getElementById("equityChart");
+      if (el) QT.chart.sparkline(el, s.equity_curve, { light });
+    }
+    if (page === "market" && QT.state.candles) {
+      const el = document.getElementById("marketChart");
+      if (el) QT.chart.candles(el, QT.state.candles, {
+        light,
+        showEma20: QT.state.indicators.ema20,
+        showEma50: QT.state.indicators.ema50,
+        showBB: QT.state.indicators.bb
+      });
+    }
+  };
+})();

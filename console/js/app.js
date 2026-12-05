@@ -1,0 +1,486 @@
+/* Application shell: routing, data refresh, actions and event binding. */
+(function () {
+  "use strict";
+  const QT = window.QT;
+  const F = QT.fmt;
+  let pollTimer = null;
+  let candleReq = 0;
+  let logsTimer = null;
+
+  const $ = sel => document.querySelector(sel);
+  const $$ = sel => Array.prototype.slice.call(document.querySelectorAll(sel));
+
+  function pageMeta(id) {
+    return QT.pages.find(p => p.id === id) || QT.pages[0];
+  }
+
+  function route() {
+    const raw = (location.hash || "#/overview").replace(/^#\/?/, "");
+    const page = QT.pages.some(p => p.id === raw) ? raw : "overview";
+    QT.state.page = page;
+    render();
+    if (page === "market" && !QT.state.candles) loadCandles();
+  }
+
+  function navigate(page) {
+    if (!QT.pages.some(p => p.id === page)) page = "overview";
+    if (location.hash === "#/" + page) render();
+    else location.hash = "#/" + page;
+  }
+
+  function updateTopbar() {
+    const s = QT.state.snapshot;
+    const meta = pageMeta(QT.state.page);
+    const title = $("#pageTitle"), sub = $("#pageSub");
+    if (title) title.textContent = meta.title;
+    if (sub) sub.textContent = meta.sub;
+
+    const api = $("#apiStatus");
+    if (api) {
+      const online = QT.state.apiOnline;
+      api.className = "pill " + (online ? "ok" : "warn");
+      api.innerHTML = online ? '<span class="dot ok"></span> API 在线' : '<span class="dot warn"></span> 离线演示';
+      api.title = online ? "FastAPI BFF 已连接" : "未连接 BFF，使用内置模拟数据";
+    }
+    const env = $("#envBadge");
+    if (env && s) env.textContent = s.meta.mode + " · 模拟";
+    const conn = $("#connBadge");
+    if (conn && s) {
+      conn.className = "pill " + (s.connectivity.gateway === "online" ? "ok" : "warn");
+      conn.innerHTML = '<span class="dot ' + (s.connectivity.gateway === "online" ? "ok" : "warn") + '"></span> MT5 ' + s.connectivity.heartbeat_ms + "ms";
+    }
+    const side = $("#sideMeta");
+    if (side && s) {
+      const unack = s.alerts.filter(a => !a.acknowledged).length;
+      side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
+    }
+    const ver = $("#sideVersion");
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.1.0") + " · SIM";
+    const tick = $("#statusTick");
+    if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
+    const lat = $("#statusLatency");
+    if (lat && s) lat.textContent = "下单 " + s.connectivity.order_latency_p50 + "ms";
+    const sync = $("#statusSync");
+    if (sync && s) sync.textContent = "同步 " + F.ts(s.meta.server_time);
+    const alertCount = $("#alertCount");
+    if (alertCount && s) alertCount.textContent = s.alerts.filter(a => !a.acknowledged).length;
+  }
+
+  function render() {
+    updateTopbar();
+    $$("#nav a").forEach(a => a.classList.toggle("active", a.getAttribute("data-page") === QT.state.page));
+    const view = $("#view");
+    if (!view) return;
+    if (QT.state.loading && !QT.state.snapshot) {
+      view.innerHTML = '<div class="loading"><div class="spinner"></div><p>正在连接交易核心…</p><span class="muted small">GET /api/v1/snapshot</span></div>';
+      return;
+    }
+    if (QT.state.error && !QT.state.snapshot) {
+      view.innerHTML = '<div class="error-state"><h3>无法加载快照</h3><p>' + F.esc(QT.state.error) + '</p><button class="btn primary" data-action="retry">重试</button></div>';
+      return;
+    }
+    const s = QT.state.snapshot;
+    if (!s) return;
+    const banner = s.meta.source === "offline-mock"
+      ? '<div class="offline-banner"><b>离线演示模式</b><span>未连接 FastAPI BFF，当前使用浏览器内置模拟数据；所有操作只影响本页内存。</span><button class="btn tiny ghost" data-action="retry">尝试连接</button></div>'
+      : "";
+    view.innerHTML = banner + QT.views[QT.state.page](s);
+    QT.views.after(QT.state.page);
+  }
+
+  async function loadSnapshot() {
+    try {
+      const snap = await QTApi.snapshot();
+      QT.state.snapshot = snap;
+      QT.state.apiOnline = QTApi.isOnline();
+      QT.state.loading = false;
+      QT.state.error = null;
+      QT.state.lastRefresh = new Date();
+      document.body.classList.toggle("light", QT.state.theme === "light");
+      render();
+    } catch (e) {
+      QT.state.loading = false;
+      QT.state.error = e.message || "加载失败";
+      render();
+      QT.ui.toast("快照加载失败：" + QT.state.error, "error");
+    }
+  }
+
+  async function refresh(silent) {
+    if (document.hidden) return;
+    const page = QT.state.page;
+    if ((page === "trade" || page === "logs") && document.activeElement && document.activeElement.closest("input,select,textarea")) {
+      return;
+    }
+    try {
+      const snap = await QTApi.snapshot();
+      QT.state.snapshot = snap;
+      QT.state.apiOnline = QTApi.isOnline();
+      QT.state.error = null;
+      QT.state.lastRefresh = new Date();
+      if (page === "market") {
+        updateTopbar();
+        return; // avoid redrawing the chart on every poll; chart refreshes on demand
+      }
+      render();
+    } catch (e) {
+      if (!silent) QT.ui.toast("刷新失败：" + e.message, "error");
+    }
+  }
+
+  function startPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    if (!QT.state.refreshMs) return;
+    pollTimer = setInterval(() => refresh(true), QT.state.refreshMs);
+  }
+
+  async function loadCandles(force) {
+    const token = ++candleReq;
+    if (force) QT.state.candles = null;
+    if (!QT.state.candles) render();
+    try {
+      const data = await QTApi.candles(QT.state.symbol, QT.state.tf);
+      if (token !== candleReq) return;
+      QT.state.candles = data;
+      if (QT.state.page === "market") render();
+    } catch (e) {
+      QT.ui.toast("K 线加载失败：" + e.message, "error");
+    }
+  }
+
+  function ticketPayload() {
+    const t = QT.state.ticket;
+    return {
+      symbol: t.symbol,
+      side: t.side,
+      qty: Number(t.qty),
+      type: t.type,
+      price: t.type === "limit" ? Number(t.price) : null,
+      sl: Number(t.sl),
+      tp: t.tp === "" ? null : Number(t.tp),
+      deviation: Number(t.deviation),
+      reason: "console manual order"
+    };
+  }
+
+  function defaults(symbol) {
+    const map = {
+      XAUUSD: { price: "2646.80", sl: "2638.00", tp: "2665.00" },
+      EURUSD: { price: "1.08420", sl: "1.08120", tp: "1.09020" },
+      GBPUSD: { price: "1.26950", sl: "1.26550", tp: "1.27750" },
+      AUDUSD: { price: "0.65840", sl: "0.65540", tp: "0.66440" }
+    };
+    return map[symbol] || map.XAUUSD;
+  }
+
+  function invalidatePreview() {
+    QT.state.lastPreview = null;
+    const btn = document.querySelector('[data-action="submit-order"]');
+    if (btn) { btn.disabled = true; btn.textContent = "提交订单"; }
+    const body = document.querySelector(".trade-preview .card-body");
+    if (body) body.innerHTML = '<div class="preview-empty"><div class="preview-icon">!</div><b>参数已变化</b><p>请重新点击“预览校验”，确认风险与保证金后再提交。</p></div>';
+  }
+
+  async function previewOrder() {
+    if (QT.state.previewing) return;
+    QT.state.previewing = true;
+    render();
+    try {
+      const p = await QTApi.preview(ticketPayload());
+      QT.state.lastPreview = p;
+      QT.state.previewing = false;
+      render();
+      QT.ui.toast(p.ok ? "风控预检通过，可以提交" : p.message, p.ok ? "success" : "warn");
+    } catch (e) {
+      QT.state.previewing = false;
+      render();
+      QT.ui.toast("预检失败：" + e.message, "error");
+    }
+  }
+
+  function submitOrder() {
+    const p = QT.state.lastPreview;
+    if (!p || !p.ok) {
+      QT.ui.toast("请先完成风控预检", "warn");
+      return;
+    }
+    const t = QT.state.ticket;
+    const requireText = p.risk_pct > 0.5 || t.qty > 2 ? "CONFIRM" : "";
+    QT.ui.modal({
+      title: "确认提交订单",
+      danger: false,
+      body: '<div class="confirm-grid">' +
+        "<div><span>品种</span><b>" + F.esc(t.symbol) + "</b></div>" +
+        "<div><span>方向</span><b>" + (t.side === "buy" ? "BUY 买入" : "SELL 卖出") + "</b></div>" +
+        "<div><span>手数</span><b>" + Number(t.qty).toFixed(2) + "</b></div>" +
+        "<div><span>类型</span><b>" + (t.type === "market" ? "市价" : "限价") + "</b></div>" +
+        "<div><span>保证金</span><b>" + F.money(p.margin) + "</b></div>" +
+        "<div><span>风险</span><b>" + F.money(p.risk_amount) + " · " + F.pct(p.risk_pct) + "</b></div>" +
+        "</div>" +
+        '<div class="note">提交后将生成订单与审计记录；SIM 模式下市价单立即成交。</div>',
+      confirmText: "确认提交",
+      requireText,
+      onConfirm: async () => {
+        QT.state.submitting = true;
+        try {
+          const payload = ticketPayload();
+          payload.client_order_id = "WEB-" + Date.now() + "-" + Math.random().toString(16).slice(2, 8).toUpperCase();
+          const res = await QTApi.place(payload);
+          QT.state.submitting = false;
+          QT.state.lastPreview = null;
+          QT.ui.toast(res.duplicate ? "重复提交已拦截，返回原订单" : "订单已提交：" + res.order.id, "success");
+          await loadSnapshot();
+          navigate("trade");
+        } catch (e) {
+          QT.state.submitting = false;
+          QT.ui.toast("下单失败：" + e.message, "error");
+          throw e;
+        }
+      }
+    });
+  }
+
+  function confirmModal(title, body, confirmText, danger, requireText, onConfirm) {
+    QT.ui.modal({ title, body, confirmText, danger, requireText, onConfirm });
+  }
+
+  function closePosition(id) {
+    const s = QT.state.snapshot;
+    const p = s && s.positions.find(x => x.id === id);
+    confirmModal("确认平仓", '<p>将以市价平掉 <b>' + F.esc(p ? p.symbol : id) + "</b>，实现盈亏会计入余额并写入审计。</p>", "确认平仓", true, "CLOSE", async () => {
+      await QTApi.closePosition(id);
+      QT.ui.toast("已平仓 " + id, "success");
+      await loadSnapshot();
+    });
+  }
+
+  function flattenAll() {
+    const s = QT.state.snapshot;
+    const n = s ? s.positions.length : 0;
+    if (!n) { QT.ui.toast("当前没有持仓", "warn"); return; }
+    confirmModal("一键全平", "<p>将平掉全部 <b>" + n + "</b> 笔持仓，并写入审计。此操作不可撤销。</p>", "全部平仓", true, "FLATTEN", async () => {
+      const r = await QTApi.flattenAll();
+      QT.ui.toast("已全平 " + r.count + " 笔，实现盈亏 " + F.money(r.realized, true), "success");
+      await loadSnapshot();
+    });
+  }
+
+  function strategyAction(id, op) {
+    const s = QT.state.snapshot;
+    const st = s && s.strategies.find(x => x.id === id);
+    const label = { start: "启动", pause: "暂停", stop: "停止", flatten: "平仓" }[op] || op;
+    if (op === "start" || op === "pause") {
+      QTApi.strategyAction(id, op).then(async r => {
+        QT.ui.toast((st ? st.name : id) + " 已" + label, "success");
+        await loadSnapshot();
+      }).catch(e => QT.ui.toast("操作失败：" + e.message, "error"));
+      return;
+    }
+    confirmModal("确认" + label + "策略", "<p>将对 <b>" + F.esc(st ? st.name : id) + "</b> 执行“" + label + "”。" + (op === "flatten" ? "该策略名下持仓将以市价平掉。" : "该操作会写入审计。") + "</p>", "确认" + label, op !== "start", op === "flatten" ? "FLATTEN" : "", async () => {
+      const r = await QTApi.strategyAction(id, op);
+      QT.ui.toast((st ? st.name : id) + " 已" + label + (r.closed ? "，平仓 " + r.closed + " 笔" : ""), "success");
+      await loadSnapshot();
+    });
+  }
+
+  function killSwitch() {
+    confirmModal("触发 Kill Switch",
+      '<div class="modal-warn">这会立即停止所有策略、平掉全部持仓，并写入 P0 告警与风险事件。</div>' +
+      '<label class="modal-label">原因（可选）</label><input id="killReason" class="input" placeholder="例如：异常行情 / 经纪商断线 / 人工复核">',
+      "触发 Kill Switch", true, "KILL", async () => {
+        const reason = (document.getElementById("killReason") || {}).value || "console manual kill switch";
+        const r = await QTApi.killSwitch("KILL", reason);
+        QT.ui.toast("Kill Switch 已触发，平仓 " + r.closed + " 笔", "warn");
+        await loadSnapshot();
+      });
+  }
+
+  function resetDemo() {
+    confirmModal("重置演示数据", "<p>将清空本轮订单、持仓、告警与审计，恢复到初始状态。仅影响演示内存，不会影响真实账户。</p>", "重置", true, "RESET", async () => {
+      await QTApi.reset();
+      QT.state.lastPreview = null;
+      QT.state.candles = null;
+      QT.ui.toast("演示数据已重置", "success");
+      await loadSnapshot();
+      navigate("overview");
+    });
+  }
+
+  function exportAudit() {
+    const s = QT.state.snapshot;
+    if (!s) return;
+    const rows = [["id", "ts", "action", "entity", "actor", "detail", "request_id"]].concat(
+      s.audit.map(a => [a.id, a.ts, a.action, a.entity, a.actor, a.detail, a.request_id])
+    );
+    const csv = rows.map(r => r.map(x => '"' + String(x == null ? "" : x).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+    QT.download("qt-audit-" + new Date().toISOString().slice(0, 10) + ".csv", "\ufeff" + csv, "text/csv;charset=utf-8");
+    QT.ui.toast("审计日志已导出", "success");
+  }
+
+  function setTheme(theme) {
+    QT.state.theme = theme;
+    localStorage.setItem("qt.theme", theme);
+    document.body.classList.toggle("light", theme === "light");
+    render();
+    QT.ui.toast("已切换为" + (theme === "light" ? "浅色" : "深色") + "主题", "success");
+  }
+
+  function setRefresh(ms) {
+    QT.state.refreshMs = Number(ms);
+    localStorage.setItem("qt.refresh_ms", String(ms));
+    startPolling();
+    QT.ui.toast("刷新频率已设为 " + (ms / 1000) + " 秒", "success");
+  }
+
+  // ------------------------------------------------------------------ events
+  function bind() {
+    document.addEventListener("click", function (e) {
+      const el = e.target.closest("[data-action]");
+      if (!el) return;
+      const action = el.getAttribute("data-action");
+      if (action === "close-modal") return; // handled by modal
+      if (action === "retry") { loadSnapshot(); return; }
+      if (action === "set-symbol") {
+        QT.state.symbol = el.getAttribute("data-symbol");
+        QT.state.candles = null;
+        if (QT.state.page === "market") loadCandles(true);
+        else render();
+        return;
+      }
+      if (action === "set-tf") {
+        QT.state.tf = el.getAttribute("data-tf");
+        QT.state.candles = null;
+        loadCandles(true);
+        return;
+      }
+      if (action === "set-side") {
+        QT.state.ticket.side = el.getAttribute("data-side");
+        invalidatePreview();
+        render();
+        return;
+      }
+      if (action === "preview-order") { previewOrder(); return; }
+      if (action === "submit-order") { submitOrder(); return; }
+      if (action === "close-position") { closePosition(el.getAttribute("data-id")); return; }
+      if (action === "flatten-all") { flattenAll(); return; }
+      if (action === "strategy") { strategyAction(el.getAttribute("data-id"), el.getAttribute("data-op")); return; }
+      if (action === "kill-switch") { killSwitch(); return; }
+      if (action === "reset-demo") { resetDemo(); return; }
+      if (action === "ack-alert") {
+        QTApi.ackAlert(el.getAttribute("data-id")).then(async () => {
+          QT.ui.toast("告警已确认", "success");
+          await loadSnapshot();
+        }).catch(err => QT.ui.toast("确认失败：" + err.message, "error"));
+        return;
+      }
+      if (action === "export-audit") { exportAudit(); return; }
+      if (action === "set-theme") { setTheme(el.getAttribute("data-theme")); return; }
+    });
+
+    document.addEventListener("change", function (e) {
+      const t = e.target;
+      if (t.matches("[data-ticket]")) {
+        const key = t.getAttribute("data-ticket");
+        if (key === "symbol") {
+          QT.state.ticket.symbol = t.value;
+          const d = defaults(t.value);
+          QT.state.ticket.price = QT.state.ticket.type === "limit" ? d.price : "";
+          QT.state.ticket.sl = d.sl;
+          QT.state.ticket.tp = d.tp;
+          QT.state.candles = null;
+          QT.state.lastPreview = null;
+          render();
+          return;
+        }
+        QT.state.ticket[key] = t.value;
+        QT.state.lastPreview = null;
+        invalidatePreview();
+        if (key === "type") render();
+        return;
+      }
+      if (t.matches('[data-setting="refresh"]')) { setRefresh(t.value); return; }
+      if (t.matches('[data-filter="logs-action"]')) {
+        QT.state.logsFilter.action = t.value;
+        render();
+        return;
+      }
+    });
+
+    document.addEventListener("input", function (e) {
+      const t = e.target;
+      if (t.matches("[data-ticket]")) {
+        QT.state.ticket[t.getAttribute("data-ticket")] = t.value;
+        QT.state.lastPreview = null;
+        invalidatePreview();
+        return;
+      }
+      if (t.matches('[data-filter="logs-q"]')) {
+        QT.state.logsFilter.q = t.value;
+        clearTimeout(logsTimer);
+        logsTimer = setTimeout(render, 250);
+        return;
+      }
+      if (t.matches('[data-action="toggle-indicator"]')) {
+        // handled by change; input fires first for checkboxes
+        return;
+      }
+    });
+
+    document.addEventListener("change", function (e) {
+      const t = e.target;
+      if (t.matches('[data-action="toggle-indicator"]')) {
+        QT.state.indicators[t.getAttribute("data-ind")] = t.checked;
+        const el = document.getElementById("marketChart");
+        if (el && QT.state.candles) {
+          QT.chart.candles(el, QT.state.candles, {
+            light: QT.state.theme === "light",
+            showEma20: QT.state.indicators.ema20,
+            showEma50: QT.state.indicators.ema50,
+            showBB: QT.state.indicators.bb
+          });
+        }
+      }
+    });
+
+    window.addEventListener("hashchange", route);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") QT.ui.closeModal();
+    });
+    const menuBtn = document.getElementById("menuBtn");
+    if (menuBtn) menuBtn.addEventListener("click", () => document.body.classList.toggle("nav-open"));
+    document.querySelectorAll("#nav a").forEach(a => a.addEventListener("click", () => document.body.classList.remove("nav-open")));
+    const refreshBtn = document.getElementById("refreshBtn");
+    if (refreshBtn) refreshBtn.addEventListener("click", async () => {
+      refreshBtn.disabled = true;
+      await loadSnapshot();
+      if (QT.state.page === "market") await loadCandles(true);
+      refreshBtn.disabled = false;
+      QT.ui.toast("已刷新", "success");
+    });
+    const killBtn = document.getElementById("killBtn");
+    if (killBtn) killBtn.addEventListener("click", killSwitch);
+  }
+
+  function clock() {
+    const el = document.getElementById("clock");
+    if (!el) return;
+    const d = new Date();
+    const p = n => String(n).padStart(2, "0");
+    el.textContent = p(d.getUTCHours()) + ":" + p(d.getUTCMinutes()) + ":" + p(d.getUTCSeconds()) + " UTC";
+  }
+
+  async function init() {
+    document.body.classList.toggle("light", QT.state.theme === "light");
+    bind();
+    clock();
+    setInterval(clock, 1000);
+    QT.state.loading = true;
+    route();
+    await loadSnapshot();
+    startPolling();
+    if (QT.state.page === "market") loadCandles();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();

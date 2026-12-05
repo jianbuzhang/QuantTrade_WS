@@ -1,0 +1,11 @@
+# 成本模型（Iteration 1：用于预览与回测占位）
+costs:
+  commission_per_lot_round_trip: 7.0
+  slippage_pips_default: 0.2
+  gold_slippage_usd_default: 0.03
+  swap_note: "按经纪商 swap 表实时读取；当前迭代用占位值"
+  swaps:
+    XAUUSD: { long: -18.5, short: 6.2 }
+    EURUSD: { long: -4.1, short: 1.2 }
+    GBPUSD: { long: -3.6, short: 0.9 }
+    AUDUSD: { long: -2.8, short: 0.4 }
