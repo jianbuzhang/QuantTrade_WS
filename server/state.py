@@ -449,6 +449,8 @@ class TradingState:
                 {"name": "策略启停", "status": "ready", "detail": "运行 / 暂停 / 停止 / 平仓"},
                 {"name": "一键全平", "status": "ready", "detail": "二次确认 + 审计"},
                 {"name": "Kill Switch", "status": "ready", "detail": "停止策略 + 清仓 + P0 告警"},
+                {"name": "改单 / 部分平仓", "status": "ready", "detail": "限价单改价改量 + 持仓部分平仓"},
+                {"name": "SSE 实时推送", "status": "ready", "detail": "1.5s 快照流，断线降级轮询"},
                 {"name": "审计追踪", "status": "ready", "detail": "订单 / 策略 / 风控 / 设置"},
                 {"name": "离线演示", "status": "ready", "detail": "file:// 打开自动降级"},
                 {"name": "WebSocket 推送", "status": "planned", "detail": "Iteration 2"},
@@ -459,6 +461,9 @@ class TradingState:
                 {"method": "GET", "path": "/api/v1/candles", "desc": "K 线与指标"},
                 {"method": "POST", "path": "/api/v1/orders/preview", "desc": "下单预览 / 风控检查"},
                 {"method": "POST", "path": "/api/v1/orders", "desc": "幂等提交订单"},
+                {"method": "POST", "path": "/api/v1/orders/{id}/modify", "desc": "修改限价单"},
+                {"method": "POST", "path": "/api/v1/positions/{id}/close", "desc": "平仓 / 部分平仓"},
+                {"method": "GET", "path": "/api/v1/stream", "desc": "SSE 实时快照"},
                 {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
                 {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
                 {"method": "GET", "path": "/docs", "desc": "Swagger UI"},
@@ -750,21 +755,91 @@ class TradingState:
             audit_id = self._audit("ORDER_CANCELED", order_id, f"{order['symbol']} 撤单")
             return {"order": dict(order), "audit_id": audit_id}
 
-    def close_position(self, position_id: str, reason: str = "manual close") -> dict[str, Any]:
+    def modify_order(self, order_id: str, payload: Any) -> dict[str, Any]:
+        data = payload.model_dump() if hasattr(payload, "model_dump") else dict(payload)
+        with self.lock:
+            order = next((o for o in self.orders if o["id"] == order_id), None)
+            if not order:
+                raise KeyError(f"order not found: {order_id}")
+            if order["status"] != "NEW":
+                raise ValueError(f"只有 NEW 状态可改单，当前 {order['status']}")
+            inst = INSTRUMENTS[order["symbol"]]
+            digits = int(inst["digits"])
+            side = order["side"]
+            price = float(data["price"]) if data.get("price") is not None else float(order["price"])
+            sl = float(data["sl"]) if data.get("sl") is not None else order.get("sl")
+            tp = float(data["tp"]) if data.get("tp") is not None else order.get("tp")
+            qty = float(data["qty"]) if data.get("qty") is not None else float(order["qty"])
+            if qty <= 0 or qty > float(inst.get("max_lot", 20)):
+                raise ValueError("手数超出允许范围")
+            if sl is not None:
+                if (side == "buy" and sl >= price) or (side == "sell" and sl <= price):
+                    raise ValueError("止损方向错误")
+            if tp is not None:
+                if (side == "buy" and tp <= price) or (side == "sell" and tp >= price):
+                    raise ValueError("止盈方向错误")
+            order["price"] = round(price, digits)
+            order["sl"] = round(sl, digits) if sl is not None else None
+            order["tp"] = round(tp, digits) if tp is not None else None
+            order["qty"] = qty
+            order["reason"] = data.get("reason") or "modify order"
+            audit_id = self._audit(
+                "ORDER_MODIFIED",
+                order_id,
+                f"{order['symbol']} 改单：价格 {order['price']} / SL {order['sl']} / TP {order['tp']} / 手数 {qty}",
+            )
+            return {"order": dict(order), "audit_id": audit_id}
+
+    def close_position(
+        self, position_id: str, reason: str = "manual close", qty: float | None = None
+    ) -> dict[str, Any]:
         with self.lock:
             pos = next((p for p in self.positions if p["id"] == position_id), None)
             if not pos:
                 raise KeyError(f"position not found: {position_id}")
             view = self._position_view(pos)
-            realized = view["pnl"]
+            if qty is not None:
+                qty = float(qty)
+                if qty < 0.01:
+                    raise ValueError("平仓手数必须大于等于 0.01")
+                if qty > float(pos["qty"]) + 1e-9:
+                    raise ValueError("平仓手数不能超过持仓手数")
+            if qty is None or qty >= float(pos["qty"]) - 1e-9:
+                realized = view["pnl"]
+                self.balance += realized
+                self.positions.remove(pos)
+                audit_id = self._audit(
+                    "POSITION_CLOSED",
+                    position_id,
+                    f"{view['symbol']} 平仓，实现盈亏 ${realized:,.2f}（{reason}）",
+                )
+                return {
+                    "closed": view,
+                    "realized": _round(realized),
+                    "remaining_qty": 0.0,
+                    "partial": False,
+                    "audit_id": audit_id,
+                }
+
+            ratio = qty / float(pos["qty"])
+            realized = view["pnl"] * ratio
             self.balance += realized
-            self.positions.remove(pos)
+            pos["qty"] = round(float(pos["qty"]) - qty, 4)
+            closed = dict(view)
+            closed["qty"] = qty
+            closed["pnl"] = _round(realized)
             audit_id = self._audit(
-                "POSITION_CLOSED",
+                "POSITION_PARTIAL_CLOSE",
                 position_id,
-                f"{view['symbol']} 平仓，实现盈亏 ${realized:,.2f}（{reason}）",
+                f"{view['symbol']} 部分平仓 {qty}，实现盈亏 ${realized:,.2f}，剩余 {pos['qty']}",
             )
-            return {"closed": view, "realized": _round(realized), "audit_id": audit_id}
+            return {
+                "closed": closed,
+                "realized": _round(realized),
+                "remaining_qty": pos["qty"],
+                "partial": True,
+                "audit_id": audit_id,
+            }
 
     def flatten_all(self, reason: str = "flatten all") -> dict[str, Any]:
         with self.lock:

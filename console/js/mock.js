@@ -196,7 +196,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.2.0", env: "SIM",
+      app: "QT Console", version: "0.3.0", env: "SIM",
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
         { name: "Pydantic", role: "请求校验", version: "2.x", status: "online" },
@@ -206,7 +206,7 @@
         { name: "Mock Market", role: "行情模拟器", version: "1.0", status: "online" },
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.2.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.3.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -214,6 +214,8 @@
         { name: "策略启停", status: "ready", detail: "运行 / 暂停 / 停止 / 平仓" },
         { name: "一键全平", status: "ready", detail: "二次确认 + 审计" },
         { name: "Kill Switch", status: "ready", detail: "停止策略 + 清仓 + P0 告警" },
+        { name: "改单 / 部分平仓", status: "ready", detail: "限价单改价改量 + 持仓部分平仓" },
+        { name: "SSE 实时推送", status: "ready", detail: "离线模式下无后端，仅展示能力" },
         { name: "审计追踪", status: "ready", detail: "订单 / 策略 / 风控 / 设置" },
         { name: "离线演示", status: "ready", detail: "file:// 打开自动降级" },
         { name: "WebSocket 推送", status: "planned", detail: "Iteration 2" },
@@ -224,6 +226,9 @@
         { method: "GET", path: "/api/v1/candles", desc: "K 线与指标" },
         { method: "POST", path: "/api/v1/orders/preview", desc: "下单预览 / 风控检查" },
         { method: "POST", path: "/api/v1/orders", desc: "幂等提交订单" },
+        { method: "POST", path: "/api/v1/orders/{id}/modify", desc: "修改限价单" },
+        { method: "POST", path: "/api/v1/positions/{id}/close", desc: "平仓 / 部分平仓" },
+        { method: "GET", path: "/api/v1/stream", desc: "SSE 实时快照" },
         { method: "POST", path: "/api/v1/positions/flatten-all", desc: "一键全平" },
         { method: "POST", path: "/api/v1/risk/kill-switch", desc: "Kill Switch" }
       ]
@@ -236,7 +241,7 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.2.0", uptime_s: 3600, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.3.0", uptime_s: 3600, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),
@@ -328,13 +333,44 @@
     return { order: deep(o), audit_id: audit("ORDER_CANCELED", id, o.symbol + " 撤单") };
   }
 
-  function closePosition(id) {
+  function modifyOrder(id, payload) {
+    const o = state.orders.find(x => x.id === id);
+    if (!o) throw new Error("order not found");
+    if (o.status !== "NEW") throw new Error("只有 NEW 状态可改单");
+    const inst = INST[o.symbol];
+    const price = payload.price != null ? Number(payload.price) : Number(o.price);
+    const sl = payload.sl != null ? Number(payload.sl) : o.sl;
+    const tp = payload.tp != null ? Number(payload.tp) : o.tp;
+    const qty = payload.qty != null ? Number(payload.qty) : Number(o.qty);
+    if (qty <= 0 || qty > inst.maxLot) throw new Error("手数超出允许范围");
+    if (sl != null && ((o.side === "buy" && sl >= price) || (o.side === "sell" && sl <= price))) throw new Error("止损方向错误");
+    if (tp != null && ((o.side === "buy" && tp <= price) || (o.side === "sell" && tp >= price))) throw new Error("止盈方向错误");
+    o.price = round(price, inst.digits); o.sl = sl == null ? null : round(sl, inst.digits);
+    o.tp = tp == null ? null : round(tp, inst.digits); o.qty = qty;
+    return { order: deep(o), audit_id: audit("ORDER_MODIFIED", id, o.symbol + " 改单：" + o.price + " / " + qty) };
+  }
+
+  function closePosition(id, qty) {
     const idx = state.positions.findIndex(p => p.id === id);
     if (idx < 0) throw new Error("position not found");
-    const v = posView(state.positions[idx]);
+    const p = state.positions[idx];
+    const v = posView(p);
+    if (qty != null) {
+      qty = Number(qty);
+      if (qty < 0.01) throw new Error("平仓手数必须大于等于 0.01");
+      if (qty > p.qty + 1e-9) throw new Error("平仓手数不能超过持仓手数");
+      if (qty < p.qty - 1e-9) {
+        const ratio = qty / p.qty;
+        const realized = v.pnl * ratio;
+        state.balance += realized;
+        p.qty = round(p.qty - qty, 4);
+        const closed = { ...v, qty, pnl: round(realized, 2) };
+        return { closed, realized: round(realized, 2), remaining_qty: p.qty, partial: true, audit_id: audit("POSITION_PARTIAL_CLOSE", id, v.symbol + " 部分平仓 " + qty + "，剩余 " + p.qty) };
+      }
+    }
     state.balance += v.pnl;
     state.positions.splice(idx, 1);
-    return { closed: v, realized: v.pnl, audit_id: audit("POSITION_CLOSED", id, v.symbol + " 平仓，实现盈亏 $" + v.pnl.toFixed(2)) };
+    return { closed: v, realized: v.pnl, remaining_qty: 0, partial: false, audit_id: audit("POSITION_CLOSED", id, v.symbol + " 平仓，实现盈亏 $" + v.pnl.toFixed(2)) };
   }
 
   function flattenAll() {
@@ -412,7 +448,7 @@
 
   window.QTMock = {
     INST, SYMBOLS, LIMITS, state, reset, snapshot, preview, place, cancelOrder,
-    closePosition, flattenAll, strategyAction, killSwitch, ackAlert, candles,
+    closePosition, modifyOrder, flattenAll, strategyAction, killSwitch, ackAlert, candles,
     resetDemo() { reset(); return snapshot(); }
   };
   reset();

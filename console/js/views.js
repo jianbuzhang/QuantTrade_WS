@@ -50,7 +50,7 @@
         '<td class="num">' + F.price(p.current, F.priceDigits(p.symbol)) + "</td>" +
         '<td class="num">' + pnl(p.pnl) + '<span class="sub">' + (p.pips >= 0 ? "+" : "") + p.pips + " pips</span></td>" +
         (compact ? "" : '<td class="num small">' + F.price(p.sl, F.priceDigits(p.symbol)) + " / " + F.price(p.tp, F.priceDigits(p.symbol)) + "</td><td>" + badge(p.strategy, "muted") + "</td>") +
-        '<td><button class="btn tiny ghost" data-action="close-position" data-id="' + p.id + '">平仓</button></td>' +
+        '<td><button class="btn tiny ghost" data-action="close-position" data-id="' + p.id + '">平仓</button>' + (compact ? "" : '<button class="btn tiny ghost" data-action="partial-close" data-id="' + p.id + '">部分</button>') + "</td>" +
       "</tr>").join("");
     return '<div class="table-wrap"><table class="table"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>";
   }
@@ -112,7 +112,7 @@
         '<td class="num">' + F.price(o.price, F.priceDigits(o.symbol)) + "</td>" +
         '<td>' + badge(o.status, o.status === "FILLED" ? "ok" : o.status === "NEW" ? "warn" : o.status === "CANCELED" ? "muted" : "danger") + "</td>" +
         '<td class="small">' + F.esc(o.source) + "</td>" +
-        '<td>' + (o.status === "NEW" ? '<button class="btn tiny ghost" data-action="cancel-order" data-id="' + o.id + '">撤单</button>' : "") + "</td>" +
+        '<td>' + (o.status === "NEW" ? '<button class="btn tiny ghost" data-action="modify-order" data-id="' + o.id + '">改单</button><button class="btn tiny ghost" data-action="cancel-order" data-id="' + o.id + '">撤单</button>' : "") + "</td>" +
       "</tr>").join("");
     return '<div class="table-wrap"><table class="table"><thead><tr><th>订单号</th><th>时间</th><th>品种</th><th>方向</th><th>手数</th><th>类型</th><th>价格</th><th>状态</th><th>来源</th><th></th></tr></thead><tbody>' + body + "</tbody></table></div>";
   }

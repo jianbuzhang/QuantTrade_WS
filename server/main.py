@@ -1,6 +1,8 @@
 """FastAPI BFF for the trading console (simulation only)."""
 from __future__ import annotations
 
+import asyncio
+import json
 import time
 import uuid
 from pathlib import Path
@@ -8,7 +10,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
@@ -19,6 +21,7 @@ from .models import (
     KillSwitchRequest,
     LoginRequest,
     OrderCreateRequest,
+    OrderModifyRequest,
     OrderPreviewRequest,
     StrategyActionRequest,
     UnlockRequest,
@@ -143,6 +146,27 @@ def snapshot():
     return STATE.snapshot()
 
 
+@app.get("/api/v1/stream", tags=["console"])
+async def stream():
+    """Server-Sent Events snapshot stream (read-only, public like /snapshot)."""
+    async def generator():
+        yield "retry: 3000\n\n"
+        while True:
+            payload = json.dumps(STATE.snapshot(), ensure_ascii=False, separators=(",", ":"))
+            yield "data: " + payload + "\n\n"
+            await asyncio.sleep(1.5)
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.get("/api/v1/candles", tags=["market"])
 def candles(
     symbol: str = Query(default="XAUUSD"),
@@ -187,11 +211,26 @@ def cancel_order(order_id: str, _: Session = Depends(require_trader)):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.post("/api/v1/orders/{order_id}/modify", tags=["orders"])
+def modify_order(
+    order_id: str,
+    payload: OrderModifyRequest,
+    _: Session = Depends(require_trader),
+):
+    try:
+        return STATE.modify_order(order_id, payload)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.post("/api/v1/positions/{position_id}/close", tags=["positions"])
 def close_position(position_id: str, payload: ClosePositionRequest | None = None, _: Session = Depends(require_trader)):
     reason = payload.reason if payload else "manual close"
+    qty = payload.qty if payload else None
     try:
-        return STATE.close_position(position_id, reason)
+        return STATE.close_position(position_id, reason, qty)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

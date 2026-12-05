@@ -41,6 +41,16 @@ class KillSwitchRequest(BaseModel):
 class ClosePositionRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     reason: str = Field(default="manual close", max_length=200)
+    qty: Optional[float] = Field(default=None, gt=0, le=20)
+
+
+class OrderModifyRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    price: Optional[float] = Field(default=None, gt=0)
+    sl: Optional[float] = Field(default=None, gt=0)
+    tp: Optional[float] = Field(default=None, gt=0)
+    qty: Optional[float] = Field(default=None, gt=0, le=20)
+    reason: str = Field(default="modify order", max_length=200)
 
 
 class LoginRequest(BaseModel):

@@ -159,3 +159,61 @@ def test_reset_demo() -> None:
     assert st.kill_active is False
     assert len(st.positions) == 3
     assert snap["meta"]["mode"] == "SIM"
+
+
+def test_modify_limit_order() -> None:
+    st = fresh()
+    q = st.quotes["XAUUSD"]
+    req = OrderCreateRequest(
+        **valid_gold_order(
+            st,
+            type="limit",
+            price=round(q["bid"] - 10, 2),
+            sl=round(q["bid"] - 20, 2),
+            tp=round(q["bid"] + 10, 2),
+        ).model_dump(),
+        client_order_id="TEST-MODIFY-1",
+    )
+    order = st.place(req)["order"]
+    new_price = round(q["bid"] - 5, 2)
+    result = st.modify_order(
+        order["id"],
+        {
+            "price": new_price,
+            "sl": round(new_price - 5, 2),
+            "tp": round(new_price + 10, 2),
+            "qty": 0.3,
+            "reason": "pytest modify",
+        },
+    )
+    assert result["order"]["price"] == new_price
+    assert result["order"]["qty"] == 0.3
+    assert result["order"]["status"] == "NEW"
+
+
+def test_modify_filled_order_rejected() -> None:
+    st = fresh()
+    with pytest.raises(ValueError):
+        st.modify_order("ORD-1001", {"price": 2640.0})
+
+
+def test_partial_close_position() -> None:
+    st = fresh()
+    pid = "POS-1001"
+    before_balance = st.balance
+    result = st.close_position(pid, "pytest partial", qty=0.2)
+    assert result["partial"] is True
+    assert result["remaining_qty"] == pytest.approx(0.3)
+    assert len(st.positions) == 3
+    assert abs(st.balance - (before_balance + result["realized"])) < 0.01
+
+    final = st.close_position(pid, "pytest close remaining", qty=0.3)
+    assert final["partial"] is False
+    assert final["remaining_qty"] == 0
+    assert len(st.positions) == 2
+
+
+def test_partial_close_rejects_invalid_qty() -> None:
+    st = fresh()
+    with pytest.raises(ValueError):
+        st.close_position("POS-1001", "pytest", qty=99)

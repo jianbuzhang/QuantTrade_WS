@@ -1,5 +1,8 @@
 """End-to-end smoke test against a real uvicorn process.
 
+Covers: health, SSE, snapshot, auth, auth guard, preview, order, idempotency,
+modify, partial close, flatten, risk reset.
+
 Run: python scripts/smoke_test.py
 """
 from __future__ import annotations
@@ -43,6 +46,16 @@ def wait_for_server(proc: subprocess.Popen, timeout: float = 20.0) -> None:
     raise RuntimeError(f"server did not become ready: {last_error}")
 
 
+def check_sse() -> None:
+    with urllib.request.urlopen(BASE + "/api/v1/stream", timeout=6) as resp:
+        first = resp.readline().decode("utf-8")
+        second = resp.readline().decode("utf-8")
+        third = resp.readline().decode("utf-8")
+    assert first.startswith("retry:"), first
+    assert second.strip() == "", second
+    assert third.startswith("data: {"), third[:40]
+
+
 def main() -> int:
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(PORT), "--log-level", "warning"],
@@ -53,22 +66,28 @@ def main() -> int:
     )
     try:
         wait_for_server(proc)
-        print("1. health ............", call("/api/v1/health")[1]["status"])
+        print("01. health ............", call("/api/v1/health")[1]["status"])
+        check_sse()
+        print("02. SSE stream ........ retry + data frame OK")
+
         status, snap = call("/api/v1/snapshot")
         assert status == 200 and snap["meta"]["mode"] == "SIM"
-        print("2. snapshot ..........", len(snap["positions"]), "positions,", len(snap["strategies"]), "strategies")
+        print("03. snapshot ..........", len(snap["positions"]), "positions,", len(snap["strategies"]), "strategies")
+
         status, login = call("/api/v1/auth/login", "POST", {"username": "trader", "password": "demo1234"})
         assert status == 200 and login["role"] == "trader"
         token = login["token"]
         status, unlocked = call("/api/v1/auth/unlock", "POST", {"code": "123456"}, token)
         assert status == 200 and unlocked["trading_unlocked"] is True
-        print("3. auth ..............", login["username"], login["role"], "unlocked=", unlocked["trading_unlocked"])
+        print("04. auth ..............", login["username"], login["role"], "unlocked=", unlocked["trading_unlocked"])
+
         try:
             call("/api/v1/orders", "POST", {"symbol": "XAUUSD", "side": "buy", "qty": 0.1, "type": "market", "sl": 2638, "tp": 2660})
             raise AssertionError("unauthorized write unexpectedly succeeded")
         except urllib.error.HTTPError as exc:
             assert exc.code == 401, exc.code
-            print("4. auth guard ........ unauthenticated write -> 401")
+            print("05. auth guard ........ unauthenticated write -> 401")
+
         entry = snap["quotes"]["XAUUSD"]["ask"]
         preview_payload = {
             "symbol": "XAUUSD",
@@ -80,23 +99,45 @@ def main() -> int:
         }
         status, preview = call("/api/v1/orders/preview", "POST", preview_payload)
         assert status == 200 and preview["ok"] is True
-        print("5. preview ...........", f"risk={preview['risk_pct']}%", f"margin=${preview['margin']}")
+        print("06. preview ...........", f"risk={preview['risk_pct']}%", f"margin=${preview['margin']}")
+
         order_payload = dict(preview_payload, client_order_id="SMOKE-1", reason="smoke test")
         status, order = call("/api/v1/orders", "POST", order_payload, token)
         assert status == 201 and order["order"]["status"] == "FILLED"
-        print("6. place order .......", order["order"]["id"], "duplicate=", order["duplicate"])
+        print("07. place order .......", order["order"]["id"], "duplicate=", order["duplicate"])
+
         status, duplicate = call("/api/v1/orders", "POST", order_payload, token)
         assert status == 201 and duplicate["duplicate"] is True
-        print("7. idempotency .......", "same order =", duplicate["order"]["id"] == order["order"]["id"])
+        print("08. idempotency .......", "same order =", duplicate["order"]["id"] == order["order"]["id"])
+
+        # modify the seeded NEW limit order
+        seeded = next(o for o in snap["orders"] if o["status"] == "NEW")
+        new_price = round(seeded["price"] + 1, 2)
+        status, modified = call(
+            f"/api/v1/orders/{seeded['id']}/modify",
+            "POST",
+            {"price": new_price, "sl": round(new_price - 9, 2), "tp": round(new_price + 20, 2), "qty": 0.25, "reason": "smoke modify"},
+            token,
+        )
+        assert status == 200 and modified["order"]["price"] == new_price and modified["order"]["qty"] == 0.25
+        print("09. modify order .....", modified["order"]["id"], "price=", modified["order"]["price"], "qty=", modified["order"]["qty"])
+
+        pos = order["position"]["id"]
+        status, partial = call(f"/api/v1/positions/{pos}/close", "POST", {"qty": 0.05, "reason": "smoke partial"}, token)
+        assert status == 200 and partial["partial"] is True and abs(partial["remaining_qty"] - 0.05) < 1e-9
+        print("10. partial close ....", "remaining=", partial["remaining_qty"], "realized=", partial["realized"])
+
         status, flatten = call("/api/v1/positions/flatten-all", "POST", {"reason": "smoke test"}, token)
         assert status == 200 and flatten["count"] == 4
-        print("8. flatten all .......", flatten["count"], "positions closed")
+        print("11. flatten all ......", flatten["count"], "positions closed")
+
         status, risk_login = call("/api/v1/auth/login", "POST", {"username": "risk", "password": "demo1234"})
         risk_token = risk_login["token"]
         call("/api/v1/auth/unlock", "POST", {"code": "123456"}, risk_token)
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("9. reset demo ........ 3 positions restored (risk role)")
+        print("12. reset demo ........ 3 positions restored (risk role)")
+
         print("\nSMOKE TEST PASSED")
         return 0
     finally:

@@ -88,9 +88,13 @@
       () => request("/orders/" + encodeURIComponent(id) + "/cancel", { method: "POST" }),
       () => QTMock.cancelOrder(id)
     ),
-    closePosition: (id) => withFallback(
-      () => request("/positions/" + encodeURIComponent(id) + "/close", { method: "POST", body: JSON.stringify({ reason: "manual close from console" }) }),
-      () => QTMock.closePosition(id)
+    modifyOrder: (id, payload) => withFallback(
+      () => request("/orders/" + encodeURIComponent(id) + "/modify", { method: "POST", body: JSON.stringify(payload) }),
+      () => QTMock.modifyOrder(id, payload)
+    ),
+    closePosition: (id, qty) => withFallback(
+      () => request("/positions/" + encodeURIComponent(id) + "/close", { method: "POST", body: JSON.stringify({ reason: "manual close from console", qty: qty == null ? null : Number(qty) }) }),
+      () => QTMock.closePosition(id, qty)
     ),
     flattenAll: () => withFallback(
       () => request("/positions/flatten-all", { method: "POST", body: JSON.stringify({ reason: "flatten all from console" }) }),

@@ -36,12 +36,19 @@
     if (sub) sub.textContent = meta.sub;
 
     const api = $("#apiStatus");
+    const live = QT.state.stream === "live";
     if (api) {
       const online = QT.state.apiOnline;
-      api.className = "pill " + (online ? "ok" : "warn");
-      api.innerHTML = online ? '<span class="dot ok"></span> API 在线' : '<span class="dot warn"></span> 离线演示';
-      api.title = online ? "FastAPI BFF 已连接" : "未连接 BFF，使用内置模拟数据";
+      api.className = "pill " + (online || live ? "ok" : "warn");
+      api.innerHTML = live
+        ? '<span class="dot ok"></span> SSE 实时'
+        : online
+          ? '<span class="dot ok"></span> API 在线'
+          : '<span class="dot warn"></span> 离线演示';
+      api.title = live ? "SSE 实时快照流" : online ? "FastAPI BFF 已连接（轮询）" : "未连接 BFF，使用内置模拟数据";
     }
+    const streamEl = $("#statusStream");
+    if (streamEl) streamEl.textContent = live ? "SSE 实时" : QT.state.apiOnline ? "SSE 关 · 轮询" : "离线";
     const authBadge = $("#authBadge");
     const authBtn = $("#authBtn");
     const a = QT.state.auth;
@@ -68,7 +75,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.2.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.3.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -77,6 +84,10 @@
     if (sync && s) sync.textContent = "同步 " + F.ts(s.meta.server_time);
     const alertCount = $("#alertCount");
     if (alertCount && s) alertCount.textContent = s.alerts.filter(a => !a.acknowledged).length;
+    const mobileEmergency = $("#mobileEmergency");
+    if (mobileEmergency && s) {
+      mobileEmergency.classList.toggle("show", s.positions.length > 0 && QT.auth.canTrade());
+    }
   }
 
   function render() {
@@ -123,6 +134,7 @@
 
   async function refresh(silent) {
     if (document.hidden) return;
+    if (QT.state.stream === "live") return;
     const page = QT.state.page;
     if ((page === "trade" || page === "logs") && document.activeElement && document.activeElement.closest("input,select,textarea")) {
       return;
@@ -336,6 +348,110 @@
     return true;
   }
 
+  function modifyOrder(id) {
+    if (!requireAuth()) return;
+    const s = QT.state.snapshot;
+    const o = s && s.orders.find(x => x.id === id);
+    if (!o) return;
+    QT.ui.modal({
+      title: "修改限价单",
+      body: '<div class="note">仅 NEW 状态可改单。修改后仍需通过风控检查。</div>' +
+        '<label class="modal-label">限价</label><input id="modPrice" class="input" type="number" step="0.00001" value="' + o.price + '">' +
+        '<div class="confirm-grid" style="margin-top:8px">' +
+          '<div><span>止损 SL</span><input id="modSl" class="input" type="number" step="0.00001" value="' + (o.sl == null ? "" : o.sl) + '"></div>' +
+          '<div><span>止盈 TP</span><input id="modTp" class="input" type="number" step="0.00001" value="' + (o.tp == null ? "" : o.tp) + '"></div>' +
+        '</div>' +
+        '<label class="modal-label" style="margin-top:8px">手数</label><input id="modQty" class="input" type="number" step="0.01" value="' + o.qty + '">',
+      confirmText: "保存修改",
+      onConfirm: async () => {
+        const price = Number((document.getElementById("modPrice") || {}).value);
+        const sl = (document.getElementById("modSl") || {}).value;
+        const tp = (document.getElementById("modTp") || {}).value;
+        const qty = Number((document.getElementById("modQty") || {}).value);
+        if (!price || !qty) throw new Error("请填写价格与手数");
+        const res = await QTApi.modifyOrder(id, {
+          price, qty,
+          sl: sl === "" ? null : Number(sl),
+          tp: tp === "" ? null : Number(tp),
+          reason: "console modify order"
+        });
+        QT.ui.toast("订单已修改：" + res.order.id, "success");
+        await loadSnapshot();
+      }
+    });
+  }
+
+  function partialClose(id) {
+    if (!requireAuth()) return;
+    const s = QT.state.snapshot;
+    const p = s && s.positions.find(x => x.id === id);
+    if (!p) return;
+    const half = Math.max(0.01, Math.round(p.qty / 2 * 100) / 100);
+    QT.ui.modal({
+      title: "部分平仓",
+      body: '<div class="note">持仓 <b>' + F.esc(p.symbol) + '</b> 共 <b>' + p.qty + '</b> 手。输入要平掉的手数，剩余部分继续持有。</div>' +
+        '<label class="modal-label">平仓手数</label><input id="partialQty" class="input" type="number" step="0.01" min="0.01" max="' + p.qty + '" value="' + half + '">',
+      confirmText: "确认部分平仓",
+      danger: true,
+      onConfirm: async () => {
+        const qty = Number((document.getElementById("partialQty") || {}).value);
+        if (!qty || qty <= 0) throw new Error("请输入有效手数");
+        const res = await QTApi.closePosition(id, qty);
+        QT.ui.toast(res.partial ? "部分平仓 " + qty + "，剩余 " + res.remaining_qty : "已平仓 " + id, "success");
+        await loadSnapshot();
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- live stream
+  let eventSource = null;
+  function connectStream() {
+    if (location.protocol === "file:" || !window.EventSource) return;
+    if (new URLSearchParams(location.search).get("no_sse") === "1") return;
+    if (eventSource) { eventSource.close(); eventSource = null; }
+    QT.state.stream = "connecting";
+    try {
+      eventSource = new EventSource("/api/v1/stream");
+      eventSource.onopen = () => {
+        QT.state.stream = "live";
+        QT.state.apiOnline = true;
+        updateTopbar();
+      };
+      eventSource.onmessage = (ev) => {
+        try {
+          const snap = JSON.parse(ev.data);
+          QT.state.snapshot = snap;
+          QT.state.apiOnline = true;
+          QT.state.auth.offline = false;
+          QT.state.stream = "live";
+          QT.state.lastRefresh = new Date();
+          applyLiveSnapshot();
+        } catch (e) { /* ignore malformed frame */ }
+      };
+      eventSource.onerror = () => {
+        QT.state.stream = "offline";
+        if (eventSource) { eventSource.close(); eventSource = null; }
+        updateTopbar();
+        startPolling();
+      };
+    } catch (e) {
+      QT.state.stream = "offline";
+    }
+  }
+
+  function applyLiveSnapshot() {
+    const page = QT.state.page;
+    if ((page === "trade" || page === "logs") && document.activeElement && document.activeElement.closest("input,select,textarea")) {
+      updateTopbar();
+      return;
+    }
+    if (page === "market") {
+      updateTopbar();
+      return;
+    }
+    render();
+  }
+
   function submitOrder() {
     const p = QT.state.lastPreview;
     if (!p || !p.ok) {
@@ -505,6 +621,8 @@
       }
       if (action === "preview-order") { previewOrder(); return; }
       if (action === "submit-order") { if (requireAuth()) submitOrder(); return; }
+      if (action === "modify-order") { modifyOrder(el.getAttribute("data-id")); return; }
+      if (action === "partial-close") { partialClose(el.getAttribute("data-id")); return; }
       if (action === "close-position") { if (requireAuth()) closePosition(el.getAttribute("data-id")); return; }
       if (action === "flatten-all") { if (requireAuth()) flattenAll(); return; }
       if (action === "strategy") { if (requireAuth()) strategyAction(el.getAttribute("data-id"), el.getAttribute("data-op")); return; }
@@ -604,6 +722,8 @@
     });
     const killBtn = document.getElementById("killBtn");
     if (killBtn) killBtn.addEventListener("click", killSwitch);
+    const mobileEmergency = document.getElementById("mobileEmergency");
+    if (mobileEmergency) mobileEmergency.addEventListener("click", () => { if (requireAuth()) flattenAll(); });
     const authBtn = document.getElementById("authBtn");
     if (authBtn) authBtn.addEventListener("click", () => {
       if (QT.state.auth.offline) { QT.ui.toast("离线演示模式：操作仅影响本地", "warn"); return; }
@@ -631,6 +751,7 @@
     QT.state.loading = true;
     route();
     await loadSnapshot();
+    connectStream();
     startPolling();
     if (QT.state.page === "market") loadCandles();
   }

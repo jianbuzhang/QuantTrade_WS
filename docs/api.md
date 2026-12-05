@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.2.0）
+# QT Console BFF API（v0.3.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -79,7 +79,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -92,7 +92,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.2.0", "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.3.0", "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -121,6 +121,18 @@ Header 带 token，返回当前会话。
   "equity_curve": []
 }
 ```
+
+### GET `/stream`
+
+SSE 实时快照流（1.5 秒一帧，只读）：
+
+```text
+retry: 3000
+
+data: {"meta":{...},"account":{...},"positions":[...]}
+```
+
+浏览器用 `EventSource('/api/v1/stream')` 订阅；断线后前端自动降级为轮询。
 
 ### GET `/candles?symbol=XAUUSD&tf=H1&limit=90`
 
@@ -197,13 +209,33 @@ Header 带 token，返回当前会话。
 - 相同 `client_order_id`：返回原订单，`duplicate: true`；
 - 风控拒绝：`422`。
 
+### POST `/orders/{order_id}/modify`
+
+需要登录 + 交易解锁。仅 `NEW` 状态可改单。
+
+```json
+{
+  "price": 2637.0,
+  "sl": 2628.0,
+  "tp": 2658.0,
+  "qty": 0.25,
+  "reason": "console modify order"
+}
+```
+
 ### POST `/orders/{order_id}/cancel`
 
 需要登录 + 交易解锁。只有 `NEW` 状态可撤单；否则 `409`。
 
 ### POST `/positions/{position_id}/close`
 
-需要登录 + 交易解锁。Body 可选：`{ "reason": "manual close" }`。
+需要登录 + 交易解锁。Body 可选：
+
+```json
+{ "reason": "manual close", "qty": 0.2 }
+```
+
+`qty` 为空或等于持仓手数时全平；小于持仓手数时部分平仓，剩余仓位继续持有。
 
 ### POST `/positions/flatten-all`
 

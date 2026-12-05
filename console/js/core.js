@@ -22,6 +22,7 @@
     refreshMs: Number.isFinite(savedRefresh) ? savedRefresh : 2000,
     theme: savedTheme,
     lastRefresh: null,
+    stream: "off",
     candles: null,
     logsFilter: { q: "", action: "all" },
     modal: null,

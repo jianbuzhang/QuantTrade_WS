@@ -606,9 +606,22 @@ body.light .table tbody tr:hover td { background: rgba(20, 50, 90, .03); }
 
 /* ---------- print ---------- */
 @media print {
-  .sidebar, .topbar, .statusbar, .btn, .icon-btn, .modal-backdrop, .toast { display: none !important; }
+  .sidebar, .topbar, .statusbar, .btn, .icon-btn, .modal-backdrop, .toast, .mobile-emergency { display: none !important; }
   .app { display: block; }
   .view { padding: 0; }
   body { background: #fff; color: #111; }
   .card, .kpi { border-color: #ccc; break-inside: avoid; }
+}
+
+/* mobile emergency flatten */
+.mobile-emergency {
+  display: none;
+  position: fixed; right: 16px; bottom: 16px; z-index: 90;
+  padding: 11px 16px; border-radius: 999px; border: 1px solid rgba(255, 107, 107, .5);
+  background: #2a1315; color: #ff9b9b; font-size: 12px; font-weight: 700;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}
+@media (max-width: 760px) {
+  .mobile-emergency.show { display: inline-flex; align-items: center; gap: 6px; }
+  .table td .btn.tiny + .btn.tiny { margin-left: 4px; }
 }
