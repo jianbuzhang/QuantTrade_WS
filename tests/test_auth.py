@@ -42,3 +42,11 @@ def test_session_lookup_and_logout() -> None:
     assert auth.get(session.token) is None
     assert auth.get(None) is None
     assert auth.get("bogus") is None
+
+
+def test_viewer_cannot_unlock_trading() -> None:
+    auth = AuthService()
+    viewer = auth.login("viewer", "demo1234")
+    with pytest.raises(ValueError):
+        auth.unlock(viewer.token, "123456")
+    assert viewer.trading_unlocked is False

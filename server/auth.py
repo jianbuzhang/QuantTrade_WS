@@ -78,6 +78,8 @@ class AuthService:
         session = self.get(token)
         if not session:
             raise ValueError("会话已失效，请重新登录")
+        if session.role == "viewer":
+            raise ValueError("viewer 为只读角色，不能解锁交易")
         expected = str(AUTH.get("unlock_code", ""))
         if not secrets.compare_digest(expected, str(code)):
             raise ValueError("动态码错误（演示码见软件说明书）")

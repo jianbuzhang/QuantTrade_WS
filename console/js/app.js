@@ -51,7 +51,7 @@
       authBadge.className = "pill " + (a.offline ? "warn" : a.unlocked ? "ok" : a.user ? "warn" : "muted");
     }
     if (authBtn) {
-      authBtn.textContent = a.offline ? "本地模式" : !a.user ? "登录" : !a.unlocked ? "解锁交易" : "账户";
+      authBtn.textContent = a.offline ? "本地模式" : !a.user ? "登录" : a.role === "viewer" ? "账户" : !a.unlocked ? "解锁交易" : "账户";
       authBtn.disabled = !!a.offline;
       authBtn.title = a.offline ? "离线演示模式，操作仅影响本地" : "登录 / 解锁交易 / 账户";
     }
@@ -258,6 +258,7 @@
 
   function showUnlock() {
     if (!QT.state.auth.user) { showLogin(); return; }
+    if (QT.state.auth.role === "viewer") { QT.ui.toast("viewer 为只读角色，不能解锁交易", "warn"); return; }
     QT.ui.modal({
       title: "解锁交易模式",
       body: '<div class="modal-warn">当前账号：<b>' + F.esc(QT.state.auth.name) + '</b>（' + F.esc(QT.state.auth.role) + '）。解锁后才能提交订单、平仓、启停策略或触发 Kill Switch。</div>' +
@@ -308,6 +309,10 @@
 
   function requireAuth() {
     if (!requireLogin()) return false;
+    if (!QT.state.auth.offline && QT.state.auth.role === "viewer") {
+      QT.ui.toast("viewer 为只读角色，不能执行交易操作", "warn");
+      return false;
+    }
     if (!QT.state.auth.unlocked) {
       QT.ui.toast("请先解锁交易模式", "warn");
       showUnlock();
@@ -317,9 +322,15 @@
   }
 
   function requireRisk() {
-    if (!requireAuth()) return false;
-    if (!QT.state.auth.offline && QT.state.auth.role !== "risk") {
+    if (QT.state.auth.offline) return true;
+    if (!requireLogin()) return false;
+    if (QT.state.auth.role !== "risk") {
       QT.ui.toast("该操作需要风控角色（risk）", "warn");
+      return false;
+    }
+    if (!QT.state.auth.unlocked) {
+      QT.ui.toast("请先解锁交易模式", "warn");
+      showUnlock();
       return false;
     }
     return true;
@@ -597,6 +608,7 @@
     if (authBtn) authBtn.addEventListener("click", () => {
       if (QT.state.auth.offline) { QT.ui.toast("离线演示模式：操作仅影响本地", "warn"); return; }
       if (!QT.state.auth.user) showLogin();
+      else if (QT.state.auth.role === "viewer") showAccount();
       else if (!QT.state.auth.unlocked) showUnlock();
       else showAccount();
     });

@@ -42,6 +42,7 @@
       const a = QT.state.auth;
       if (a.offline) return "离线演示";
       if (!a.user) return "只读";
+      if (a.role === "viewer") return "viewer · 只读";
       return a.role + (a.unlocked ? " · 交易中" : " · 未解锁");
     }
   };
