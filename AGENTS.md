@@ -44,6 +44,7 @@
 FastAPI BFF（server/main.py）
         │
         ├─ Auth / RBAC（登录/交易解锁/401/403）
+        ├─ SQLite Store（状态/审计持久化）
         ├─ Risk Engine（预览/限额/熔断）
         ├─ Mock OMS（订单/持仓/对账/审计）
         ├─ Market Simulator（确定性行情/K线）
@@ -52,7 +53,7 @@ FastAPI BFF（server/main.py）
 
 - 前端：`console/`，无构建步骤，`file://` 可直接打开（离线演示模式）。
 - 后端：`server/`，FastAPI + Pydantic + Uvicorn + PyYAML。
-- 数据：Iteration 2 仍为内存模拟；持久化（SQLite/PostgreSQL/Redis）计划在 Iteration 3。
+- 数据：Iteration 4 使用 SQLite 单文档快照；生产化多表/Redis 计划在后续迭代。
 - 文档：`docs/`；设计稿与任务清单保留在根目录。
 
 ### 目录约定
@@ -136,9 +137,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 3）
+## 10. 当前迭代状态（Iteration 4）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 演示级认证/交易解锁 + SSE/改单/部分平仓。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 演示级认证/交易解锁 + SSE/改单/部分平仓 + SQLite 持久化。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -148,10 +149,11 @@ python scripts/smoke_test.py
 - 离线演示模式、API 在线状态、轮询刷新
 - 演示登录（trader/risk/viewer）、交易模式解锁、后端 401/403 鉴权
 - SSE 1.5s 实时快照 + 轮询兜底、限价单改单、持仓部分平仓、移动端应急平仓
+- SQLite 状态/审计持久化（重启恢复），设置页存储面板
 
 **未完成（下一迭代）**：
 - 生产级认证（JWT、密码哈希、TOTP/WebAuthn、限流、会话过期）
-- WebSocket 双向通道、SSE 序列号/补帧、真实 Redis 快照、持久化与不可篡改审计
+- WebSocket 双向通道、SSE 序列号/补帧、真实 Redis 快照、规范化持久化与不可篡改审计
 - K 线缩放/十字光标、更多指标、移动端手势防误触
 - Playwright e2e、性能压测、审计导出签名
 - 数据平台（Parquet/DuckDB）、回测引擎、MT5 网关
@@ -167,4 +169,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-05 · Iteration 3
+**最后更新**：2026-12-06 · Iteration 4

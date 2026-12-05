@@ -21,6 +21,7 @@ import yaml
 from .config import ACCOUNT, APP_VERSION, COSTS, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
 from .market import MarketSimulator
 from .models import OrderCreateRequest, OrderPreviewRequest
+from .store import StateStore
 
 
 class OrderRejected(Exception):
@@ -41,11 +42,66 @@ def _round(value: float, digits: int = 2) -> float:
 
 
 class TradingState:
-    def __init__(self) -> None:
+    def __init__(self, persist: bool = True, db_path: str | None = None) -> None:
         self.lock = threading.RLock()
         self.market = MarketSimulator()
         self.started_at = time.time()
-        self.reset()
+        self.store = StateStore(db_path) if persist else None
+        if not self._restore():
+            self.reset()
+
+    # ------------------------------------------------------------- persistence
+    def _restore(self) -> bool:
+        if not self.store:
+            return False
+        data = self.store.load()
+        if not data:
+            return False
+        try:
+            self.balance = float(data["balance"])
+            self.day_start_equity = float(data["day_start_equity"])
+            self.week_start_equity = float(data["week_start_equity"])
+            self.month_start_equity = float(data["month_start_equity"])
+            self.peak_equity = float(data["peak_equity"])
+            self.kill_active = bool(data.get("kill_active", False))
+            self._seq = int(data.get("seq", 1100))
+            self._audit_seq = int(data.get("audit_seq", 1))
+            self.positions = list(data.get("positions", []))
+            self.orders = list(data.get("orders", []))
+            self.strategies = list(data.get("strategies", []))
+            self.alerts = list(data.get("alerts", []))
+            self.audit = list(data.get("audit", []))
+            self.risk_events = list(data.get("risk_events", []))
+            self.connectivity_events = list(data.get("connectivity_events", []))
+            self.quotes = self.market.quotes()
+            return True
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def _persist(self) -> None:
+        if not self.store:
+            return
+        self.store.save(
+            {
+                "version": APP_VERSION,
+                "saved_at": _utc(),
+                "balance": self.balance,
+                "day_start_equity": self.day_start_equity,
+                "week_start_equity": self.week_start_equity,
+                "month_start_equity": self.month_start_equity,
+                "peak_equity": self.peak_equity,
+                "kill_active": self.kill_active,
+                "seq": self._seq,
+                "audit_seq": self._audit_seq,
+                "positions": self.positions,
+                "orders": self.orders,
+                "strategies": self.strategies,
+                "alerts": self.alerts,
+                "audit": self.audit,
+                "risk_events": self.risk_events,
+                "connectivity_events": self.connectivity_events,
+            }
+        )
 
     # ---------------------------------------------------------------- lifecycle
     def reset(self) -> dict[str, Any]:
@@ -246,6 +302,7 @@ class TradingState:
             self._audit("SESSION_START", "system", "控制台演示会话启动，SIM 模式")
             self._audit("SNAPSHOT", "system", "初始快照已生成")
             self._audit("STRATEGY_PAUSE", "S3", "均值回归进入观察，自动降权 50%")
+            self._persist()
             return self.snapshot()
 
     # ---------------------------------------------------------------- helpers
@@ -268,7 +325,7 @@ class TradingState:
                 "request_id": f"REQ-{uuid.uuid4().hex[:8].upper()}",
             },
         )
-        self.audit = self.audit[:250]
+        self.audit = self.audit[:1000]
         return audit_id
 
     def _refresh_quotes(self) -> None:
@@ -432,12 +489,14 @@ class TradingState:
             "app": "QT Console",
             "version": APP_VERSION,
             "env": ACCOUNT["mode"],
+            "storage": self.store.stats() if self.store else {"mode": "memory", "persisted": False},
             "modules": [
                 {"name": "FastAPI", "role": "BFF / REST", "version": fastapi.__version__, "status": "online"},
                 {"name": "Pydantic", "role": "请求校验", "version": pydantic.__version__, "status": "online"},
                 {"name": "Uvicorn", "role": "ASGI Server", "version": uvicorn.__version__, "status": "online"},
                 {"name": "PyYAML", "role": "配置加载", "version": yaml.__version__, "status": "online"},
                 {"name": "Auth / RBAC", "role": "登录 / 角色 / 交易解锁", "version": "0.2", "status": "online"},
+                {"name": "SQLite Store", "role": "状态 / 审计持久化", "version": "0.4", "status": "online"},
                 {"name": "Mock Market", "role": "行情模拟器", "version": "1.0", "status": "online"},
                 {"name": "Risk Engine", "role": "预交易风控", "version": "1.0", "status": "online"},
                 {"name": "Mock OMS", "role": "订单 / 持仓 / 审计", "version": "1.0", "status": "online"},
@@ -452,8 +511,9 @@ class TradingState:
                 {"name": "改单 / 部分平仓", "status": "ready", "detail": "限价单改价改量 + 持仓部分平仓"},
                 {"name": "SSE 实时推送", "status": "ready", "detail": "1.5s 快照流，断线降级轮询"},
                 {"name": "审计追踪", "status": "ready", "detail": "订单 / 策略 / 风控 / 设置"},
+                {"name": "审计持久化", "status": "ready", "detail": "SQLite 状态快照，重启保留"},
                 {"name": "离线演示", "status": "ready", "detail": "file:// 打开自动降级"},
-                {"name": "WebSocket 推送", "status": "planned", "detail": "Iteration 2"},
+                {"name": "WebSocket 推送", "status": "planned", "detail": "后续迭代（当前 SSE 已上线）"},
                 {"name": "实盘接入", "status": "locked", "detail": "需完成 G4/G5 关卡"},
             ],
             "endpoints": [
@@ -736,6 +796,7 @@ class TradingState:
                 order_id,
                 f"{symbol} {data['side'].upper()} {data['qty']} @ {entry} · {status}",
             )
+            self._persist()
             return {
                 "order": order,
                 "position": self._position_view(position) if position else None,
@@ -753,6 +814,7 @@ class TradingState:
                 raise ValueError(f"只有 NEW 状态可撤单，当前 {order['status']}")
             order["status"] = "CANCELED"
             audit_id = self._audit("ORDER_CANCELED", order_id, f"{order['symbol']} 撤单")
+            self._persist()
             return {"order": dict(order), "audit_id": audit_id}
 
     def modify_order(self, order_id: str, payload: Any) -> dict[str, Any]:
@@ -788,6 +850,7 @@ class TradingState:
                 order_id,
                 f"{order['symbol']} 改单：价格 {order['price']} / SL {order['sl']} / TP {order['tp']} / 手数 {qty}",
             )
+            self._persist()
             return {"order": dict(order), "audit_id": audit_id}
 
     def close_position(
@@ -813,6 +876,7 @@ class TradingState:
                     position_id,
                     f"{view['symbol']} 平仓，实现盈亏 ${realized:,.2f}（{reason}）",
                 )
+                self._persist()
                 return {
                     "closed": view,
                     "realized": _round(realized),
@@ -833,6 +897,7 @@ class TradingState:
                 position_id,
                 f"{view['symbol']} 部分平仓 {qty}，实现盈亏 ${realized:,.2f}，剩余 {pos['qty']}",
             )
+            self._persist()
             return {
                 "closed": closed,
                 "realized": _round(realized),
@@ -852,6 +917,7 @@ class TradingState:
                 "portfolio",
                 f"一键全平 {len(views)} 笔，实现盈亏 ${realized:,.2f}（{reason}）",
             )
+            self._persist()
             return {"closed": views, "count": len(views), "realized": _round(realized), "audit_id": audit_id}
 
     def strategy_action(self, strategy_id: str, action: str) -> dict[str, Any]:
@@ -878,6 +944,7 @@ class TradingState:
                 strategy_id,
                 f"{strategy['name']} → {strategy['status']}，平仓 {closed} 笔",
             )
+            self._persist()
             return {"strategy": dict(strategy), "closed": closed, "realized": _round(realized), "audit_id": audit_id}
 
     def kill_switch(self, confirm: str, reason: str = "") -> dict[str, Any]:
@@ -910,6 +977,7 @@ class TradingState:
                 },
             )
             audit_id = self._audit("KILL_SWITCH", "portfolio", reason or "manual kill switch")
+            self._persist()
             return {
                 "kill_switch": True,
                 "closed": result["count"],
@@ -925,12 +993,14 @@ class TradingState:
                 raise KeyError(f"alert not found: {alert_id}")
             alert["acknowledged"] = True
             audit_id = self._audit("ALERT_ACK", alert_id, alert["title"])
+            self._persist()
             return {"alert": dict(alert), "audit_id": audit_id}
 
     def reset_demo(self) -> dict[str, Any]:
         with self.lock:
             snapshot = self.reset()
             self._audit("DEMO_RESET", "system", "演示数据已重置")
+            self._persist()
             return self.snapshot()
 
 

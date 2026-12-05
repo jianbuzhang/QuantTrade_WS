@@ -196,7 +196,8 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.3.0", env: "SIM",
+      app: "QT Console", version: "0.4.0", env: "SIM",
+      storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
         { name: "Pydantic", role: "请求校验", version: "2.x", status: "online" },
@@ -206,7 +207,7 @@
         { name: "Mock Market", role: "行情模拟器", version: "1.0", status: "online" },
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.3.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.4.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -218,7 +219,7 @@
         { name: "SSE 实时推送", status: "ready", detail: "离线模式下无后端，仅展示能力" },
         { name: "审计追踪", status: "ready", detail: "订单 / 策略 / 风控 / 设置" },
         { name: "离线演示", status: "ready", detail: "file:// 打开自动降级" },
-        { name: "WebSocket 推送", status: "planned", detail: "Iteration 2" },
+        { name: "WebSocket 推送", status: "planned", detail: "后续迭代（当前 SSE 已上线）" },
         { name: "实盘接入", status: "locked", detail: "需完成 G4/G5 关卡" }
       ],
       endpoints: [
@@ -241,7 +242,7 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.3.0", uptime_s: 3600, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.4.0", uptime_s: 3600, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),

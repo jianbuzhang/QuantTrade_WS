@@ -7,7 +7,7 @@ from server.state import OrderRejected, TradingState
 
 
 def fresh() -> TradingState:
-    return TradingState()
+    return TradingState(persist=False)
 
 
 def valid_gold_order(st: TradingState, **overrides) -> OrderPreviewRequest:
@@ -217,3 +217,29 @@ def test_partial_close_rejects_invalid_qty() -> None:
     st = fresh()
     with pytest.raises(ValueError):
         st.close_position("POS-1001", "pytest", qty=99)
+
+
+def test_state_persists_across_instances(tmp_path) -> None:
+    db = tmp_path / "state.sqlite3"
+    first = TradingState(persist=True, db_path=str(db))
+    q = first.quotes["XAUUSD"]
+    req = OrderCreateRequest(
+        **valid_gold_order(
+            first,
+            type="limit",
+            price=round(q["bid"] - 10, 2),
+            sl=round(q["bid"] - 20, 2),
+            tp=round(q["bid"] + 10, 2),
+        ).model_dump(),
+        client_order_id="PERSIST-1",
+    )
+    first.place(req)
+    expected_orders = len(first.orders)
+    expected_audit = len(first.audit)
+
+    second = TradingState(persist=True, db_path=str(db))
+    assert len(second.orders) == expected_orders
+    assert len(second.audit) == expected_audit
+    assert any(o["client_order_id"] == "PERSIST-1" for o in second.orders)
+    assert second.store is not None
+    assert second.store.stats()["persisted"] is True

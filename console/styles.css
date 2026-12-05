@@ -625,3 +625,14 @@ body.light .table tbody tr:hover td { background: rgba(20, 50, 90, .03); }
   .mobile-emergency.show { display: inline-flex; align-items: center; gap: 6px; }
   .table td .btn.tiny + .btn.tiny { margin-left: 4px; }
 }
+
+/* storage panel */
+.storage-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.storage-item { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--panel); }
+.storage-item span { display: block; font-size: 9px; color: var(--dim); }
+.storage-item b { font-family: var(--mono); font-size: 11.5px; font-weight: 500; word-break: break-all; }
+.storage-item.path { grid-column: span 4; }
+@media (max-width: 760px) {
+  .storage-grid { grid-template-columns: repeat(2, 1fr); }
+  .storage-item.path { grid-column: span 2; }
+}

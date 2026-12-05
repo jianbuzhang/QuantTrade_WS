@@ -8,6 +8,7 @@ Run: python scripts/smoke_test.py
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -18,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8124
 BASE = f"http://127.0.0.1:{PORT}"
+SMOKE_DB = ROOT / "data" / "smoke_test.sqlite3"
 
 
 def call(path: str, method: str = "GET", payload: dict | None = None, token: str | None = None, timeout: float = 5.0):
@@ -57,12 +59,17 @@ def check_sse() -> None:
 
 
 def main() -> int:
+    SMOKE_DB.parent.mkdir(parents=True, exist_ok=True)
+    SMOKE_DB.unlink(missing_ok=True)
+    env = os.environ.copy()
+    env["QT_DB_PATH"] = str(SMOKE_DB)
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(PORT), "--log-level", "warning"],
         cwd=str(ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        env=env,
     )
     try:
         wait_for_server(proc)
@@ -146,6 +153,7 @@ def main() -> int:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+        SMOKE_DB.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

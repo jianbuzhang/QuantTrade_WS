@@ -413,7 +413,8 @@
         card("告警", alertList(s.alerts, 10), "", "col-7") +
         card("日志说明", '<div class="info-list">' +
           "<div><span>记录范围</span><b>订单 / 持仓 / 策略 / 风控 / 设置</b></div>" +
-          "<div><span>保留策略</span><b>最近 250 条（内存）</b></div>" +
+          "<div><span>保留策略</span><b>持久化 1000 条；页面显示 60 条</b></div>" +
+          "<div><span>持久化</span><b>SQLite（API 模式）</b></div>" +
           "<div><span>审计原则</span><b>不可静默修改</b></div>" +
           "<div><span>导出</span><b>CSV（演示）</b></div>" +
         "</div>", "", "col-5") +
@@ -423,6 +424,7 @@
   // ------------------------------------------------------------------ settings
   function settings(s) {
     const sys = s.system;
+    const storage = sys.storage || { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null };
     const theme = QT.state.theme;
     const mode = s.meta.source === "offline-mock" ? "离线演示" : "API 在线";
     return '<div class="grid-12">' +
@@ -441,6 +443,16 @@
           sys.modules.map(m => "<tr><td><b>" + F.esc(m.name) + "</b></td><td class=\"small\">" + F.esc(m.role) + "</td><td class=\"mono small\">" + F.esc(m.version) + "</td><td>" + badge(statusLabel(m.status), m.status === "online" ? "ok" : "warn") + "</td></tr>").join("") +
         "</tbody></table></div>", "", "col-7") +
       "</div>" +
+      card("持久化存储",
+        '<div class="storage-grid">' +
+          '<div class="storage-item"><span>模式</span><b>' + (storage.mode === "sqlite" ? "SQLite" : "内存") + "</b></div>" +
+          '<div class="storage-item"><span>状态</span><b class="' + (storage.persisted ? "pos" : "warn-text") + '">' + (storage.persisted ? "已持久化" : "未持久化") + "</b></div>" +
+          '<div class="storage-item"><span>文件大小</span><b>' + (Number(storage.size_bytes || 0) / 1024).toFixed(1) + " KB</b></div>" +
+          '<div class="storage-item"><span>最后写入</span><b>' + (storage.updated_at ? F.ts(storage.updated_at) : "—") + "</b></div>" +
+          '<div class="storage-item path"><span>状态文件</span><b title="' + F.esc(storage.path || "—") + '">' + F.esc(storage.path || "—") + "</b></div>" +
+        "</div>" +
+        '<div class="hint">当前为演示级单文档快照：账户、持仓、订单、策略、告警与审计一起保存；重启后自动恢复。生产环境应使用规范化表 + 追加式审计。</div>',
+        storage.persisted ? '<span class="badge ok">SQLite</span>' : '<span class="badge muted">MEMORY</span>') +
       '<div class="grid-12">' +
         card("功能状态", '<div class="feature-grid">' + sys.features.map(f =>
           '<div class="feature ' + f.status + '"><div><b>' + F.esc(f.name) + "</b>" + badge(f.status === "ready" ? "已就绪" : f.status === "planned" ? "计划中" : "已锁定", f.status === "ready" ? "ok" : f.status === "planned" ? "warn" : "muted") + "</div><span>" + F.esc(f.detail) + "</span></div>"

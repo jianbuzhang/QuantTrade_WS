@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.3.0）
+# QT Console BFF API（v0.4.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -33,7 +33,18 @@ Authorization: Bearer <token>
 演示账号密码均为 `demo1234`；交易解锁动态码为 `123456`。  
 **这是演示实现，不可用于生产。**
 
-### 1.2 认证接口
+### 1.2 持久化
+
+状态、持仓、订单、策略、告警与审计保存在 SQLite 单文档快照中：
+
+- 默认路径：`data/qt_console.sqlite3`
+- 可用 `QT_DB_PATH` 环境变量覆盖（测试/多环境隔离）
+- 每次写操作后自动保存；启动时恢复
+- `GET /snapshot` 的 `system.storage` 返回模式、路径、大小、最后写入时间
+
+生产环境应改为规范化表 + 追加式审计 + 备份/迁移。
+
+### 1.3 认证接口
 
 #### POST `/auth/login`
 
@@ -79,7 +90,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -92,7 +103,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.3.0", "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.4.0", "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
