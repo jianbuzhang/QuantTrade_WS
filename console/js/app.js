@@ -42,6 +42,19 @@
       api.innerHTML = online ? '<span class="dot ok"></span> API 在线' : '<span class="dot warn"></span> 离线演示';
       api.title = online ? "FastAPI BFF 已连接" : "未连接 BFF，使用内置模拟数据";
     }
+    const authBadge = $("#authBadge");
+    const authBtn = $("#authBtn");
+    const a = QT.state.auth;
+    if (authBadge) {
+      authBadge.style.display = a.offline ? "none" : "";
+      authBadge.textContent = QT.auth.label();
+      authBadge.className = "pill " + (a.offline ? "warn" : a.unlocked ? "ok" : a.user ? "warn" : "muted");
+    }
+    if (authBtn) {
+      authBtn.textContent = a.offline ? "本地模式" : !a.user ? "登录" : !a.unlocked ? "解锁交易" : "账户";
+      authBtn.disabled = !!a.offline;
+      authBtn.title = a.offline ? "离线演示模式，操作仅影响本地" : "登录 / 解锁交易 / 账户";
+    }
     const env = $("#envBadge");
     if (env && s) env.textContent = s.meta.mode + " · 模拟";
     const conn = $("#connBadge");
@@ -55,7 +68,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.1.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.2.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -93,6 +106,8 @@
       const snap = await QTApi.snapshot();
       QT.state.snapshot = snap;
       QT.state.apiOnline = QTApi.isOnline();
+      QT.state.auth.offline = !QT.state.apiOnline || snap.meta.source === "offline-mock";
+      if (QT.state.auth.offline) QT.state.auth.unlocked = true;
       QT.state.loading = false;
       QT.state.error = null;
       QT.state.lastRefresh = new Date();
@@ -116,6 +131,8 @@
       const snap = await QTApi.snapshot();
       QT.state.snapshot = snap;
       QT.state.apiOnline = QTApi.isOnline();
+      QT.state.auth.offline = !QT.state.apiOnline || snap.meta.source === "offline-mock";
+      if (QT.state.auth.offline) QT.state.auth.unlocked = true;
       QT.state.error = null;
       QT.state.lastRefresh = new Date();
       if (page === "market") {
@@ -196,6 +213,116 @@
       render();
       QT.ui.toast("预检失败：" + e.message, "error");
     }
+  }
+
+  // ---------------------------------------------------------------- auth
+  async function restoreAuth() {
+    const token = QTApi.token();
+    if (!token) { QT.state.auth.ready = true; return; }
+    try {
+      const me = await QTApi.me();
+      QT.state.auth = {
+        token, user: me.username, role: me.role, name: me.name,
+        unlocked: me.trading_unlocked, offline: false, ready: true
+      };
+    } catch (e) {
+      QTApi.setToken("");
+      QT.state.auth = { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: true };
+    }
+  }
+
+  function showLogin() {
+    if (QT.state.auth.offline) { QT.ui.toast("离线演示模式无需登录", "warn"); return; }
+    QT.ui.modal({
+      title: "登录演示账号",
+      body: '<div class="modal-warn">演示账号：<b>trader / risk / viewer</b>，密码 <b>demo1234</b>。生产环境必须替换为真实认证。</div>' +
+        '<label class="modal-label">用户名</label><input id="loginUser" class="input" value="trader" autocomplete="username">' +
+        '<label class="modal-label" style="margin-top:8px">密码</label><input id="loginPass" class="input" type="password" value="demo1234" autocomplete="current-password">' +
+        '<div class="hint" style="margin-top:8px">trader 可下单与干预；risk 可触发 Kill Switch；viewer 只读。</div>',
+      confirmText: "登录",
+      onConfirm: async () => {
+        const username = (document.getElementById("loginUser") || {}).value || "";
+        const password = (document.getElementById("loginPass") || {}).value || "";
+        const res = await QTApi.login(username.trim(), password);
+        QTApi.setToken(res.token);
+        QT.state.auth = {
+          token: res.token, user: res.username, role: res.role, name: res.name,
+          unlocked: res.trading_unlocked, offline: false, ready: true
+        };
+        QT.ui.toast("已登录：" + res.name + "（" + res.role + "）", "success");
+        render();
+        if (res.role !== "viewer") setTimeout(showUnlock, 250);
+      }
+    });
+  }
+
+  function showUnlock() {
+    if (!QT.state.auth.user) { showLogin(); return; }
+    QT.ui.modal({
+      title: "解锁交易模式",
+      body: '<div class="modal-warn">当前账号：<b>' + F.esc(QT.state.auth.name) + '</b>（' + F.esc(QT.state.auth.role) + '）。解锁后才能提交订单、平仓、启停策略或触发 Kill Switch。</div>' +
+        '<label class="modal-label">动态码（演示码 123456）</label><input id="unlockCode" class="input" value="123456" inputmode="numeric" autocomplete="one-time-code">' +
+        '<div class="hint" style="margin-top:8px">演示固定码；生产环境应使用 TOTP / WebAuthn，并记录审计。</div>',
+      confirmText: "解锁交易",
+      onConfirm: async () => {
+        const code = (document.getElementById("unlockCode") || {}).value || "";
+        const res = await QTApi.unlock(code);
+        QT.state.auth.unlocked = !!res.trading_unlocked;
+        QT.ui.toast("交易模式已解锁", "success");
+        render();
+      }
+    });
+  }
+
+  function showAccount() {
+    const a = QT.state.auth;
+    QT.ui.modal({
+      title: "当前会话",
+      body: '<div class="confirm-grid">' +
+        '<div><span>用户</span><b>' + F.esc(a.name || "—") + '</b></div>' +
+        '<div><span>角色</span><b>' + F.esc(a.role || "—") + '</b></div>' +
+        '<div><span>交易模式</span><b>' + (a.unlocked ? "已解锁" : "只读") + '</b></div>' +
+        '<div><span>环境</span><b>SIM 模拟</b></div>' +
+        '</div><div class="note">所有交易与干预操作都会写入审计日志。退出后恢复只读。</div>',
+      confirmText: "退出登录",
+      danger: true,
+      onConfirm: async () => {
+        try { await QTApi.logout(); } catch (e) { /* session may be gone */ }
+        QTApi.setToken("");
+        QT.state.auth = { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: true };
+        QT.ui.toast("已退出登录，恢复只读", "success");
+        render();
+      }
+    });
+  }
+
+  function requireLogin() {
+    if (QT.state.auth.offline) return true;
+    if (!QT.state.auth.user) {
+      QT.ui.toast("请先登录演示账号", "warn");
+      showLogin();
+      return false;
+    }
+    return true;
+  }
+
+  function requireAuth() {
+    if (!requireLogin()) return false;
+    if (!QT.state.auth.unlocked) {
+      QT.ui.toast("请先解锁交易模式", "warn");
+      showUnlock();
+      return false;
+    }
+    return true;
+  }
+
+  function requireRisk() {
+    if (!requireAuth()) return false;
+    if (!QT.state.auth.offline && QT.state.auth.role !== "risk") {
+      QT.ui.toast("该操作需要风控角色（risk）", "warn");
+      return false;
+    }
+    return true;
   }
 
   function submitOrder() {
@@ -359,14 +486,21 @@
         render();
         return;
       }
+      if (action === "show-auth") {
+        if (!QT.state.auth.user) showLogin();
+        else if (!QT.state.auth.unlocked) showUnlock();
+        else showAccount();
+        return;
+      }
       if (action === "preview-order") { previewOrder(); return; }
-      if (action === "submit-order") { submitOrder(); return; }
-      if (action === "close-position") { closePosition(el.getAttribute("data-id")); return; }
-      if (action === "flatten-all") { flattenAll(); return; }
-      if (action === "strategy") { strategyAction(el.getAttribute("data-id"), el.getAttribute("data-op")); return; }
-      if (action === "kill-switch") { killSwitch(); return; }
-      if (action === "reset-demo") { resetDemo(); return; }
+      if (action === "submit-order") { if (requireAuth()) submitOrder(); return; }
+      if (action === "close-position") { if (requireAuth()) closePosition(el.getAttribute("data-id")); return; }
+      if (action === "flatten-all") { if (requireAuth()) flattenAll(); return; }
+      if (action === "strategy") { if (requireAuth()) strategyAction(el.getAttribute("data-id"), el.getAttribute("data-op")); return; }
+      if (action === "kill-switch") { if (requireRisk()) killSwitch(); return; }
+      if (action === "reset-demo") { if (requireRisk()) resetDemo(); return; }
       if (action === "ack-alert") {
+        if (!requireLogin()) return;
         QTApi.ackAlert(el.getAttribute("data-id")).then(async () => {
           QT.ui.toast("告警已确认", "success");
           await loadSnapshot();
@@ -459,6 +593,13 @@
     });
     const killBtn = document.getElementById("killBtn");
     if (killBtn) killBtn.addEventListener("click", killSwitch);
+    const authBtn = document.getElementById("authBtn");
+    if (authBtn) authBtn.addEventListener("click", () => {
+      if (QT.state.auth.offline) { QT.ui.toast("离线演示模式：操作仅影响本地", "warn"); return; }
+      if (!QT.state.auth.user) showLogin();
+      else if (!QT.state.auth.unlocked) showUnlock();
+      else showAccount();
+    });
   }
 
   function clock() {
@@ -474,6 +615,7 @@
     bind();
     clock();
     setInterval(clock, 1000);
+    await restoreAuth();
     QT.state.loading = true;
     route();
     await loadSnapshot();

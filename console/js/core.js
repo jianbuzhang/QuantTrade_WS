@@ -24,7 +24,26 @@
     lastRefresh: null,
     candles: null,
     logsFilter: { q: "", action: "all" },
-    modal: null
+    modal: null,
+    auth: { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: false }
+  };
+
+  QT.auth = {
+    canTrade() {
+      return QT.state.auth.offline || QT.state.auth.unlocked;
+    },
+    canRisk() {
+      return QT.state.auth.offline || (QT.state.auth.role === "risk" && QT.state.auth.unlocked);
+    },
+    isLoggedIn() {
+      return !!QT.state.auth.user;
+    },
+    label() {
+      const a = QT.state.auth;
+      if (a.offline) return "离线演示";
+      if (!a.user) return "只读";
+      return a.role + (a.unlocked ? " · 交易中" : " · 未解锁");
+    }
   };
 
   QT.pages = [

@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.1.0）
+# QT Console BFF API（v0.2.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -14,6 +14,61 @@ Base URL：`http://127.0.0.1:8000/api/v1`
 - 下单幂等：`client_order_id`；重复提交返回原订单并带 `duplicate: true`
 - 错误：4xx + `{ "detail": { "message": "...", "preview": {...} } }`
 
+### 1.1 认证与权限（演示）
+
+读接口公开；写接口需要：
+
+```http
+Authorization: Bearer <token>
+```
+
+角色：
+
+| 角色 | 权限 |
+|---|---|
+| `trader` | 下单、撤单、平仓、全平、策略启停/平仓 |
+| `risk` | 交易权限 + Kill Switch + 重置演示 |
+| `viewer` | 只读（可确认告警） |
+
+演示账号密码均为 `demo1234`；交易解锁动态码为 `123456`。  
+**这是演示实现，不可用于生产。**
+
+### 1.2 认证接口
+
+#### POST `/auth/login`
+
+```json
+{ "username": "trader", "password": "demo1234" }
+```
+
+响应：
+
+```json
+{
+  "token": "…",
+  "username": "trader",
+  "name": "Demo Trader",
+  "role": "trader",
+  "trading_unlocked": false
+}
+```
+
+#### GET `/auth/me`
+
+Header 带 token，返回当前会话。
+
+#### POST `/auth/unlock`
+
+```json
+{ "code": "123456" }
+```
+
+成功后 `trading_unlocked: true`。
+
+#### POST `/auth/logout`
+
+注销当前 token。
+
 ---
 
 ## 2. 读取接口
@@ -24,7 +79,7 @@ Base URL：`http://127.0.0.1:8000/api/v1`
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -37,7 +92,7 @@ Base URL：`http://127.0.0.1:8000/api/v1`
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.1.0", "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.2.0", "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -128,7 +183,7 @@ Base URL：`http://127.0.0.1:8000/api/v1`
 
 ### POST `/orders`
 
-请求在预览字段基础上增加：
+需要 `Authorization` 且 `trading_unlocked=true`。请求在预览字段基础上增加：
 
 ```json
 {
@@ -144,21 +199,23 @@ Base URL：`http://127.0.0.1:8000/api/v1`
 
 ### POST `/orders/{order_id}/cancel`
 
-只有 `NEW` 状态可撤单；否则 `409`。
+需要登录 + 交易解锁。只有 `NEW` 状态可撤单；否则 `409`。
 
 ### POST `/positions/{position_id}/close`
 
-Body 可选：`{ "reason": "manual close" }`。
+需要登录 + 交易解锁。Body 可选：`{ "reason": "manual close" }`。
 
 ### POST `/positions/flatten-all`
 
-Body 可选：`{ "reason": "flatten all" }`。
+需要登录 + 交易解锁。Body 可选：`{ "reason": "flatten all" }`。
 
 ---
 
 ## 4. 策略与风控
 
 ### POST `/strategies/{strategy_id}/action`
+
+需要登录 + 交易解锁。
 
 ```json
 { "action": "start" }
@@ -169,6 +226,8 @@ Body 可选：`{ "reason": "flatten all" }`。
 
 ### POST `/risk/kill-switch`
 
+需要登录 + 交易解锁 + `risk` 角色。
+
 ```json
 { "confirm": "KILL", "reason": "manual risk review" }
 ```
@@ -177,11 +236,11 @@ Body 可选：`{ "reason": "flatten all" }`。
 
 ### POST `/alerts/{alert_id}/ack`
 
-确认告警。
+需要登录（viewer 也可）。确认告警。
 
 ### POST `/demo/reset`
 
-重置演示数据（订单、持仓、告警、审计、Kill Switch）。
+需要登录 + 交易解锁 + `risk` 角色。重置演示数据（订单、持仓、告警、审计、Kill Switch）。
 
 ---
 

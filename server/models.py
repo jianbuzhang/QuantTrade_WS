@@ -41,3 +41,14 @@ class KillSwitchRequest(BaseModel):
 class ClosePositionRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     reason: str = Field(default="manual close", max_length=200)
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    username: str = Field(min_length=2, max_length=40)
+    password: str = Field(min_length=4, max_length=120)
+
+
+class UnlockRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    code: str = Field(min_length=4, max_length=12)

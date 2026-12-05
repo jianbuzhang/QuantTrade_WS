@@ -1,0 +1,17 @@
+# 演示账号（DEMO ONLY）
+# 生产环境必须改为：密码哈希（argon2/bcrypt）、TOTP/WebAuthn、会话过期、审计与最小权限。
+demo_only: true
+unlock_code: "123456"
+users:
+  trader:
+    password: "demo1234"
+    role: "trader"
+    name: "Demo Trader"
+  risk:
+    password: "demo1234"
+    role: "risk"
+    name: "Demo Risk"
+  viewer:
+    password: "demo1234"
+    role: "viewer"
+    name: "Demo Viewer"

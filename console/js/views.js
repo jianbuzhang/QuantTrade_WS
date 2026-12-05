@@ -258,11 +258,13 @@
 
   function trade(s) {
     const t = QT.state.ticket;
+    const canTrade = QT.auth.canTrade();
     const syms = Object.keys(s.quotes).map(sym => '<option value="' + sym + '" ' + (t.symbol === sym ? "selected" : "") + ">" + sym + " · " + s.quotes[sym].name + "</option>").join("");
     const p = QT.state.lastPreview;
-    return '<div class="trade-layout">' +
+    return (canTrade ? "" : '<div class="readonly-banner"><b>只读模式</b><span>可预览风险；提交订单、平仓与策略干预需要登录并解锁交易模式。</span><button class="btn tiny primary" data-action="show-auth">登录并解锁</button></div>') +
+      '<div class="trade-layout">' +
       '<div class="trade-ticket">' +
-        card("手动下单 <span class=\"badge warn\">需解锁</span>",
+        card("手动下单 " + (canTrade ? '<span class="badge ok">交易已解锁</span>' : '<span class="badge warn">只读</span>'),
           '<div class="side-toggle">' +
             '<button type="button" class="side-btn buy ' + (t.side === "buy" ? "active" : "") + '" data-action="set-side" data-side="buy">BUY 买入</button>' +
             '<button type="button" class="side-btn sell ' + (t.side === "sell" ? "active" : "") + '" data-action="set-side" data-side="sell">SELL 卖出</button>' +
@@ -278,7 +280,7 @@
           "</form>" +
           '<div class="ticket-actions">' +
             '<button class="btn ghost" data-action="preview-order" ' + (QT.state.previewing ? "disabled" : "") + ">" + (QT.state.previewing ? "校验中…" : "预览校验") + "</button>" +
-            '<button class="btn primary" data-action="submit-order" ' + (!p || !p.ok || QT.state.submitting ? "disabled" : "") + ">" + (QT.state.submitting ? "提交中…" : "提交订单") + "</button>" +
+            '<button class="btn primary" data-action="submit-order" ' + (!canTrade || !p || !p.ok || QT.state.submitting ? "disabled" : "") + ' title="' + (canTrade ? "提交订单" : "请先登录并解锁交易") + '">' + (QT.state.submitting ? "提交中…" : canTrade ? "提交订单" : "需解锁") + "</button>" +
           "</div>" +
           '<p class="hint">手动订单与策略订单走同一条风控、OMS、幂等与审计链路。当前为 SIM 模拟环境。</p>',
           "", "ticket-card") +
@@ -341,7 +343,7 @@
         card("Kill Switch", '<div class="kill-card ' + (r.kill_switch ? "active" : "") + '">' +
           '<div class="kill-status">' + (r.kill_switch ? "已触发 · 策略停止 · 持仓已清空" : "未触发") + "</div>" +
           '<p>触发后立即停止所有策略、平掉全部持仓、写入 P0 告警与风险事件。需要输入 KILL 二次确认。</p>' +
-          '<button class="btn danger" data-action="kill-switch" ' + (r.kill_switch ? "disabled" : "") + ">" + (r.kill_switch ? "Kill Switch 已触发" : "触发 Kill Switch") + "</button>" +
+          '<button class="btn danger" data-action="kill-switch" ' + (r.kill_switch ? "disabled" : "") + ' title="' + (QT.auth.canRisk() ? "触发 Kill Switch" : "需要登录并切换为 risk 风控角色") + '">' + (r.kill_switch ? "Kill Switch 已触发" : QT.auth.canRisk() ? "触发 Kill Switch" : "需风控角色解锁") + "</button>" +
           (r.kill_switch ? '<button class="btn ghost" data-action="reset-demo">重置演示数据</button>' : "") +
         "</div>", "", "col-5") +
       "</div>" +
@@ -455,7 +457,7 @@
         sys.endpoints.map(e => "<tr><td>" + badge(e.method, e.method === "GET" ? "ok" : "warn") + "</td><td class=\"mono small\">" + F.esc(e.path) + "</td><td class=\"small\">" + F.esc(e.desc) + "</td></tr>").join("") +
       "</tbody></table></div>") +
       '<div class="grid-12">' +
-        card("危险区", '<div class="danger-zone"><div><b>重置演示数据</b><p>清空本轮所有订单、持仓、告警与审计，恢复到初始状态。仅影响当前内存状态。</p></div><button class="btn danger" data-action="reset-demo">重置演示数据</button></div>', "", "col-7") +
+        card("危险区", '<div class="danger-zone"><div><b>重置演示数据</b><p>清空本轮所有订单、持仓、告警与审计，恢复到初始状态。仅影响当前内存状态。</p></div><button class="btn danger" data-action="reset-demo" title="需要登录并以 risk 风控角色解锁">重置演示数据</button></div>', "", "col-7") +
         card("关于", '<div class="info-list">' +
           "<div><span>版本</span><b>" + F.esc(sys.version) + "</b></div>" +
           "<div><span>环境</span><b class=\"warn-text\">" + F.esc(sys.env) + " 模拟</b></div>" +

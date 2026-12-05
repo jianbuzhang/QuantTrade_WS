@@ -35,7 +35,7 @@
 9. **不做马丁/网格加仓/无限扛单**。
 10. **每次迭代必须**：通过测试 → 更新软件说明书 → 更新开发进度 → Git 提交。
 
-## 4. 当前架构（Iteration 1）
+## 4. 当前架构（Iteration 2）
 
 ```
 浏览器（原生 ES5/ES2020 控制台，零构建）
@@ -43,21 +43,22 @@
         ▼
 FastAPI BFF（server/main.py）
         │
+        ├─ Auth / RBAC（登录/交易解锁/401/403）
         ├─ Risk Engine（预览/限额/熔断）
         ├─ Mock OMS（订单/持仓/对账/审计）
         ├─ Market Simulator（确定性行情/K线）
-        └─ YAML 配置（合约/风险/成本）
+        └─ YAML 配置（合约/风险/成本/演示账号）
 ```
 
 - 前端：`console/`，无构建步骤，`file://` 可直接打开（离线演示模式）。
 - 后端：`server/`，FastAPI + Pydantic + Uvicorn + PyYAML。
-- 数据：Iteration 1 为内存模拟；Iteration 2 起接入 Parquet/Redis/PostgreSQL。
+- 数据：Iteration 2 仍为内存模拟；持久化（SQLite/PostgreSQL/Redis）计划在 Iteration 3。
 - 文档：`docs/`；设计稿与任务清单保留在根目录。
 
 ### 目录约定
 
 ```
-configs/            合约、风险、成本配置（版本化）
+configs/            合约、风险、成本、演示账号配置（版本化）
 server/             BFF、风控、模拟 OMS、行情模拟
 console/            控制台静态资源（HTML/CSS/JS）
 console/js/         mock / api / chart / views / app
@@ -130,13 +131,14 @@ python scripts/smoke_test.py
 - 前缀：`/api/v1`
 - 时间：ISO 8601 UTC；金额：数字（USD）；百分比：0–100 的数值。
 - 错误：4xx + `{ "detail": { "message": "...", "checks": [...] } }`
+- 认证：读接口公开；写接口需 `Authorization: Bearer <token>` + `trading_unlocked=true`；Kill Switch/重置需 `risk` 角色。
 - 下单幂等：`client_order_id`；重复提交返回原订单并标记 `duplicate: true`。
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 1）
+## 10. 当前迭代状态（Iteration 2）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架（T9A.1–T9A.9 的最小可用切片）。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 演示级认证/交易解锁（T9A.2 的一部分）。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -144,9 +146,11 @@ python scripts/smoke_test.py
 - 手动下单预览→确认→提交→持仓→审计闭环
 - 策略启停、平仓/全平、Kill Switch、告警确认、主题切换
 - 离线演示模式、API 在线状态、轮询刷新
+- 演示登录（trader/risk/viewer）、交易模式解锁、后端 401/403 鉴权
 
 **未完成（下一迭代）**：
-- WebSocket/SSE 推送、真实 Redis 快照、JWT/RBAC/2FA
+- 生产级认证（JWT、密码哈希、TOTP/WebAuthn、限流、会话过期）
+- WebSocket/SSE 推送、真实 Redis 快照、持久化与不可篡改审计
 - K 线缩放/十字光标、更多指标、移动端应急平仓全链路
 - Playwright e2e、性能压测、审计导出签名
 - 数据平台（Parquet/DuckDB）、回测引擎、MT5 网关
@@ -162,4 +166,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-05 · Iteration 1
+**最后更新**：2026-12-05 · Iteration 2

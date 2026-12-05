@@ -6,19 +6,22 @@ import uuid
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
 from .market import MarketSimulator
+from .auth import AUTH_SERVICE, Session
 from .models import (
     ClosePositionRequest,
     KillSwitchRequest,
+    LoginRequest,
     OrderCreateRequest,
     OrderPreviewRequest,
     StrategyActionRequest,
+    UnlockRequest,
 )
 from .state import STATE, OrderRejected
 
@@ -60,6 +63,64 @@ async def order_rejected_handler(request: Request, exc: OrderRejected):
             }
         },
     )
+
+
+# ------------------------------------------------------------------ auth
+def get_session(authorization: str | None = Header(default=None)) -> Session:
+    token = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    session = AUTH_SERVICE.get(token)
+    if not session:
+        raise HTTPException(status_code=401, detail="未登录或会话已失效")
+    return session
+
+
+def require_unlocked(session: Session = Depends(get_session)) -> Session:
+    if not session.trading_unlocked:
+        raise HTTPException(status_code=403, detail="交易模式未解锁")
+    return session
+
+
+def require_trader(session: Session = Depends(require_unlocked)) -> Session:
+    if session.role not in ("trader", "risk"):
+        raise HTTPException(status_code=403, detail="当前角色无交易权限")
+    return session
+
+
+def require_risk(session: Session = Depends(require_unlocked)) -> Session:
+    if session.role != "risk":
+        raise HTTPException(status_code=403, detail="需要风控角色")
+    return session
+
+
+@app.post("/api/v1/auth/login", tags=["auth"])
+def login(payload: LoginRequest):
+    try:
+        session = AUTH_SERVICE.login(payload.username, payload.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    return {"token": session.token, **session.public()}
+
+
+@app.get("/api/v1/auth/me", tags=["auth"])
+def me(session: Session = Depends(get_session)):
+    return session.public()
+
+
+@app.post("/api/v1/auth/unlock", tags=["auth"])
+def unlock_trading(payload: UnlockRequest, session: Session = Depends(get_session)):
+    try:
+        session = AUTH_SERVICE.unlock(session.token, payload.code)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return session.public()
+
+
+@app.post("/api/v1/auth/logout", tags=["auth"])
+def logout(session: Session = Depends(get_session)):
+    AUTH_SERVICE.logout(session.token)
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ read APIs
@@ -112,12 +173,12 @@ def preview_order(payload: OrderPreviewRequest):
 
 
 @app.post("/api/v1/orders", status_code=201, tags=["orders"])
-def create_order(payload: OrderCreateRequest):
+def create_order(payload: OrderCreateRequest, _: Session = Depends(require_trader)):
     return STATE.place(payload)
 
 
 @app.post("/api/v1/orders/{order_id}/cancel", tags=["orders"])
-def cancel_order(order_id: str):
+def cancel_order(order_id: str, _: Session = Depends(require_trader)):
     try:
         return STATE.cancel_order(order_id)
     except KeyError as exc:
@@ -127,7 +188,7 @@ def cancel_order(order_id: str):
 
 
 @app.post("/api/v1/positions/{position_id}/close", tags=["positions"])
-def close_position(position_id: str, payload: ClosePositionRequest | None = None):
+def close_position(position_id: str, payload: ClosePositionRequest | None = None, _: Session = Depends(require_trader)):
     reason = payload.reason if payload else "manual close"
     try:
         return STATE.close_position(position_id, reason)
@@ -136,13 +197,13 @@ def close_position(position_id: str, payload: ClosePositionRequest | None = None
 
 
 @app.post("/api/v1/positions/flatten-all", tags=["positions"])
-def flatten_all(payload: ClosePositionRequest | None = None):
+def flatten_all(payload: ClosePositionRequest | None = None, _: Session = Depends(require_trader)):
     reason = payload.reason if payload else "flatten all"
     return STATE.flatten_all(reason)
 
 
 @app.post("/api/v1/strategies/{strategy_id}/action", tags=["strategies"])
-def strategy_action(strategy_id: str, payload: StrategyActionRequest):
+def strategy_action(strategy_id: str, payload: StrategyActionRequest, _: Session = Depends(require_trader)):
     try:
         return STATE.strategy_action(strategy_id.upper(), payload.action)
     except KeyError as exc:
@@ -152,7 +213,7 @@ def strategy_action(strategy_id: str, payload: StrategyActionRequest):
 
 
 @app.post("/api/v1/risk/kill-switch", tags=["risk"])
-def kill_switch(payload: KillSwitchRequest):
+def kill_switch(payload: KillSwitchRequest, _: Session = Depends(require_risk)):
     try:
         return STATE.kill_switch(payload.confirm, payload.reason)
     except ValueError as exc:
@@ -160,7 +221,7 @@ def kill_switch(payload: KillSwitchRequest):
 
 
 @app.post("/api/v1/alerts/{alert_id}/ack", tags=["console"])
-def acknowledge_alert(alert_id: str):
+def acknowledge_alert(alert_id: str, _: Session = Depends(get_session)):
     try:
         return STATE.acknowledge_alert(alert_id)
     except KeyError as exc:
@@ -168,7 +229,7 @@ def acknowledge_alert(alert_id: str):
 
 
 @app.post("/api/v1/demo/reset", tags=["system"])
-def reset_demo():
+def reset_demo(_: Session = Depends(require_risk)):
     return STATE.reset_demo()
 
 

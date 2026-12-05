@@ -4,6 +4,17 @@
   const BASE = "/api/v1";
   let online = false;
 
+  function token() {
+    try { return sessionStorage.getItem("qt.token") || ""; } catch (e) { return ""; }
+  }
+  function setToken(value) {
+    try { if (value) sessionStorage.setItem("qt.token", value); else sessionStorage.removeItem("qt.token"); } catch (e) {}
+  }
+  function authHeaders() {
+    const t = token();
+    return t ? { Authorization: "Bearer " + t } : {};
+  }
+
   function isOffline() {
     return location.protocol === "file:" || !online;
   }
@@ -15,7 +26,8 @@
       e.offline = true;
       throw e;
     }
-    const opts = Object.assign({ headers: { "Content-Type": "application/json" } }, options || {});
+    const opts = Object.assign({}, options || {});
+    opts.headers = Object.assign({ "Content-Type": "application/json" }, authHeaders(), (options && options.headers) || {});
     let res;
     try {
       res = await fetch(BASE + path, opts);
@@ -51,7 +63,13 @@
   }
 
   window.QTApi = {
+    token,
+    setToken,
     isOnline: () => online,
+    login: (username, password) => request("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+    me: () => request("/auth/me"),
+    unlock: (code) => request("/auth/unlock", { method: "POST", body: JSON.stringify({ code }) }),
+    logout: () => request("/auth/logout", { method: "POST" }),
     mode: () => (online ? "api" : "offline"),
     snapshot: () => withFallback(() => request("/snapshot"), () => QTMock.snapshot()),
     candles: (symbol, tf) => withFallback(
