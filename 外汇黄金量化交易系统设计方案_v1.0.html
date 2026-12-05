@@ -1385,7 +1385,7 @@
     <div class="card"><div class="tagline">Design Rule</div><h4>默认只读</h4><p>所有账号默认只读；进入交易模式必须显式解锁 + 2FA；权限按“最小必要”授予。</p></div>
   </div>
 
-  <h3>信息架构：九个页面</h3>
+  <h3>信息架构：十个页面</h3>
   <p>页面按“看 → 查 → 做 → 管”组织，避免把下单入口藏在三层菜单里；任何页面都能看到环境标识、连接状态与 Kill Switch。</p>
   <div class="console-map">
   <div class="cm"><div class="cm-top"><span class="cm-no">01</span><h4>总览驾驶舱</h4></div><p>净值、日盈亏、回撤、风险占用、持仓、策略状态、告警一屏总览。</p><div class="cm-tags"><span>交易员</span><span>管理层</span></div></div>
@@ -1397,7 +1397,9 @@
   <div class="cm"><div class="cm-top"><span class="cm-no">07</span><h4>通讯监控</h4></div><p>MT5 网关心跳、Tick 年龄、下单延迟 P50/P99、拒单率、滑点、重连次数。</p><div class="cm-tags"><span>运维</span><span>研发</span></div></div>
   <div class="cm"><div class="cm-top"><span class="cm-no">08</span><h4>监控与日志</h4></div><p>指标曲线、结构化日志检索、审计追踪、事故时间线与复盘记录。</p><div class="cm-tags"><span>运维</span><span>研发</span></div></div>
   <div class="cm"><div class="cm-top"><span class="cm-no">09</span><h4>设置</h4></div><p>用户/角色、通知渠道、品种与合约、风控参数（只读 + 审批变更）。</p><div class="cm-tags"><span>管理员</span><span>风控</span></div></div>
+  <div class="cm"><div class="cm-top"><span class="cm-no">10</span><h4>系统业务流</h4></div><p>端到端业务流与全局架构：节点实时状态、关键指标，点击节点跳转到对应板块。</p><div class="cm-tags"><span>全员</span><span>研发</span></div></div>
 </div>
+  <p style="font-size:12.5px;color:#75879b;margin:0 0 8px">其中“系统业务流”是全局导航页：以动态节点展示数据采集 → 存储 → 因子 → 策略 → 风控 → 执行 → 经纪商 → 账户 → 控制台的实时状态；状态来源与看板一致（SSE/轮询 + 风控/通讯指标）。</p>
 
   <h3>主界面：一屏完成五件事</h3>
   

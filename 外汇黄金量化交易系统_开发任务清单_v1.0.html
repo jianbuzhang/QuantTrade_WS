@@ -224,6 +224,11 @@
   .info{background:rgba(90,169,255,.06);border-color:rgba(90,169,255,.2);color:#bfd9ff}
   .note b,.warn b,.ok b,.info b{color:#fff}
 
+  .impl-panel{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(120deg,rgba(57,211,189,.05),var(--panel))}
+  .impl-panel .tag{font-family:var(--mono);font-size:10px;color:var(--teal);letter-spacing:.08em}
+  .impl-panel b{font-family:var(--mono);font-size:15px;color:#fff;margin-right:2px}
+  .impl-panel .hint{margin-left:auto;font-size:10px;color:var(--dim)}
+  @media(max-width:760px){.impl-panel .hint{margin-left:0;width:100%}}
   .start-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
   .start-item{display:flex;gap:11px;align-items:flex-start;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:rgba(19,29,41,.55);text-decoration:none;transition:.16s}
   .start-item:hover{border-color:rgba(230,180,80,.35);background:rgba(230,180,80,.04)}
@@ -297,7 +302,7 @@
   <div class="side-prog">
     <div class="sp-top"><span>总体进度</span><b id="sidePct">0%</b></div>
     <div class="bar"><i id="sideBar"></i></div>
-    <div class="sp-top" style="margin-top:8px"><span id="sideDone">0 / 0 项</span><span id="sideDays">246 人日</span></div>
+    <div class="sp-top" style="margin-top:8px"><span id="sideDone">0 / 0 项</span><span id="sideDays">254 人日</span></div>
   </div>
   <nav id="nav">
     <div class="group">总览</div>
@@ -323,23 +328,24 @@
   <div class="hero-tag"><span class="pulse"></span>EXECUTION BACKLOG · 可勾选 · 可跟踪</div>
   <h1>开发任务清单<br><span class="g">从环境到实盘</span></h1>
   <p class="sub">
-    依据《外汇黄金量化交易系统设计方案 v1.0》拆解：15 个一级任务、123 个二级任务，
+    依据《外汇黄金量化交易系统设计方案 v1.0》拆解：15 个一级任务、124 个二级任务，
     按“由近及远、依赖优先”排序。每项都包含交付说明、验收标准、依赖与工作量估算。
+    本清单是迭代主线：所有开发必须映射到任务编号；每轮结束更新“已实现/部分”徽标，并同步刷新开发进度与软件说明书。
   </p>
   <div class="hero-meta">
     <span class="pill">15 Epics</span>
-    <span class="pill">123 Tasks</span>
-    <span class="pill">≈246 人日</span>
+    <span class="pill">124 Tasks</span>
+    <span class="pill">≈254 人日</span>
     <span class="pill">2 FTE 并行</span>
-    <span class="pill">25–28 周（含缓冲）</span>
+    <span class="pill">26–29 周（含缓冲）</span>
     <span class="pill">P0 / P1 / P2</span>
   </div>
 
   <div class="kpis">
     <div class="kpi"><div class="k">一级任务</div><div class="v">15</div><div class="n">按阶段划分的 Epic</div></div>
-    <div class="kpi"><div class="k">二级任务</div><div class="v">123</div><div class="n">可直接执行与验收</div></div>
-    <div class="kpi"><div class="k">总工作量</div><div class="v">246<small> 人日</small></div><div class="n">不含 15% 风险缓冲</div></div>
-    <div class="kpi"><div class="k">建议周期</div><div class="v">25–28<small> 周</small></div><div class="n">2 FTE；单人全职约 49 周</div></div>
+    <div class="kpi"><div class="k">二级任务</div><div class="v">124</div><div class="n">可直接执行与验收</div></div>
+    <div class="kpi"><div class="k">总工作量</div><div class="v">254<small> 人日</small></div><div class="n">不含 15% 风险缓冲</div></div>
+    <div class="kpi"><div class="k">建议周期</div><div class="v">26–29<small> 周</small></div><div class="n">2 FTE；单人全职约 51 周</div></div>
   </div>
 
   <div class="pp">
@@ -350,21 +356,31 @@
     <div>
       <div class="bar big"><i id="overallBar"></i></div>
       <div class="pp-stats">
-        <span>已完成 <b id="doneCount">0</b> / 123</span>
+        <span>已完成 <b id="doneCount">0</b> / 124</span>
         <span class="dot">·</span>
-        <span>剩余工作量 <b id="remainDays">246</b> 人日</span>
+        <span>剩余工作量 <b id="remainDays">254</b> 人日</span>
         <span class="dot">·</span>
         <span>P0 剩余 <b id="p0Remain">0</b> 项</span>
         <span class="dot">·</span>
-        <span>当前筛选显示 <b id="shownCount">123</b> 项</span>
+        <span>当前筛选显示 <b id="shownCount">124</b> 项</span>
       </div>
     </div>
   </div>
 
-  <div class="ok" style="margin-top:18px">
+  <div class="impl-panel">
+    <span class="tag">DEV IMPL</span>
+    <span><b id="implDone">8</b> 已实现</span>
+    <span><b id="implPartial">11</b> 部分</span>
+    <span><b id="implTodo">105</b> 待开发</span>
+    <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
+  </div>
+
+  <div class="ok" style="margin-top:14px">
     <b>当前实现进度（v0.5.0 · Iteration 5）：</b>9 页控制台、手动下单“预览→确认→提交→持仓→审计”闭环、
-    策略启停/平仓、一键全平、Kill Switch、演示登录与交易解锁已完成；WebSocket、持久化、双人复核、
-    Playwright e2e 与移动端应急平仓待后续迭代。详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
+    策略启停/平仓、一键全平、Kill Switch、演示登录与交易解锁、SSE、改单/部分平仓、移动端应急、
+    SQLite 持久化、追加式审计分页/详情已完成。新增 <b>T9A.15 动态系统业务流 / 全局架构总览</b>（8 人日，P0），
+    M5 顺延至 W15；WebSocket、规范化交易表、双人复核、Playwright e2e 待后续迭代。
+    详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
   </div>
 </header>
 
@@ -382,7 +398,7 @@
     <div class="ms"><div class="mw">M2 · W4</div><h4>数据可信</h4><p>4 品种 3 年数据入库，审计报告无未解释异常。</p></div>
     <div class="ms"><div class="mw">M3 · W7</div><h4>回测可信</h4><p>事件驱动 + 全成本模型，任意回测可复现。</p></div>
     <div class="ms"><div class="mw">M4 · W10</div><h4>策略达标</h4><p>至少 1 个策略通过全部样本外与压力门槛。</p></div>
-    <div class="ms"><div class="mw">M5 · W14</div><h4>执行 + 控制台就绪</h4><p>风控/OMS/网关/控制台联通，手动下单全链路通过。</p></div>
+    <div class="ms"><div class="mw">M5 · W15</div><h4>执行 + 控制台就绪</h4><p>风控/OMS/网关/控制台联通，手动下单全链路通过。</p></div>
     <div class="ms"><div class="mw">M6 · W18</div><h4>模拟盘通过</h4><p>连续 4 周稳定运行，滑点/告警/控制台符合预期。</p></div>
     <div class="ms"><div class="mw">M7 · W22</div><h4>小资金实盘验收</h4><p>连续 4 周实盘，无风控绕过与重大事故。</p></div>
     <div class="ms"><div class="mw">M8 · W23+</div><h4>复盘与扩容</h4><p>成本/策略/运维复盘，决定是否扩资金、扩品种。</p></div>
@@ -394,8 +410,8 @@
     <span style="color:#61758a">（E2、E9、E13 可并行；E12 在实盘稳定后启动）</span>
   </div>
   <p style="font-size:12px;color:#75879b;margin-top:10px">
-    说明：设计文档中的 22 周是“2 人全职 + 控制台并行”的目标节奏。按本清单全量 246 人日估算，
-    2 FTE 约 25 周；叠加 15% 风险缓冲后建议按 25–28 周排期。单人全职开发请按 49–52 周规划。
+    说明：设计文档中的 22 周是“2 人全职 + 控制台并行”的目标节奏。按本清单全量 254 人日估算，
+    2 FTE 约 26 周；叠加 15% 风险缓冲后建议按 26–29 周排期。单人全职开发请按 51–54 周规划。
   </p>
 </section>
 
@@ -413,7 +429,7 @@
         <tr><td><strong>G1</strong></td><td class="mono">W4</td><td>4 品种至少 3 年 M1；数据审计通过；时区/DST 测试通过；任意回测可定位数据版本。</td><td>进入回测阶段</td></tr>
         <tr><td><strong>G2</strong></td><td class="mono">W7</td><td>事件驱动回测可跑通；成本可分解到每笔；同一 run 可复现；向量化与事件驱动结论方向一致。</td><td>进入策略验证</td></tr>
         <tr><td><strong>G3</strong></td><td class="mono">W10</td><td>至少 1 个策略：OOS Sharpe ≥1.2、MaxDD ≤15%、PF ≥1.3、样本 ≥200；成本翻倍仍为正；参数邻域稳定。</td><td>允许进入系统集成</td></tr>
-        <tr><td><strong>G4</strong></td><td class="mono">W14</td><td>风控规则全部硬编码；订单幂等/对账/部分成交测试通过；故障注入全部通过；控制台手动下单全链路通过，权限/审计/断线重连测试通过。</td><td>允许连接模拟盘</td></tr>
+        <tr><td><strong>G4</strong></td><td class="mono">W15</td><td>风控规则全部硬编码；订单幂等/对账/部分成交测试通过；故障注入全部通过；控制台手动下单全链路通过，权限/审计/断线重连测试通过。</td><td>允许连接模拟盘</td></tr>
         <tr><td><strong>G5</strong></td><td class="mono">W18</td><td>模拟盘连续 4 周；实际滑点 ≤ 假设 1.5 倍；P0/P1 告警 1 分钟内送达；控制台稳定；恢复演练通过。</td><td>允许小资金实盘</td></tr>
         <tr><td><strong>G6</strong></td><td class="mono">W22</td><td>实盘连续 4 周；绩效在模拟盘置信区间内；无风控绕过；事故复盘与扩容决策完成。</td><td>允许逐步扩容</td></tr>
       </tbody>
@@ -428,9 +444,9 @@
 <!-- ============ TASKS ============ -->
 <section id="tasks">
   <div class="eyebrow">Backlog</div>
-  <h2>任务清单 <span class="thin">— 15 个 Epic，123 个可执行任务</span></h2>
+  <h2>任务清单 <span class="thin">— 15 个 Epic，124 个可执行任务</span></h2>
   <p class="lead">
-    每个任务都可独立验收。勾选即记录进度（保存在本机浏览器）；建议按编号顺序推进，
+    每个任务都可独立验收。勾选即记录人工验收进度（保存在本机浏览器）；任务头部的“已实现/部分”徽标表示开发实现状态。建议按编号顺序推进，
     有依赖的任务会在卡片下方标注。搜索、筛选、折叠不会丢失进度。
   </p>
 
@@ -454,9 +470,9 @@
   </div>
 
   <div class="result-line">
-    <span>显示 <b id="shownCount2">123</b> / 123 项</span>
+    <span>显示 <b id="shownCount2">124</b> / 124 项</span>
     <span>· 已完成 <b id="doneCount2">0</b></span>
-    <span>· 剩余 <b id="remainDays2">246</b> 人日</span>
+    <span>· 剩余 <b id="remainDays2">254</b> 人日</span>
     <span id="filterHint" style="color:#4f6072"></span>
   </div>
 
@@ -553,13 +569,13 @@ const EPICS = [
   {
     id:"E0", title:"项目启动与基础设施", phase:"启动", weeks:"W1", goal:"把想法变成可版本化、可协作、可复现的工程底座。",
     tasks:[
-      {id:"T0.1",title:"项目章程与边界确认",desc:"明确账户规模、经纪商、品种、风险偏好、资金与时间约束，并书面化“不做什么”。",acc:"产出一页纸章程，含目标、约束、成功标准与退出条件。",dep:"—",est:1,p:"P0"},
-      {id:"T0.2",title:"Git 仓库与工程骨架",desc:"按设计文档第 13 章建立目录、分支规范、README 与忽略规则。",acc:"仓库可克隆，目录齐全，main/dev 分支保护生效。",dep:"T0.1",est:1,p:"P0"},
-      {id:"T0.3",title:"Python 环境与质量基线",desc:"Python 3.12 + uv 锁定依赖，接入 ruff、black、mypy、pytest、pre-commit。",acc:"一条命令完成安装；提交自动检查；CI 通过。",dep:"T0.2",est:1,p:"P0"},
+      {id:"T0.1",title:"项目章程与边界确认",desc:"明确账户规模、经纪商、品种、风险偏好、资金与时间约束，并书面化“不做什么”。",acc:"产出一页纸章程，含目标、约束、成功标准与退出条件。",dep:"—",est:1,p:"P0",impl:"done"},
+      {id:"T0.2",title:"Git 仓库与工程骨架",desc:"按设计文档第 13 章建立目录、分支规范、README 与忽略规则。",acc:"仓库可克隆，目录齐全，main/dev 分支保护生效。",dep:"T0.1",est:1,p:"P0",impl:"done"},
+      {id:"T0.3",title:"Python 环境与质量基线",desc:"Python 3.12 + uv 锁定依赖，接入 ruff、black、mypy、pytest、pre-commit。",acc:"一条命令完成安装；提交自动检查；CI 通过。",dep:"T0.2",est:1,p:"P0",impl:"partial"},
       {id:"T0.4",title:"容器化开发环境",desc:"docker-compose 编排 core、PostgreSQL、Prometheus、Grafana。",acc:"一键启动全部服务，端口与凭据有文档。",dep:"T0.3",est:2,p:"P0"},
       {id:"T0.5",title:"MT5 模拟账户与条款确认",desc:"开通模拟账户，确认自动化许可、API 限制与成本数据获取方式。",acc:"能读取账户与行情；完成至少 2 家经纪商成本对比。",dep:"T0.1",est:1,p:"P0"},
-      {id:"T0.6",title:"配置体系与密钥管理",desc:"instruments、risk、costs、strategies 配置 + schema 校验 + 环境变量密钥。",acc:"配置错误启动即失败；仓库无明文密钥。",dep:"T0.2",est:1,p:"P0"},
-      {id:"T0.7",title:"迭代机制与看板",desc:"导入本清单，确定周节奏、风险登记册与变更记录。",acc:"看板可用，第一次周会完成，风险登记册建立。",dep:"T0.2",est:1,p:"P0"}
+      {id:"T0.6",title:"配置体系与密钥管理",desc:"instruments、risk、costs、strategies 配置 + schema 校验 + 环境变量密钥。",acc:"配置错误启动即失败；仓库无明文密钥。",dep:"T0.2",est:1,p:"P0",impl:"partial"},
+      {id:"T0.7",title:"迭代机制与看板",desc:"导入本清单，确定周节奏、风险登记册与变更记录。",acc:"看板可用，第一次周会完成，风险登记册建立。",dep:"T0.2",est:1,p:"P0",impl:"partial"}
     ]
   },
   {
@@ -684,22 +700,23 @@ const EPICS = [
     ]
   },
   {
-    id:"E9A", title:"可视化交易控制台", phase:"前端", weeks:"W11–W14", goal:"让人能看懂、能干预、能追责：一屏掌握数据、账户、策略、通讯与风险，并安全地手动下单。",
+    id:"E9A", title:"可视化交易控制台", phase:"前端", weeks:"W11–W15", goal:"让人能看懂、能干预、能追责：一屏掌握数据、账户、策略、通讯与风险，并安全地手动下单。",
     tasks:[
-      {id:"T9A.1",title:"控制台技术选型与设计系统",desc:"React + TS + Vite、图表库、深色主题、组件库、路由与状态管理。",acc:"设计 token 与组件库可运行；路由骨架覆盖 9 个页面。",dep:"T0.2",est:2,p:"P0"},
-      {id:"T9A.2",title:"认证、角色与权限",desc:"JWT + RBAC + TOTP；交易员/风控/研发/运维/管理层五类角色；交易模式解锁。",acc:"权限矩阵测试通过；越权访问被拒绝并审计；交易需 2FA。",dep:"T9A.1",est:3,p:"P0"},
-      {id:"T9A.3",title:"实时数据通道",desc:"WebSocket + SSE 兜底；snapshot + delta + sequence；断线重连与背压。",acc:"行情端到端小于 1 秒；断线 5 秒内恢复且状态一致。",dep:"T9A.1",est:4,p:"P0"},
-      {id:"T9A.4",title:"总览驾驶舱",desc:"净值、日盈亏、回撤、风险占用、持仓、策略状态、告警一屏总览。",acc:"首屏 P95 小于 2 秒；关键数字可下钻到明细。",dep:"T9A.3",est:4,p:"P0"},
-      {id:"T9A.5",title:"行情、图表与指标",desc:"四品种自选、多周期 K 线、EMA/ATR/BB/ADX、点差、交易时段、新闻倒计时。",acc:"切换品种小于 300 ms；指标与后端计算一致。",dep:"T9A.3",est:5,p:"P0"},
-      {id:"T9A.6",title:"账户、持仓与风险视图",desc:"余额/权益/保证金/杠杆、持仓明细、净敞口、相关性热力图、风险预算。",acc:"与 MT5/后端对账一致；风险桶可视化准确。",dep:"T9A.4",est:3,p:"P0"},
-      {id:"T9A.7",title:"策略状态面板",desc:"运行/暂停/降级/停止、最近信号、策略持仓、PnL、参数版本、日志。",acc:"状态 2 秒内刷新；启停/平仓操作经风控与审计。",dep:"T9A.4",est:4,p:"P0"},
-      {id:"T9A.8",title:"通讯与执行质量监控",desc:"网关心跳、Tick 年龄、下单延迟 P50/P99、拒单率、滑点、重连次数。",acc:"异常 5 秒内高亮并告警；历史曲线可查。",dep:"T9A.3",est:3,p:"P0"},
-      {id:"T9A.9",title:"手动下单 Ticket",desc:"品种/方向/手数/类型/价格/SL/TP/滑点；保证金与风险预览；二次确认。",acc:"全链路通过；重复点击不产生重复订单；数据陈旧时禁用。",dep:"T9A.2,T9A.6",est:5,p:"P0"},
-      {id:"T9A.10",title:"订单/持仓操作与一键全平",desc:"撤单、改单、平仓、部分平仓、一键全平；双人复核。",acc:"操作可回滚/可审计；失败原因明确。",dep:"T9A.9",est:3,p:"P0"},
-      {id:"T9A.11",title:"风控与 Kill Switch 面板",desc:"限额使用、熔断状态、Kill Switch、审批记录。",acc:"Kill Switch 3 秒内生效；权限隔离；演练通过。",dep:"T9A.2,T9A.8",est:3,p:"P0"},
-      {id:"T9A.12",title:"审计、日志与操作回放",desc:"记录 actor/时间/IP/before/after/request_id；检索与导出。",acc:"任意操作可完整回放；审计不可篡改。",dep:"T9A.9",est:2,p:"P1"},
-      {id:"T9A.13",title:"移动端只读与应急平仓",desc:"响应式只读视图；应急平仓需二次确认。",acc:"手机可查看核心指标；应急平仓全链路通过。",dep:"T9A.10",est:2,p:"P1"},
-      {id:"T9A.14",title:"UI 测试、性能与验收",desc:"Vitest + Playwright e2e；权限矩阵；性能与可访问性；UAT。",acc:"关键路径 e2e 通过；无 P0/P1 缺陷；性能达标。",dep:"T9A.11,T9A.13",est:3,p:"P0"}
+      {id:"T9A.1",title:"控制台技术选型与设计系统",desc:"React + TS + Vite、图表库、深色主题、组件库、路由与状态管理。",acc:"设计 token 与组件库可运行；路由骨架覆盖 9 个页面。",dep:"T0.2",est:2,p:"P0",impl:"partial"},
+      {id:"T9A.2",title:"认证、角色与权限",desc:"JWT + RBAC + TOTP；交易员/风控/研发/运维/管理层五类角色；交易模式解锁。",acc:"权限矩阵测试通过；越权访问被拒绝并审计；交易需 2FA。",dep:"T9A.1",est:3,p:"P0",impl:"partial"},
+      {id:"T9A.3",title:"实时数据通道",desc:"WebSocket + SSE 兜底；snapshot + delta + sequence；断线重连与背压。",acc:"行情端到端小于 1 秒；断线 5 秒内恢复且状态一致。",dep:"T9A.1",est:4,p:"P0",impl:"partial"},
+      {id:"T9A.4",title:"总览驾驶舱",desc:"净值、日盈亏、回撤、风险占用、持仓、策略状态、告警一屏总览。",acc:"首屏 P95 小于 2 秒；关键数字可下钻到明细。",dep:"T9A.3",est:4,p:"P0",impl:"done"},
+      {id:"T9A.5",title:"行情、图表与指标",desc:"四品种自选、多周期 K 线、EMA/ATR/BB/ADX、点差、交易时段、新闻倒计时。",acc:"切换品种小于 300 ms；指标与后端计算一致。",dep:"T9A.3",est:5,p:"P0",impl:"partial"},
+      {id:"T9A.6",title:"账户、持仓与风险视图",desc:"余额/权益/保证金/杠杆、持仓明细、净敞口、相关性热力图、风险预算。",acc:"与 MT5/后端对账一致；风险桶可视化准确。",dep:"T9A.4",est:3,p:"P0",impl:"done"},
+      {id:"T9A.7",title:"策略状态面板",desc:"运行/暂停/降级/停止、最近信号、策略持仓、PnL、参数版本、日志。",acc:"状态 2 秒内刷新；启停/平仓操作经风控与审计。",dep:"T9A.4",est:4,p:"P0",impl:"done"},
+      {id:"T9A.8",title:"通讯与执行质量监控",desc:"网关心跳、Tick 年龄、下单延迟 P50/P99、拒单率、滑点、重连次数。",acc:"异常 5 秒内高亮并告警；历史曲线可查。",dep:"T9A.3",est:3,p:"P0",impl:"done"},
+      {id:"T9A.9",title:"手动下单 Ticket",desc:"品种/方向/手数/类型/价格/SL/TP/滑点；保证金与风险预览；二次确认。",acc:"全链路通过；重复点击不产生重复订单；数据陈旧时禁用。",dep:"T9A.2,T9A.6",est:5,p:"P0",impl:"done"},
+      {id:"T9A.10",title:"订单/持仓操作与一键全平",desc:"撤单、改单、平仓、部分平仓、一键全平；双人复核。",acc:"操作可回滚/可审计；失败原因明确。",dep:"T9A.9",est:3,p:"P0",impl:"partial"},
+      {id:"T9A.11",title:"风控与 Kill Switch 面板",desc:"限额使用、熔断状态、Kill Switch、审批记录。",acc:"Kill Switch 3 秒内生效；权限隔离；演练通过。",dep:"T9A.2,T9A.8",est:3,p:"P0",impl:"partial"},
+      {id:"T9A.12",title:"审计、日志与操作回放",desc:"记录 actor/时间/IP/before/after/request_id；检索与导出。",acc:"任意操作可完整回放；审计不可篡改。",dep:"T9A.9",est:2,p:"P1",impl:"partial"},
+      {id:"T9A.13",title:"移动端只读与应急平仓",desc:"响应式只读视图；应急平仓需二次确认。",acc:"手机可查看核心指标；应急平仓全链路通过。",dep:"T9A.10",est:2,p:"P1",impl:"done"},
+      {id:"T9A.14",title:"UI 测试、性能与验收",desc:"Vitest + Playwright e2e；权限矩阵；性能与可访问性；UAT。",acc:"关键路径 e2e 通过；无 P0/P1 缺陷；性能达标。",dep:"T9A.11,T9A.13",est:3,p:"P0",impl:"partial"},
+      {id:"T9A.15",title:"动态系统业务流 / 全局架构总览",desc:"新增动态页面：数据采集→存储→因子→策略→风控→执行→经纪商→账户→控制台的端到端业务流；节点实时显示状态与关键指标；点击节点跳转对应板块。",acc:"节点状态随 SSE/轮询更新；正常/警告/断开/未启用四态；点击节点跳转正确页面；响应式；无 JS 错误。",dep:"T9A.3,T9A.8",est:8,p:"P0",impl:"todo"}
     ]
   },
   {
@@ -796,6 +813,7 @@ function renderEpics(){
             <span class="tid">${t.id}</span>
             <h4>${esc(t.title)}</h4>
             <span class="badge ${PRI_CLASS[t.p]}">${t.p}</span>
+            ${t.impl === "done" ? '<span class="badge b-green">已实现</span>' : t.impl === "partial" ? '<span class="badge b-gold">部分</span>' : ''}
             <span class="est">${fmt(t.est)} d</span>
           </div>
           <p class="tdesc">${esc(t.desc)}</p>
@@ -852,6 +870,15 @@ function updateStats(){
 
   document.getElementById("doneCount2").textContent = d;
   document.getElementById("remainDays2").textContent = fmt(remain);
+
+  const implDone = allTasks.filter(t => t.impl === "done").length;
+  const implPartial = allTasks.filter(t => t.impl === "partial").length;
+  const implTodo = TOTAL - implDone - implPartial;
+  if (document.getElementById("implDone")) {
+    document.getElementById("implDone").textContent = implDone;
+    document.getElementById("implPartial").textContent = implPartial;
+    document.getElementById("implTodo").textContent = implTodo;
+  }
 
   EPICS.forEach(e=>{
     const p = epicPct(e);
@@ -1099,7 +1126,7 @@ document.querySelector(".hero-meta").innerHTML =
   '<span class="pill">'+TOTAL+' Tasks</span>'+
   '<span class="pill">≈'+fmt(TOTAL_EST)+' 人日</span>'+
   '<span class="pill">2 FTE 并行</span>'+
-  '<span class="pill">25–28 周（含缓冲）</span>'+
+  '<span class="pill">26–29 周（含缓冲）</span>'+
   '<span class="pill">P0 / P1 / P2</span>';
 </script>
 </body>
