@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.7.0）
+# QT Console BFF API（v0.8.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -51,7 +51,41 @@ Authorization: Bearer <token>
 
 生产环境应改为规范化表 + 追加式审计 + 备份/迁移。
 
-### 1.3 认证接口
+### 1.3 实时通道
+
+控制台优先使用 WebSocket，失败后降级 SSE，再失败降级轮询。
+
+- WebSocket：`ws://127.0.0.1:8000/ws`（HTTPS 下为 `wss://`）
+- SSE：`GET /api/v1/stream`
+- 可观测：`GET /api/v1/realtime`
+
+连接后先收到全量 `snapshot`，之后收到 `delta`：
+
+```json
+{ "type": "snapshot", "seq": 41, "revision": 0, "ts": 1765000000.1, "data": { "meta": {}, "account": {} } }
+{ "type": "delta", "seq": 42, "revision": 0, "ts": 1765000000.6,
+  "changed": ["account", "quotes", "positions"],
+  "data": { "account": {}, "quotes": {}, "positions": [], "meta": { "server_time": "..." } } }
+```
+
+- `seq`：帧序号，单调递增；客户端发现缺口应请求补帧；
+- `revision`：交易状态版本，每次写操作/审计事件递增；
+- 断线重连：SSE 使用 `Last-Event-ID`（或 `?since=`），WS 使用 `?since=`；
+- 服务端保留最近 600 帧（约 5 分钟）；超出历史则返回全量快照；
+- 慢客户端触发背压：丢弃旧 delta 并以最新快照重新同步；
+- 交易写操作禁止通过实时通道提交，必须走鉴权 REST。
+
+WebSocket 客户端可发送：
+
+```json
+{ "action": "ping", "ts": 1765000000 }
+{ "action": "snapshot" }
+{ "action": "resync", "since": 42 }
+```
+
+服务端响应 `pong`（含 `echo`）、`snapshot` 或补齐的 `delta`。
+
+### 1.4 认证接口
 
 #### POST `/auth/login`
 
@@ -122,7 +156,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -135,7 +169,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.7.0", "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.8.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -167,15 +201,44 @@ Header 带 token，返回当前会话。
 
 ### GET `/stream`
 
-SSE 实时快照流（1.5 秒一帧，只读）：
+SSE 实时通道（只读）。连接先收到全量快照，之后收到 delta，帧带 `id` 供断线补帧：
 
 ```text
-retry: 3000
+retry: 1000
+id: 42
+data: {"type":"snapshot","seq":42,"revision":12,"data":{"meta":{...},"account":{...}}}
 
-data: {"meta":{...},"account":{...},"positions":[...]}
+id: 43
+data: {"type":"delta","seq":43,"revision":12,"changed":["quotes"],"data":{"quotes":{...}}}
 ```
 
-浏览器用 `EventSource('/api/v1/stream')` 订阅；断线后前端自动降级为轮询。
+- 断线自动重连时浏览器发送 `Last-Event-ID`，服务端补发缺失帧；
+- 也可显式 `GET /stream?since=42`；
+- 15 秒无帧发送 `: keep-alive` 注释行。
+
+### WS `/ws`
+
+WebSocket 实时通道。查询参数 `since` 可选；连接后先发 `snapshot` + `hello`，随后广播 `delta`。支持 `ping` / `snapshot` / `resync` 三个客户端动作。
+
+### GET `/realtime`
+
+实时通道可观测信息：
+
+```json
+{
+  "transport": "ws+sse",
+  "interval_ms": 500,
+  "seq": 42,
+  "revision": 12,
+  "clients": 2,
+  "history": 42,
+  "frames": 42,
+  "deltas": 42,
+  "snapshots": 2,
+  "backpressure": 0,
+  "uptime_s": 3600
+}
+```
 
 ### GET `/audit?limit=25&offset=0&action=ORDER&q=`
 

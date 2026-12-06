@@ -653,6 +653,18 @@
         "</div>" +
         '<div class="hint">当前为演示级单文档快照：账户、持仓、订单、策略、告警与审计一起保存；重启后自动恢复。生产环境应使用规范化表 + 追加式审计。</div>',
         storage.persisted ? '<span class="badge ok">SQLite</span>' : '<span class="badge muted">MEMORY</span>') +
+      card("实时通道",
+        '<div class="storage-grid">' +
+          '<div class="storage-item"><span>传输</span><b>' + (QT.realtime ? QT.realtime.transport() : "—") + "</b></div>" +
+          '<div class="storage-item"><span>状态</span><b class="' + (QT.state.stream === "live" ? "pos" : "warn-text") + '">' + (QT.state.stream === "live" ? "实时" : QT.state.stream === "reconnecting" ? "重连中" : QT.state.apiOnline ? "轮询兜底" : "离线") + "</b></div>" +
+          '<div class="storage-item"><span>序列号</span><b class="mono">' + (QT.state.streamSeq == null ? "—" : "#" + QT.state.streamSeq) + "</b></div>" +
+          '<div class="storage-item"><span>状态版本</span><b class="mono">' + (QT.state.streamRevision == null ? "—" : QT.state.streamRevision) + "</b></div>" +
+          '<div class="storage-item"><span>重连次数</span><b>' + QT.state.streamReconnects + "</b></div>" +
+          '<div class="storage-item"><span>WS RTT</span><b>' + (QT.state.wsLatencyMs == null ? "—" : QT.state.wsLatencyMs + " ms") + "</b></div>" +
+        "</div>" +
+        '<div class="hint">WS 优先 → SSE 兜底 → 轮询；增量帧带 seq，缺口自动补帧；慢客户端由服务端以快照重新同步。</div>' +
+        '<div class="security-actions"><button class="btn tiny ghost" data-action="reconnect-live">重连实时通道</button></div>',
+        badge(QT.state.stream === "live" ? "实时" : "降级", QT.state.stream === "live" ? "ok" : "warn")) +
       card("会话与安全",
         '<div class="info-list two">' +
           '<div><span>登录状态</span><b>' + (QT.state.auth.user ? "已登录" : "未登录 · 只读") + "</b></div>" +

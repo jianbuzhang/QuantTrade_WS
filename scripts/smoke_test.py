@@ -1,7 +1,7 @@
 """End-to-end smoke test against a real uvicorn process.
 
-Covers: health, SSE, snapshot, auth, auth guard, preview, order, idempotency,
-modify, partial close, flatten, risk reset.
+Covers: health, realtime (WS + SSE), snapshot, auth, auth guard, preview,
+order, idempotency, modify, partial close, flatten, risk reset.
 
 Run: python scripts/smoke_test.py
 """
@@ -15,6 +15,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from websockets.sync.client import connect as ws_connect
 
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8124
@@ -30,6 +32,18 @@ def call(path: str, method: str = "GET", payload: dict | None = None, token: str
     req = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.status, json.loads(resp.read().decode("utf-8"))
+
+
+def read_sse_frame(path: str, timeout: float = 5.0) -> dict:
+    """Read the first data frame from an SSE endpoint and close the stream."""
+    req = urllib.request.Request(BASE + path, headers={"Accept": "text/event-stream"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        assert resp.status == 200
+        for raw in resp:
+            line = raw.decode("utf-8").strip()
+            if line.startswith("data:"):
+                return json.loads(line[5:].strip())
+    raise RuntimeError("SSE stream closed before the first data frame")
 
 
 def wait_for_server(proc: subprocess.Popen, timeout: float = 20.0) -> None:
@@ -71,6 +85,23 @@ def main() -> int:
         assert status == 200 and audit["total"] >= 1
         print("02. snapshot/audit .....", len(snap["positions"]), "positions,", len(snap["strategies"]), "strategies,", audit["total"], "audit events")
 
+        status, realtime = call("/api/v1/realtime")
+        assert status == 200 and realtime["interval_ms"] <= 1000 and realtime["transport"] == "ws+sse"
+        sse_first = read_sse_frame("/api/v1/stream")
+        assert sse_first["type"] == "snapshot" and sse_first["seq"] >= 0
+        with ws_connect(f"ws://127.0.0.1:{PORT}/ws", open_timeout=5) as ws:
+            ws_first = json.loads(ws.recv(timeout=5))
+            assert ws_first["type"] == "snapshot" and "account" in ws_first["data"]
+            ws.send(json.dumps({"action": "ping", "ts": 123456}))
+            pong = None
+            for _ in range(20):
+                message = json.loads(ws.recv(timeout=5))
+                if message["type"] == "pong":
+                    pong = message
+                    break
+            assert pong is not None and pong["echo"] == 123456
+        print("03. realtime ..........", "WS snapshot + ping,", "SSE snapshot seq #" + str(sse_first["seq"]))
+
         status, challenge = call("/api/v1/auth/login", "POST", {"username": "trader", "password": "demo1234"})
         assert status == 200 and challenge["stage"] == "totp"
         status, demo = call("/api/v1/auth/totp-preview?username=trader")
@@ -81,14 +112,14 @@ def main() -> int:
         status, demo2 = call("/api/v1/auth/totp-preview?username=trader")
         status, unlocked = call("/api/v1/auth/unlock", "POST", {"code": demo2["code"]}, token)
         assert status == 200 and unlocked["trading_unlocked"] is True
-        print("03. auth ..............", login["username"], login["role"], "TOTP + unlocked=", unlocked["trading_unlocked"])
+        print("04. auth ..............", login["username"], login["role"], "TOTP + unlocked=", unlocked["trading_unlocked"])
 
         try:
             call("/api/v1/orders", "POST", {"symbol": "XAUUSD", "side": "buy", "qty": 0.1, "type": "market", "sl": 2638, "tp": 2660})
             raise AssertionError("unauthorized write unexpectedly succeeded")
         except urllib.error.HTTPError as exc:
             assert exc.code == 401, exc.code
-            print("04. auth guard ........ unauthenticated write -> 401")
+            print("05. auth guard ........ unauthenticated write -> 401")
 
         entry = snap["quotes"]["XAUUSD"]["ask"]
         preview_payload = {
@@ -101,16 +132,16 @@ def main() -> int:
         }
         status, preview = call("/api/v1/orders/preview", "POST", preview_payload)
         assert status == 200 and preview["ok"] is True
-        print("05. preview ...........", f"risk={preview['risk_pct']}%", f"margin=${preview['margin']}")
+        print("06. preview ...........", f"risk={preview['risk_pct']}%", f"margin=${preview['margin']}")
 
         order_payload = dict(preview_payload, client_order_id="SMOKE-1", reason="smoke test")
         status, order = call("/api/v1/orders", "POST", order_payload, token)
         assert status == 201 and order["order"]["status"] == "FILLED"
-        print("06. place order .......", order["order"]["id"], "duplicate=", order["duplicate"])
+        print("07. place order .......", order["order"]["id"], "duplicate=", order["duplicate"])
 
         status, duplicate = call("/api/v1/orders", "POST", order_payload, token)
         assert status == 201 and duplicate["duplicate"] is True
-        print("07. idempotency .......", "same order =", duplicate["order"]["id"] == order["order"]["id"])
+        print("08. idempotency .......", "same order =", duplicate["order"]["id"] == order["order"]["id"])
 
         # modify the seeded NEW limit order
         seeded = next(o for o in snap["orders"] if o["status"] == "NEW")
@@ -122,16 +153,16 @@ def main() -> int:
             token,
         )
         assert status == 200 and modified["order"]["price"] == new_price and modified["order"]["qty"] == 0.25
-        print("08. modify order .....", modified["order"]["id"], "price=", modified["order"]["price"], "qty=", modified["order"]["qty"])
+        print("09. modify order .....", modified["order"]["id"], "price=", modified["order"]["price"], "qty=", modified["order"]["qty"])
 
         pos = order["position"]["id"]
         status, partial = call(f"/api/v1/positions/{pos}/close", "POST", {"qty": 0.05, "reason": "smoke partial"}, token)
         assert status == 200 and partial["partial"] is True and abs(partial["remaining_qty"] - 0.05) < 1e-9
-        print("09. partial close ....", "remaining=", partial["remaining_qty"], "realized=", partial["realized"])
+        print("10. partial close ....", "remaining=", partial["remaining_qty"], "realized=", partial["realized"])
 
         status, flatten = call("/api/v1/positions/flatten-all", "POST", {"reason": "smoke test"}, token)
         assert status == 200 and flatten["count"] == 4
-        print("10. flatten all ......", flatten["count"], "positions closed")
+        print("11. flatten all ......", flatten["count"], "positions closed")
 
         status, risk_challenge = call("/api/v1/auth/login", "POST", {"username": "risk", "password": "demo1234"})
         status, risk_demo = call("/api/v1/auth/totp-preview?username=risk")
@@ -141,7 +172,7 @@ def main() -> int:
         call("/api/v1/auth/unlock", "POST", {"code": risk_demo2["code"]}, risk_token)
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("11. reset demo ........ 3 positions restored (risk role)")
+        print("12. reset demo ........ 3 positions restored (risk role)")
 
         print("\nSMOKE TEST PASSED")
         return 0

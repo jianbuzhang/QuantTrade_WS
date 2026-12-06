@@ -5,10 +5,11 @@ import asyncio
 import json
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
 from .market import MarketSimulator
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
+from .realtime import RealtimeHub, encode_frame, sse_message
 from .models import (
     ClosePositionRequest,
     KillSwitchRequest,
@@ -29,10 +31,24 @@ from .models import (
 )
 from .state import STATE, OrderRejected
 
+market = MarketSimulator()
+HUB = RealtimeHub(STATE)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await HUB.start()
+    try:
+        yield
+    finally:
+        await HUB.stop()
+
+
 app = FastAPI(
     title=APP_NAME,
     version=APP_VERSION,
     description="外汇与黄金量化交易系统 · 可视化交易控制台 BFF（SIM 模拟）",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -42,8 +58,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-market = MarketSimulator()
 
 
 @app.middleware("http")
@@ -197,7 +211,9 @@ def health():
 @app.get("/api/v1/snapshot", tags=["console"])
 def snapshot():
     """Full console snapshot: account, quotes, positions, strategies, risk, connectivity."""
-    return STATE.snapshot()
+    data = STATE.snapshot()
+    data["meta"]["seq"] = HUB.seq
+    return data
 
 
 @app.get("/api/v1/audit", tags=["console"])
@@ -211,15 +227,35 @@ def audit_events(
     return STATE.audit_query(limit, offset, action, q)
 
 
-@app.get("/api/v1/stream", tags=["console"])
-async def stream():
-    """Server-Sent Events snapshot stream (read-only, public like /snapshot)."""
+@app.get("/api/v1/stream", tags=["realtime"])
+async def stream(
+    request: Request,
+    since: int | None = Query(default=None, ge=0),
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+):
+    """Server-Sent Events fallback: snapshot + delta frames with sequence replay."""
+    resume = since
+    if last_event_id:
+        try:
+            resume = int(last_event_id)
+        except ValueError:
+            resume = since
+    initial, queue = HUB.subscribe(resume)
+
     async def generator():
-        yield "retry: 3000\n\n"
-        while True:
-            payload = json.dumps(STATE.snapshot(), ensure_ascii=False, separators=(",", ":"))
-            yield "data: " + payload + "\n\n"
-            await asyncio.sleep(1.5)
+        yield "retry: 1000\n\n"
+        for frame in initial:
+            yield sse_message(frame)
+        try:
+            while True:
+                try:
+                    frame = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": keep-alive\n\n"
+                    continue
+                yield sse_message(frame)
+        finally:
+            HUB.unsubscribe(queue)
 
     return StreamingResponse(
         generator(),
@@ -230,6 +266,95 @@ async def stream():
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@app.get("/api/v1/realtime", tags=["realtime"])
+def realtime_info():
+    """Observability for the realtime hub (sequence, clients, backpressure)."""
+    return HUB.info()
+
+
+@app.websocket("/ws")
+async def realtime_socket(
+    websocket: WebSocket,
+    since: int | None = Query(default=None, ge=0),
+):
+    """Bidirectional realtime channel: server pushes frames, client may ping/resync.
+
+    The channel is read-only for trading data; order mutations must still go
+    through the authenticated REST endpoints and the shared risk/OMS pipeline.
+    """
+    await websocket.accept()
+    initial, queue = HUB.subscribe(since)
+    send_lock = asyncio.Lock()
+
+    async def send(payload: dict) -> None:
+        async with send_lock:
+            await websocket.send_text(encode_frame(payload))
+
+    try:
+        for frame in initial:
+            await send(frame)
+        await send(
+            {
+                "type": "hello",
+                "seq": HUB.seq,
+                "revision": HUB.revision,
+                "interval_ms": int(HUB.interval * 1000),
+                "ts": time.time(),
+            }
+        )
+    except (WebSocketDisconnect, RuntimeError):
+        HUB.unsubscribe(queue)
+        return
+
+    async def reader() -> None:
+        try:
+            while True:
+                raw = await websocket.receive_text()
+                try:
+                    message = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                action = message.get("action")
+                if action == "ping":
+                    await send(
+                        {
+                            "type": "pong",
+                            "seq": HUB.seq,
+                            "revision": HUB.revision,
+                            "ts": time.time(),
+                            "echo": message.get("ts"),
+                        }
+                    )
+                elif action == "snapshot":
+                    await send(HUB.snapshot_frame())
+                elif action == "resync":
+                    target = message.get("since")
+                    try:
+                        target = int(target) if target is not None else None
+                    except (TypeError, ValueError):
+                        target = None
+                    frames = HUB.frames_since(target) or [HUB.snapshot_frame()]
+                    for frame in frames:
+                        await send(frame)
+        except (WebSocketDisconnect, RuntimeError):
+            return
+
+    reader_task = asyncio.create_task(reader())
+    try:
+        while True:
+            frame = await queue.get()
+            await send(frame)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        reader_task.cancel()
+        try:
+            await reader_task
+        except (asyncio.CancelledError, Exception):
+            pass
+        HUB.unsubscribe(queue)
 
 
 @app.get("/api/v1/candles", tags=["market"])

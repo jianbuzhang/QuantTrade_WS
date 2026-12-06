@@ -47,6 +47,7 @@ class TradingState:
         self.lock = threading.RLock()
         self.market = MarketSimulator()
         self.started_at = time.time()
+        self.revision = 0
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -90,6 +91,7 @@ class TradingState:
             return False
 
     def _persist(self) -> None:
+        self.revision += 1
         if not self.store:
             return
         self.store.save(
@@ -537,6 +539,7 @@ class TradingState:
                 {"name": "Uvicorn", "role": "ASGI Server", "version": uvicorn.__version__, "status": "online"},
                 {"name": "PyYAML", "role": "配置加载", "version": yaml.__version__, "status": "online"},
                 {"name": "Auth / RBAC", "role": "登录 / 角色 / 交易解锁", "version": "0.2", "status": "online"},
+                {"name": "Realtime Hub", "role": "WS / SSE 增量推送", "version": "0.8", "status": "online"},
                 {"name": "SQLite Store", "role": "状态 / 审计持久化", "version": "0.6", "status": "online"},
                 {"name": "Mock Market", "role": "行情模拟器", "version": "1.0", "status": "online"},
                 {"name": "Risk Engine", "role": "预交易风控", "version": "1.0", "status": "online"},
@@ -550,13 +553,13 @@ class TradingState:
                 {"name": "一键全平", "status": "ready", "detail": "二次确认 + 审计"},
                 {"name": "Kill Switch", "status": "ready", "detail": "停止策略 + 清仓 + P0 告警"},
                 {"name": "改单 / 部分平仓", "status": "ready", "detail": "限价单改价改量 + 持仓部分平仓"},
-                {"name": "SSE 实时推送", "status": "ready", "detail": "1.5s 快照流，断线降级轮询"},
+                {"name": "SSE 实时推送", "status": "ready", "detail": "WS 优先 + SSE 兜底；snapshot/delta/seq；断线补帧"},
                 {"name": "审计追踪", "status": "ready", "detail": "订单 / 策略 / 风控 / 设置"},
                 {"name": "审计持久化", "status": "ready", "detail": "SQLite 状态快照，重启保留"},
                 {"name": "审计回放", "status": "ready", "detail": "分页 / 搜索 / 详情 / CSV"},
                 {"name": "系统业务流", "status": "ready", "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转"},
                 {"name": "离线演示", "status": "ready", "detail": "file:// 打开自动降级"},
-                {"name": "WebSocket 推送", "status": "planned", "detail": "后续迭代（当前 SSE 已上线）"},
+                {"name": "WebSocket 推送", "status": "ready", "detail": "双向 ping/resync + 增量广播"},
                 {"name": "实盘接入", "status": "locked", "detail": "需完成 G4/G5 关卡"},
             ],
             "endpoints": [
@@ -566,7 +569,8 @@ class TradingState:
                 {"method": "POST", "path": "/api/v1/orders", "desc": "幂等提交订单"},
                 {"method": "POST", "path": "/api/v1/orders/{id}/modify", "desc": "修改限价单"},
                 {"method": "POST", "path": "/api/v1/positions/{id}/close", "desc": "平仓 / 部分平仓"},
-                {"method": "GET", "path": "/api/v1/stream", "desc": "SSE 实时快照"},
+                {"method": "GET", "path": "/api/v1/stream", "desc": "SSE 实时快照 / 增量 + 补帧"},
+                {"method": "WS", "path": "/ws", "desc": "WebSocket 实时双向通道"},
                 {"method": "GET", "path": "/api/v1/audit", "desc": "审计分页 / 搜索"},
                 {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
                 {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
@@ -606,6 +610,7 @@ class TradingState:
                     "mode": ACCOUNT["mode"],
                     "version": APP_VERSION,
                     "uptime_s": int(time.time() - self.started_at),
+                    "revision": self.revision,
                     "source": "simulator",
                     "disclaimer": "SIM 模拟数据，不构成投资建议",
                 },

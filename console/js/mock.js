@@ -196,7 +196,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.7.0", env: "SIM",
+      app: "QT Console", version: "0.8.0", env: "SIM",
       storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
@@ -207,7 +207,8 @@
         { name: "Mock Market", role: "行情模拟器", version: "1.0", status: "online" },
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.7.0", status: "online" }
+        { name: "Realtime Hub", role: "WS / SSE 增量推送", version: "0.8", status: "online" },
+        { name: "Console UI", role: "可视化交易控制台", version: "0.8.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -216,13 +217,13 @@
         { name: "一键全平", status: "ready", detail: "二次确认 + 审计" },
         { name: "Kill Switch", status: "ready", detail: "停止策略 + 清仓 + P0 告警" },
         { name: "改单 / 部分平仓", status: "ready", detail: "限价单改价改量 + 持仓部分平仓" },
-        { name: "SSE 实时推送", status: "ready", detail: "离线模式下无后端，仅展示能力" },
+        { name: "实时通道", status: "ready", detail: "离线模式下无后端，仅展示能力" },
         { name: "审计追踪", status: "ready", detail: "订单 / 策略 / 风控 / 设置" },
         { name: "审计持久化", status: "ready", detail: "SQLite 状态快照，重启保留" },
         { name: "审计回放", status: "ready", detail: "分页 / 搜索 / 详情 / CSV" },
         { name: "系统业务流", status: "ready", detail: "4 阶段 12 节点 / 实时状态 / 点击跳转" },
         { name: "离线演示", status: "ready", detail: "file:// 打开自动降级" },
-        { name: "WebSocket 推送", status: "planned", detail: "后续迭代（当前 SSE 已上线）" },
+        { name: "WebSocket 推送", status: "ready", detail: "双向 ping/resync + 增量广播" },
         { name: "实盘接入", status: "locked", detail: "需完成 G4/G5 关卡" }
       ],
       endpoints: [
@@ -232,7 +233,8 @@
         { method: "POST", path: "/api/v1/orders", desc: "幂等提交订单" },
         { method: "POST", path: "/api/v1/orders/{id}/modify", desc: "修改限价单" },
         { method: "POST", path: "/api/v1/positions/{id}/close", desc: "平仓 / 部分平仓" },
-        { method: "GET", path: "/api/v1/stream", desc: "SSE 实时快照" },
+        { method: "GET", path: "/api/v1/stream", desc: "SSE 实时快照 / 增量 + 补帧" },
+        { method: "WS", path: "/ws", desc: "WebSocket 实时双向通道" },
         { method: "POST", path: "/api/v1/positions/flatten-all", desc: "一键全平" },
         { method: "POST", path: "/api/v1/risk/kill-switch", desc: "Kill Switch" }
       ]
@@ -245,7 +247,7 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.7.0", uptime_s: 3600, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.8.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),

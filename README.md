@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.7.0 · Iteration 7）
+## 当前版本（v0.8.0 · Iteration 8）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -20,6 +20,7 @@
 - 追加式审计：分页、动作筛选、搜索、详情、CSV 导出
 - 系统业务流：4 阶段 12 节点、实时状态、点击节点跳转
 - 生产级认证：PBKDF2 密码哈希、JWT、TOTP、限流、会话过期、RBAC
+- 实时通道：WebSocket 优先 + SSE 兜底，snapshot/delta/seq、断线补帧、背压保护
 
 ## 快速开始
 

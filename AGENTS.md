@@ -47,16 +47,16 @@
 10. **每次迭代必须**：通过测试 → 更新任务清单实现状态 → 更新软件说明书 → 更新开发进度 → Git 提交。
 11. **任务清单零遗漏**：每轮迭代结束，未完成任务必须留在清单中并说明阻塞原因；不得用“下一轮再说”掩盖。
 
-## 4. 当前架构（Iteration 5）
+## 4. 当前架构（Iteration 8）
 
 ```
 浏览器（原生 ES5/ES2020 控制台，零构建）
-        │  HTTP / JSON + SSE（断线轮询兜底）
+        │  HTTP / JSON + WebSocket / SSE（轮询兜底）
         ▼
 FastAPI BFF（server/main.py）
         │
         ├─ Auth / RBAC（登录/交易解锁/401/403）
-        ├─ SSE Stream（1.5s 快照，断线轮询兜底）
+        ├─ Realtime Hub（0.5s 采样 / delta / seq / 补帧 / 背压）
         ├─ SQLite Store（状态快照 + 追加式审计）
         ├─ Risk Engine（预览/限额/熔断）
         ├─ Mock OMS（订单/持仓/对账/审计）
@@ -66,7 +66,8 @@ FastAPI BFF（server/main.py）
 
 - 前端：`console/`，无构建步骤，`file://` 可直接打开（离线演示模式）。
 - 后端：`server/`，FastAPI + Pydantic + Uvicorn + PyYAML。
-- 数据：Iteration 5 使用 SQLite 状态快照 + `audit_events` 追加表；生产化交易表/Redis 计划在后续迭代。
+- 实时：WebSocket `/ws` 优先，SSE `/api/v1/stream` 兜底，最后轮询；帧含 seq/revision，可断线补帧。
+- 数据：SQLite 状态快照 + `audit_events` 追加表；生产化交易表/Redis 计划在后续迭代。
 - 文档：`docs/`；设计稿与任务清单保留在根目录。
 
 ### 目录约定
@@ -151,9 +152,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 7）
+## 10. 当前迭代状态（Iteration 8）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + SSE/改单/部分平仓 + SQLite 持久化 + 追加式审计 + 动态系统业务流。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 追加式审计 + 动态系统业务流。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -162,14 +163,15 @@ python scripts/smoke_test.py
 - 策略启停、平仓/全平、Kill Switch、告警确认、主题切换
 - 离线演示模式、API 在线状态、轮询刷新
 - 演示登录（trader/risk/viewer）、交易模式解锁、后端 401/403 鉴权
-- SSE 1.5s 实时快照 + 轮询兜底、限价单改单、持仓部分平仓、移动端应急平仓
+- WebSocket 优先 + SSE 兜底 + 轮询降级；snapshot/delta/seq、断线补帧、背压保护
+- 限价单改单、持仓部分平仓、移动端应急平仓
 - SQLite 状态/审计持久化（重启恢复），设置页存储面板
 - 追加式审计表、分页/搜索/详情/CSV 导出
 - 系统业务流页面：4 阶段 12 节点、实时状态、点击跳转
 - 生产级认证：PBKDF2 密码哈希、HS256 JWT、TOTP、限流、会话过期/撤销、RBAC
 
 **未完成（下一迭代）**：
-- WebSocket 双向通道、SSE 序列号/补帧、真实 Redis 快照、规范化交易表与不可篡改审计
+- 多实例实时广播（Redis Pub/Sub）、规范化交易表与不可篡改审计
 - K 线缩放/十字光标、更多指标、移动端手势防误触
 - Playwright e2e、性能压测、审计导出签名
 - 业务流节点下钻/缩放/导出、因子研究节点真实接入
@@ -186,4 +188,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-06 · Iteration 7（T9A.2 已完成）
+**最后更新**：2026-12-06 · Iteration 8（T9A.3 已完成）

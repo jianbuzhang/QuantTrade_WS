@@ -42,14 +42,16 @@
       const online = QT.state.apiOnline;
       api.className = "pill " + (online || live ? "ok" : "warn");
       api.innerHTML = live
-        ? '<span class="dot ok"></span> SSE 实时'
+        ? '<span class="dot ok"></span> ' + QT.realtime.label()
         : online
           ? '<span class="dot ok"></span> API 在线'
           : '<span class="dot warn"></span> 离线演示';
-      api.title = live ? "SSE 实时快照流" : online ? "FastAPI BFF 已连接（轮询）" : "未连接 BFF，使用内置模拟数据";
+      api.title = live
+        ? QT.realtime.transport() + " 实时通道，seq #" + (QT.state.streamSeq == null ? "—" : QT.state.streamSeq)
+        : online ? "FastAPI BFF 已连接（轮询兜底）" : "未连接 BFF，使用内置模拟数据";
     }
     const streamEl = $("#statusStream");
-    if (streamEl) streamEl.textContent = live ? "SSE 实时" : QT.state.apiOnline ? "SSE 关 · 轮询" : "离线";
+    if (streamEl) streamEl.textContent = live ? QT.realtime.label() : QT.state.stream === "reconnecting" ? "重连中 · 轮询兜底" : QT.state.apiOnline ? "轮询" : "离线";
     const authBadge = $("#authBadge");
     const authBtn = $("#authBtn");
     const a = QT.state.auth;
@@ -76,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.7.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.8.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -117,6 +119,8 @@
     try {
       const snap = await QTApi.snapshot();
       QT.state.snapshot = snap;
+      QT.state.streamSeq = null;
+      QT.state.streamRevision = snap.meta.revision;
       QT.state.apiOnline = QTApi.isOnline();
       QT.state.auth.offline = !QT.state.apiOnline || snap.meta.source === "offline-mock";
       if (QT.state.auth.offline) QT.state.auth.unlocked = true;
@@ -143,6 +147,8 @@
     try {
       const snap = await QTApi.snapshot();
       QT.state.snapshot = snap;
+      QT.state.streamSeq = null;
+      QT.state.streamRevision = snap.meta.revision;
       QT.state.apiOnline = QTApi.isOnline();
       QT.state.auth.offline = !QT.state.apiOnline || snap.meta.source === "offline-mock";
       if (QT.state.auth.offline) QT.state.auth.unlocked = true;
@@ -191,9 +197,16 @@
   QT.loadAudit = loadAudit;
 
   function startPolling() {
+    if (QT.state.stream === "live" || QT.state.stream === "connecting") return;
     if (pollTimer) clearInterval(pollTimer);
     if (!QT.state.refreshMs) return;
+    if (QT.state.transport !== "ws" && QT.state.transport !== "sse") QT.state.transport = "poll";
+    if (QT.state.stream !== "reconnecting") QT.state.stream = "polling";
     pollTimer = setInterval(() => refresh(true), QT.state.refreshMs);
+  }
+
+  function stopPolling() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
 
   async function loadCandles(force) {
@@ -500,38 +513,210 @@
 
   // ---------------------------------------------------------------- live stream
   let eventSource = null;
-  function connectStream() {
-    if (location.protocol === "file:" || !window.EventSource) return;
-    if (new URLSearchParams(location.search).get("no_sse") === "1") return;
-    if (eventSource) { eventSource.close(); eventSource = null; }
-    QT.state.stream = "connecting";
+  let socket = null;
+  let wsRetryTimer = null;
+  let fallbackTimer = null;
+  let pingTimer = null;
+  let liveGeneration = 0;
+  const TRANSPORT_LABEL = { ws: "WebSocket", sse: "SSE", poll: "轮询", "": "离线" };
+
+  function streamLabel() {
+    const st = QT.state;
+    if (st.stream === "live") return (TRANSPORT_LABEL[st.transport] || "实时") + " 实时";
+    if (st.stream === "connecting") return "连接中";
+    if (st.stream === "reconnecting") return "重连中";
+    if (st.stream === "polling" || st.apiOnline) return "轮询兜底";
+    return "离线";
+  }
+
+  function transportLabel() {
+    return TRANSPORT_LABEL[QT.state.transport] || "—";
+  }
+
+  function liveBlocked() {
+    return location.protocol === "file:" || new URLSearchParams(location.search).get("no_sse") === "1";
+  }
+
+  function connectLive() {
+    if (liveBlocked()) { QT.state.stream = "off"; return; }
+    const noWs = new URLSearchParams(location.search).get("no_ws") === "1";
+    if (!noWs && window.WebSocket) connectWebSocket(0);
+    else connectSse();
+  }
+
+  function connectWebSocket(attempt) {
+    if (socket) return;
+    clearTimeout(wsRetryTimer);
+    if (new URLSearchParams(location.search).get("no_ws") === "1") { connectSse(); return; }
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const query = QT.state.streamSeq != null ? "?since=" + encodeURIComponent(QT.state.streamSeq) : "";
+    let ws;
     try {
-      eventSource = new EventSource("/api/v1/stream");
+      ws = new WebSocket(proto + "//" + location.host + "/ws" + query);
+    } catch (e) {
+      connectSse();
+      return;
+    }
+    const gen = ++liveGeneration;
+    socket = ws;
+    QT.state.transport = "ws";
+    QT.state.stream = "connecting";
+    updateTopbar();
+    let opened = false;
+    const openTimer = setTimeout(() => { if (!opened) { try { ws.close(); } catch (e) {} } }, 4000);
+    ws.onopen = () => {
+      if (gen !== liveGeneration) return;
+      opened = true;
+      clearTimeout(openTimer);
+      QT.state.stream = "live";
+      QT.state.apiOnline = true;
+      QT.state.auth.offline = false;
+      stopPolling();
+      startPing();
+      updateTopbar();
+      if (QT.state.page !== "market") render();
+    };
+    ws.onmessage = (ev) => {
+      if (gen !== liveGeneration) return;
+      try { handleFrame(JSON.parse(ev.data), "ws"); } catch (e) { /* ignore malformed frame */ }
+    };
+    ws.onerror = () => { /* onclose handles fallback */ };
+    ws.onclose = () => {
+      if (gen !== liveGeneration) return;
+      clearTimeout(openTimer);
+      stopPing();
+      if (socket === ws) socket = null;
+      if (opened) QT.state.streamReconnects += 1;
+      QT.state.stream = "reconnecting";
+      startPolling();
+      updateTopbar();
+      if (attempt < 1) {
+        wsRetryTimer = setTimeout(() => connectWebSocket(attempt + 1), 1200);
+      } else {
+        connectSse();
+      }
+    };
+  }
+
+  function connectSse() {
+    clearTimeout(wsRetryTimer);
+    if (socket) { try { socket.close(); } catch (e) {} socket = null; }
+    if (eventSource) { eventSource.close(); eventSource = null; }
+    QT.state.transport = "sse";
+    QT.state.stream = "connecting";
+    updateTopbar();
+    try {
+      const gen = ++liveGeneration;
+      const query = QT.state.streamSeq != null ? "?since=" + encodeURIComponent(QT.state.streamSeq) : "";
+      eventSource = new EventSource("/api/v1/stream" + query);
       eventSource.onopen = () => {
+        if (gen !== liveGeneration) return;
         QT.state.stream = "live";
         QT.state.apiOnline = true;
+        QT.state.auth.offline = false;
+        stopPolling();
         updateTopbar();
+        if (QT.state.page !== "market") render();
       };
       eventSource.onmessage = (ev) => {
-        try {
-          const snap = JSON.parse(ev.data);
-          QT.state.snapshot = snap;
-          QT.state.apiOnline = true;
-          QT.state.auth.offline = false;
-          QT.state.stream = "live";
-          QT.state.lastRefresh = new Date();
-          applyLiveSnapshot();
-        } catch (e) { /* ignore malformed frame */ }
+        if (gen !== liveGeneration) return;
+        try { handleFrame(JSON.parse(ev.data), "sse"); } catch (e) { /* ignore malformed frame */ }
       };
       eventSource.onerror = () => {
-        QT.state.stream = "offline";
-        if (eventSource) { eventSource.close(); eventSource = null; }
+        if (gen !== liveGeneration) return;
+        const wasLive = QT.state.stream === "live";
+        if (wasLive) QT.state.streamReconnects += 1;
+        QT.state.stream = "reconnecting";
         updateTopbar();
         startPolling();
+        clearTimeout(fallbackTimer);
+        fallbackTimer = setTimeout(() => {
+          if (QT.state.stream === "live") return;
+          if (eventSource) { eventSource.close(); eventSource = null; }
+          if (window.WebSocket && new URLSearchParams(location.search).get("no_ws") !== "1") connectWebSocket(1);
+          else connectSse();
+        }, 6000);
       };
     } catch (e) {
       QT.state.stream = "offline";
+      startPolling();
     }
+  }
+
+  function stopLive() {
+    liveGeneration += 1;
+    clearTimeout(wsRetryTimer);
+    clearTimeout(fallbackTimer);
+    stopPing();
+    if (socket) { try { socket.close(); } catch (e) {} socket = null; }
+    if (eventSource) { eventSource.close(); eventSource = null; }
+    QT.state.stream = "off";
+  }
+
+  function startPing() {
+    stopPing();
+    const ping = () => {
+      if (socket && socket.readyState === 1) {
+        try { socket.send(JSON.stringify({ action: "ping", ts: Date.now() })); } catch (e) { /* ignore */ }
+      }
+    };
+    ping();
+    pingTimer = setInterval(ping, 10000);
+  }
+
+  function stopPing() {
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+  }
+
+  function handleFrame(env, transport) {
+    if (!env || !env.type) return;
+    if (env.type === "pong") {
+      if (typeof env.echo === "number") QT.state.wsLatencyMs = Math.max(0, Date.now() - env.echo);
+      return;
+    }
+    if (env.type === "hello") {
+      if (env.seq != null) QT.state.streamSeq = env.seq;
+      if (env.revision != null) QT.state.streamRevision = env.revision;
+      return;
+    }
+    if (env.type === "snapshot") {
+      QT.state.snapshot = env.data;
+    } else if (env.type === "delta") {
+      if (QT.state.streamSeq != null && env.seq !== QT.state.streamSeq + 1) {
+        resyncLive();
+        return;
+      }
+      mergeDelta(env.data);
+    } else {
+      return;
+    }
+    QT.state.streamSeq = env.seq;
+    QT.state.streamRevision = env.revision;
+    QT.state.transport = transport || QT.state.transport;
+    QT.state.stream = "live";
+    QT.state.apiOnline = true;
+    QT.state.auth.offline = false;
+    QT.state.lastRefresh = new Date();
+    clearTimeout(fallbackTimer);
+    applyLiveSnapshot();
+  }
+
+  function mergeDelta(data) {
+    const snap = QT.state.snapshot;
+    if (!snap || !data) return;
+    Object.keys(data).forEach((key) => {
+      if (key === "meta") snap.meta = Object.assign({}, snap.meta, data.meta);
+      else snap[key] = data[key];
+    });
+  }
+
+  function resyncLive() {
+    if (socket && socket.readyState === 1) {
+      try { socket.send(JSON.stringify({ action: "resync", since: QT.state.streamSeq })); } catch (e) { connectSse(); }
+      return;
+    }
+    if (eventSource) { eventSource.close(); eventSource = null; connectSse(); return; }
+    refresh(true);
   }
 
   function applyLiveSnapshot() {
@@ -546,6 +731,15 @@
     }
     render();
   }
+
+  function restartLive() {
+    stopLive();
+    QT.state.transport = "";
+    QT.state.stream = "connecting";
+    connectLive();
+  }
+
+  QT.realtime = { label: streamLabel, transport: transportLabel, stop: stopLive, restart: restartLive };
 
   function submitOrder() {
     const p = QT.state.lastPreview;
@@ -734,6 +928,7 @@
         render();
         return;
       }
+      if (action === "reconnect-live") { QT.realtime.restart(); QT.ui.toast("正在重新连接实时通道", "info"); return; }
       if (action === "logout") { logoutSession(); return; }
       if (action === "show-auth") {
         if (!QT.state.auth.user) showLogin();
@@ -886,7 +1081,7 @@
     QT.state.loading = true;
     route();
     await loadSnapshot();
-    connectStream();
+    connectLive();
     startPolling();
     if (QT.state.page === "market") loadCandles();
   }

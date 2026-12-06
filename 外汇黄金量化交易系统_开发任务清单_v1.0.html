@@ -369,17 +369,18 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">10</b> 已实现</span>
-    <span><b id="implPartial">10</b> 部分</span>
+    <span><b id="implDone">11</b> 已实现</span>
+    <span><b id="implPartial">9</b> 部分</span>
     <span><b id="implTodo">104</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.7.0 · Iteration 7）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
-    SSE、改单/部分平仓、移动端应急、SQLite 持久化、追加式审计、系统业务流已完成。
-    <b>T9A.2 生产级认证</b>（PBKDF2 密码哈希 + JWT + TOTP + 限流 + 会话过期 + RBAC）已完成。
-    WebSocket、规范化交易表、双人复核、Playwright e2e 待后续迭代。
+    <b>当前实现进度（v0.8.0 · Iteration 8）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    改单/部分平仓、移动端应急、SQLite 持久化、追加式审计、系统业务流已完成。
+    <b>T9A.2 生产级认证</b>（PBKDF2 + JWT + TOTP + 限流 + 会话过期 + RBAC）与
+    <b>T9A.3 实时通道</b>（WebSocket 优先 + SSE 兜底 + snapshot/delta/seq + 补帧 + 背压）已完成。
+    规范化交易表、双人复核、Playwright e2e 待后续迭代。
     详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
   </div>
 </header>
@@ -704,7 +705,7 @@ const EPICS = [
     tasks:[
       {id:"T9A.1",title:"控制台技术选型与设计系统",desc:"React + TS + Vite、图表库、深色主题、组件库、路由与状态管理。",acc:"设计 token 与组件库可运行；路由骨架覆盖 9 个页面。",dep:"T0.2",est:2,p:"P0",impl:"partial"},
       {id:"T9A.2",title:"认证、角色与权限",desc:"JWT + RBAC + TOTP；交易员/风控/研发/运维/管理层五类角色；交易模式解锁。",acc:"权限矩阵测试通过；越权访问被拒绝并审计；交易需 2FA。",dep:"T9A.1",est:3,p:"P0",impl:"done"},
-      {id:"T9A.3",title:"实时数据通道",desc:"WebSocket + SSE 兜底；snapshot + delta + sequence；断线重连与背压。",acc:"行情端到端小于 1 秒；断线 5 秒内恢复且状态一致。",dep:"T9A.1",est:4,p:"P0",impl:"partial"},
+      {id:"T9A.3",title:"实时数据通道",desc:"WebSocket + SSE 兜底；snapshot + delta + sequence；断线重连与背压。",acc:"行情端到端小于 1 秒；断线 5 秒内恢复且状态一致。",dep:"T9A.1",est:4,p:"P0",impl:"done"},
       {id:"T9A.4",title:"总览驾驶舱",desc:"净值、日盈亏、回撤、风险占用、持仓、策略状态、告警一屏总览。",acc:"首屏 P95 小于 2 秒；关键数字可下钻到明细。",dep:"T9A.3",est:4,p:"P0",impl:"done"},
       {id:"T9A.5",title:"行情、图表与指标",desc:"四品种自选、多周期 K 线、EMA/ATR/BB/ADX、点差、交易时段、新闻倒计时。",acc:"切换品种小于 300 ms；指标与后端计算一致。",dep:"T9A.3",est:5,p:"P0",impl:"partial"},
       {id:"T9A.6",title:"账户、持仓与风险视图",desc:"余额/权益/保证金/杠杆、持仓明细、净敞口、相关性热力图、风险预算。",acc:"与 MT5/后端对账一致；风险桶可视化准确。",dep:"T9A.4",est:3,p:"P0",impl:"done"},
