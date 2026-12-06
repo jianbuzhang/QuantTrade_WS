@@ -7,14 +7,14 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.12.0 · Iteration 12）
+## 当前版本（v0.13.0 · Iteration 13）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
 - 手动下单：预览 → 风控检查 → 二次确认 → 幂等提交 → 持仓 → 审计
-- 策略启停、平仓、一键全平、Kill Switch、告警确认
+- 策略启停、平仓、一键全平、Kill Switch 双人复核、告警确认
 - 深色/浅色主题、离线演示、CSV 审计导出
-- 两步登录（密码 + TOTP）与 TOTP 交易解锁；演示账号 trader/risk/viewer，默认只读
+- 两步登录（密码 + TOTP）与 TOTP 交易解锁；演示账号 trader/risk/approver/viewer，默认只读
 - SSE 1.5s 实时快照 + 轮询兜底；改单、部分平仓、移动端应急平仓
 - SQLite 状态/审计持久化，重启恢复；设置页查看存储状态
 - 审计生产化：actor/IP/before/after、HMAC 哈希链、完整性校验、实体回放、CSV 导出

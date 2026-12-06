@@ -124,6 +124,24 @@ def _row_to_audit(row: tuple[Any, ...]) -> dict[str, Any]:
     }
 
 
+def _row_to_approval(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": row[0],
+        "action": row[1],
+        "reason": row[2],
+        "payload": _load(row[3]),
+        "requested_by": row[4],
+        "requested_at": row[5],
+        "expires_at": row[6],
+        "status": row[7],
+        "decided_by": row[8],
+        "decided_at": row[9],
+        "executed_at": row[10],
+        "result": _load(row[11]),
+        "audit_id": row[12],
+    }
+
+
 class StateStore:
     def __init__(self, path: str | Path | None = None) -> None:
         configured = path or os.environ.get("QT_DB_PATH")
@@ -218,6 +236,22 @@ class StateStore:
                 "audit_id TEXT)"
             )
             conn.execute(
+                "CREATE TABLE IF NOT EXISTS approval_requests ("
+                "id TEXT PRIMARY KEY, "
+                "action TEXT NOT NULL, "
+                "reason TEXT, "
+                "payload TEXT, "
+                "requested_by TEXT NOT NULL, "
+                "requested_at TEXT NOT NULL, "
+                "expires_at TEXT NOT NULL, "
+                "status TEXT NOT NULL, "
+                "decided_by TEXT, "
+                "decided_at TEXT, "
+                "executed_at TEXT, "
+                "result TEXT, "
+                "audit_id TEXT)"
+            )
+            conn.execute(
                 "CREATE TABLE IF NOT EXISTS trade_positions ("
                 "id TEXT PRIMARY KEY, "
                 "order_id TEXT, "
@@ -243,6 +277,13 @@ class StateStore:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_fills_ts ON trade_fills(ts DESC)")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_positions_status ON trade_positions(status)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_approvals_status ON approval_requests(status)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_approvals_requested "
+                "ON approval_requests(requested_at DESC)"
             )
             self._audit_key(conn)
         self._backfill_chain()
@@ -962,6 +1003,92 @@ class StateStore:
             "positions_checked": len(positions),
             "diffs": diffs[:20],
         }
+
+    # ------------------------------------------------------------- approvals
+    def create_approval(self, entry: dict[str, Any]) -> dict[str, Any]:
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO approval_requests "
+                "(id, action, reason, payload, requested_by, requested_at, expires_at, status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    entry.get("id"),
+                    entry.get("action"),
+                    entry.get("reason"),
+                    _dump(entry.get("payload")),
+                    entry.get("requested_by"),
+                    entry.get("requested_at"),
+                    entry.get("expires_at"),
+                    entry.get("status") or "PENDING",
+                ),
+            )
+        return self.get_approval(str(entry.get("id"))) or dict(entry)
+
+    def get_approval(self, approval_id: str) -> dict[str, Any] | None:
+        with self.lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, action, reason, payload, requested_by, requested_at, expires_at, "
+                "status, decided_by, decided_at, executed_at, result, audit_id "
+                "FROM approval_requests WHERE id = ?",
+                (approval_id,),
+            ).fetchone()
+        return _row_to_approval(row) if row else None
+
+    def clear_approvals(self) -> None:
+        with self.lock, self._connect() as conn:
+            conn.execute("DELETE FROM approval_requests")
+
+    def list_approvals(self, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 200))
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE approval_requests SET status = 'EXPIRED' "
+                "WHERE status = 'PENDING' AND expires_at < ?",
+                (_now(),),
+            )
+            if status and status != "all":
+                rows = conn.execute(
+                    "SELECT id, action, reason, payload, requested_by, requested_at, expires_at, "
+                    "status, decided_by, decided_at, executed_at, result, audit_id "
+                    "FROM approval_requests WHERE status = ? "
+                    "ORDER BY requested_at DESC LIMIT ?",
+                    (status, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, action, reason, payload, requested_by, requested_at, expires_at, "
+                    "status, decided_by, decided_at, executed_at, result, audit_id "
+                    "FROM approval_requests ORDER BY requested_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        return [_row_to_approval(row) for row in rows]
+
+    def update_approval(
+        self,
+        approval_id: str,
+        *,
+        status: str,
+        decided_by: str | None = None,
+        result: dict[str, Any] | None = None,
+        audit_id: str | None = None,
+        executed: bool = False,
+    ) -> dict[str, Any] | None:
+        stamp = _now()
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE approval_requests SET status = ?, decided_by = ?, decided_at = ?, "
+                "executed_at = ?, result = ?, audit_id = ? WHERE id = ?",
+                (
+                    status,
+                    decided_by,
+                    stamp,
+                    stamp if executed else None,
+                    _dump(result),
+                    audit_id,
+                    approval_id,
+                ),
+            )
+        return self.get_approval(approval_id)
 
     # ------------------------------------------------------------- stats
     def stats(self) -> dict[str, Any]:

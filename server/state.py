@@ -50,6 +50,7 @@ class TradingState:
         self.market = MarketSimulator()
         self.started_at = time.time()
         self.revision = 0
+        self._approvals: list[dict[str, Any]] = []
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -332,6 +333,8 @@ class TradingState:
             self._audit("STRATEGY_PAUSE", "S3", "均值回归进入观察，自动降权 50%")
             if self.store:
                 self.store.reset_ledger(self.orders, self.positions)
+                self.store.clear_approvals()
+            self._approvals = []
             self._persist()
             return self.snapshot()
 
@@ -498,6 +501,168 @@ class TradingState:
                 ]
             )
         return buffer.getvalue()
+
+    # ------------------------------------------------------------- approvals
+    def _approval_list(self, limit: int = 20) -> list[dict[str, Any]]:
+        if self.store:
+            return self.store.list_approvals(limit=limit)
+        return sorted(self._approvals, key=lambda a: a.get("requested_at", ""), reverse=True)[
+            :limit
+        ]
+
+    def list_approvals(self, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        items = self._approval_list(limit)
+        if status and status != "all":
+            items = [item for item in items if item.get("status") == status]
+        return items
+
+    def _approval_get(self, approval_id: str) -> dict[str, Any] | None:
+        if self.store:
+            return self.store.get_approval(approval_id)
+        return next((dict(a) for a in self._approvals if a.get("id") == approval_id), None)
+
+    def _approval_save(self, approval: dict[str, Any]) -> dict[str, Any]:
+        if self.store:
+            return self.store.create_approval(approval)
+        self._approvals.insert(0, dict(approval))
+        self._approvals = self._approvals[:100]
+        return dict(approval)
+
+    def _approval_update(self, approval: dict[str, Any]) -> dict[str, Any]:
+        if self.store:
+            updated = self.store.update_approval(
+                str(approval["id"]),
+                status=str(approval["status"]),
+                decided_by=approval.get("decided_by"),
+                result=approval.get("result"),
+                audit_id=approval.get("audit_id"),
+                executed=bool(approval.get("executed_at")),
+            )
+            return updated or approval
+        for index, item in enumerate(self._approvals):
+            if item.get("id") == approval["id"]:
+                self._approvals[index] = dict(approval)
+                break
+        return dict(approval)
+
+    def request_approval(self, action: str, reason: str, actor: str) -> dict[str, Any]:
+        """Create a pending high-risk approval request. Execution needs a second user."""
+        action = action.upper()
+        if action != "KILL_SWITCH":
+            raise ValueError(f"不支持的高风险操作：{action}")
+        with self.lock:
+            if any(
+                item.get("action") == action and item.get("status") == "PENDING"
+                for item in self._approval_list(100)
+            ):
+                raise ValueError("已有待复核的 Kill Switch 申请")
+            now = datetime.now(UTC)
+            approval = {
+                "id": f"APR-{uuid.uuid4().hex[:10].upper()}",
+                "action": action,
+                "reason": reason or "manual kill switch",
+                "payload": {"confirm": "KILL"},
+                "requested_by": actor,
+                "requested_at": now.isoformat(timespec="seconds"),
+                "expires_at": (now + timedelta(minutes=10)).isoformat(timespec="seconds"),
+                "status": "PENDING",
+                "decided_by": None,
+                "decided_at": None,
+                "executed_at": None,
+                "result": None,
+                "audit_id": None,
+            }
+            approval = self._approval_save(approval)
+            audit_id = self._audit(
+                "APPROVAL_REQUESTED",
+                str(approval["id"]),
+                f"{actor} 申请 Kill Switch，等待第二人复核（{reason or '未填写原因'}）",
+                before=None,
+                after={"action": action, "status": "PENDING", "expires_at": approval["expires_at"]},
+            )
+            approval["audit_id"] = audit_id
+            if self.store:
+                self._approval_update(approval)
+            self._persist()
+            return approval
+
+    def approve_approval(self, approval_id: str, actor: str, note: str = "") -> dict[str, Any]:
+        with self.lock:
+            approval = self._approval_get(approval_id)
+            if not approval:
+                raise KeyError(f"approval not found: {approval_id}")
+            status = approval.get("status")
+            if status == "EXPIRED" or str(approval.get("expires_at", "")) < _utc():
+                approval["status"] = "EXPIRED"
+                approval["decided_by"] = actor
+                approval["decided_at"] = _utc()
+                self._approval_update(approval)
+                self._persist()
+                raise ValueError("复核申请已过期，请重新申请")
+            if status != "PENDING":
+                raise ValueError(f"申请状态为 {status}，不能复核")
+            if approval.get("requested_by") == actor:
+                raise ValueError("申请人不能复核自己的请求，需要第二名复核人")
+            result = self.kill_switch(
+                "KILL", f"双人复核通过：{note or approval.get('reason') or ''}"
+            )
+            approval.update(
+                {
+                    "status": "EXECUTED",
+                    "decided_by": actor,
+                    "decided_at": _utc(),
+                    "executed_at": _utc(),
+                    "result": {
+                        "kill_switch": True,
+                        "closed": result.get("closed", 0),
+                        "realized": result.get("realized", 0),
+                    },
+                }
+            )
+            audit_id = self._audit(
+                "APPROVAL_APPROVED",
+                approval_id,
+                f"{actor} 复核通过并执行 Kill Switch（申请人 {approval.get('requested_by')}）",
+                before={"status": "PENDING", "requested_by": approval.get("requested_by")},
+                after={
+                    "status": "EXECUTED",
+                    "decided_by": actor,
+                    "closed": result.get("closed", 0),
+                },
+            )
+            approval["audit_id"] = audit_id
+            approval = self._approval_update(approval)
+            self._persist()
+            return approval
+
+    def reject_approval(self, approval_id: str, actor: str, reason: str = "") -> dict[str, Any]:
+        with self.lock:
+            approval = self._approval_get(approval_id)
+            if not approval:
+                raise KeyError(f"approval not found: {approval_id}")
+            if approval.get("status") != "PENDING":
+                raise ValueError(f"申请状态为 {approval.get('status')}，不能驳回")
+            if approval.get("requested_by") == actor:
+                raise ValueError("申请人不能复核自己的请求")
+            approval.update(
+                {
+                    "status": "REJECTED",
+                    "decided_by": actor,
+                    "decided_at": _utc(),
+                    "result": {"reason": reason or "rejected"},
+                }
+            )
+            audit_id = self._audit(
+                "APPROVAL_REJECTED",
+                approval_id,
+                f"{actor} 驳回 Kill Switch 申请（{reason or '未填写原因'}）",
+                before={"status": "PENDING", "requested_by": approval.get("requested_by")},
+                after={"status": "REJECTED", "decided_by": actor},
+            )
+            approval["audit_id"] = audit_id
+            approval = self._approval_update(approval)
+            self._persist()
+            return approval
 
     # ------------------------------------------------------------- trade ledger
     def ledger_summary(self) -> dict[str, Any]:
@@ -875,6 +1040,11 @@ class TradingState:
                     "detail": "orders / order_events / fills / positions + 对账",
                 },
                 {
+                    "name": "双人复核",
+                    "status": "ready",
+                    "detail": "Kill Switch 申请 → 第二人复核 → 执行 + 审批记录",
+                },
+                {
                     "name": "系统业务流",
                     "status": "ready",
                     "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转",
@@ -912,6 +1082,13 @@ class TradingState:
                 {"method": "GET", "path": "/api/v1/ledger/verify", "desc": "账本与快照对账"},
                 {"method": "GET", "path": "/api/v1/ledger/fills", "desc": "成交流水"},
                 {"method": "GET", "path": "/api/v1/ledger/positions", "desc": "持仓账本"},
+                {"method": "POST", "path": "/api/v1/approvals", "desc": "申请 Kill Switch 复核"},
+                {
+                    "method": "POST",
+                    "path": "/api/v1/approvals/{id}/approve",
+                    "desc": "第二人复核并执行",
+                },
+                {"method": "POST", "path": "/api/v1/approvals/{id}/reject", "desc": "驳回申请"},
                 {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
                 {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
                 {"method": "GET", "path": "/docs", "desc": "Swagger UI"},
@@ -965,6 +1142,7 @@ class TradingState:
                 "audit": [dict(a) for a in self.audit[:60]],
                 "risk_events": [dict(r) for r in self.risk_events[:30]],
                 "system": self._system(),
+                "approvals": self._approval_list(20),
                 "equity_curve": self._equity_curve(account["equity"]),
             }
 

@@ -232,6 +232,25 @@
       () => request("/risk/kill-switch", { method: "POST", body: JSON.stringify({ confirm, reason }) }),
       () => QTMock.killSwitch(confirm, reason)
     ),
+    requestApproval: (payload) => withFallback(
+      () => request("/approvals", { method: "POST", body: JSON.stringify(payload) }),
+      () => ({ approval: { id: "APR-OFFLINE", action: payload.action || "KILL_SWITCH", status: "PENDING", requested_by: "offline", reason: payload.reason || "" }, message: "离线演示：已创建复核申请" })
+    ),
+    approvals: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/approvals" + (qs ? "?" + qs : "")),
+        () => ({ items: [] })
+      );
+    },
+    approveApproval: (id, payload) => withFallback(
+      () => request("/approvals/" + encodeURIComponent(id) + "/approve", { method: "POST", body: JSON.stringify(payload) }),
+      () => ({ approval: { id: id, status: "EXECUTED", decided_by: "offline" }, message: "离线演示：已复核执行", result: QTMock.killSwitch("KILL", "offline approval") })
+    ),
+    rejectApproval: (id, payload) => withFallback(
+      () => request("/approvals/" + encodeURIComponent(id) + "/reject", { method: "POST", body: JSON.stringify(payload) }),
+      () => ({ approval: { id: id, status: "REJECTED" }, message: "离线演示：已驳回" })
+    ),
     ackAlert: (id) => withFallback(
       () => request("/alerts/" + encodeURIComponent(id) + "/ack", { method: "POST" }),
       () => QTMock.ackAlert(id)

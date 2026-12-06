@@ -515,6 +515,27 @@
   function risk(s) {
     const r = s.risk, a = s.account;
     const lim = r.limits, u = r.usage;
+    const approvals = s.approvals || [];
+    const pending = approvals.find(x => x.status === "PENDING");
+    const canApprove = QT.auth.canApprove();
+    const myPending = !!(pending && QT.state.auth.user && pending.requested_by !== QT.state.auth.user);
+    const approvalStatus = { PENDING: ["待复核", "warn"], EXECUTED: ["已执行", "ok"], REJECTED: ["已驳回", "danger"], EXPIRED: ["已过期", "muted"] };
+    const killButton = r.kill_switch
+      ? '<button class="btn danger" disabled>Kill Switch 已触发</button>'
+      : pending && canApprove && myPending
+        ? '<button class="btn danger" data-action="approval-approve" data-id="' + F.esc(pending.id) + '">复核并执行</button>'
+        : pending
+          ? '<button class="btn danger" disabled title="等待第二人复核">等待复核 · ' + F.esc(pending.requested_by) + '</button>'
+          : '<button class="btn danger" data-action="kill-switch" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "提交复核申请" : "需要 risk 角色") + '">' + (QT.auth.canRisk() ? "申请 Kill Switch（需复核）" : "需 risk 申请 + approver 复核") + '</button>';
+    const approvalRows = approvals.length
+      ? approvals.map(x => {
+          const st = approvalStatus[x.status] || [x.status, "muted"];
+          const canReview = x.status === "PENDING" && canApprove && QT.state.auth.user && x.requested_by !== QT.state.auth.user;
+          return "<tr><td class=\"small mono\">" + F.ts(x.requested_at) + "</td><td><b>" + F.esc(x.action) + "</b><br><span class=\"small muted\">" + F.esc(x.reason || "—") + "</span></td><td>" + badge(st[0], st[1]) + "</td><td class=\"small\">" + F.esc(x.requested_by) + "</td><td class=\"small\">" + F.esc(x.decided_by || "—") + "</td><td class=\"small\">" + (x.result && x.result.closed != null ? "平仓 " + x.result.closed + " 笔" : "—") + "</td><td>" +
+            (canReview ? '<button class="btn tiny danger-ghost" data-action="approval-approve" data-id="' + F.esc(x.id) + '">通过</button><button class="btn tiny ghost" data-action="approval-reject" data-id="' + F.esc(x.id) + '">驳回</button>' : x.status === "PENDING" ? '<span class="small muted">等待他人复核</span>' : "") +
+            "</td></tr>";
+        }).join("")
+      : '<tr><td colspan="7" class="empty">暂无复核记录</td></tr>';
     return '<div class="kpi-grid">' +
         kpi("风险占用", F.pct(u.risk_used_pct, 0), "综合日亏/保证金/回撤/风险桶", u.risk_used_pct > 70 ? "warn" : "good") +
         kpi("风险桶", F.pct(u.risk_bucket_pct), "上限 " + F.pct(lim.correlation_bucket_pct)) +
@@ -530,10 +551,11 @@
           gauge("风险桶", u.risk_bucket_pct / lim.correlation_bucket_pct * 100, F.pct(u.risk_bucket_pct) + " / " + F.pct(lim.correlation_bucket_pct)) +
           gauge("保证金", u.margin_used_pct, F.pct(u.margin_used_pct)) +
         "</div>", "", "col-7") +
-        card("Kill Switch", '<div class="kill-card ' + (r.kill_switch ? "active" : "") + '">' +
+        card("Kill Switch · 双人复核", '<div class="kill-card ' + (r.kill_switch ? "active" : "") + '">' +
           '<div class="kill-status">' + (r.kill_switch ? "已触发 · 策略停止 · 持仓已清空" : "未触发") + "</div>" +
-          '<p>触发后立即停止所有策略、平掉全部持仓、写入 P0 告警与风险事件。需要输入 KILL 二次确认。</p>' +
-          '<button class="btn danger" data-action="kill-switch" ' + (r.kill_switch ? "disabled" : "") + ' title="' + (QT.auth.canRisk() ? "触发 Kill Switch" : "需要登录并切换为 risk 风控角色") + '">' + (r.kill_switch ? "Kill Switch 已触发" : QT.auth.canRisk() ? "触发 Kill Switch" : "需风控角色解锁") + "</button>" +
+          '<p>触发后立即停止所有策略、平掉全部持仓、写入 P0 告警与风险事件。</p>' +
+          '<div class="note" style="margin:8px 0">流程：risk 提交申请 → 第二人（approver / 已解锁 risk）输入 TOTP 与 APPROVE 复核 → 执行。申请人不能复核自己的请求。</div>' +
+          killButton +
           (r.kill_switch ? '<button class="btn ghost" data-action="reset-demo">重置演示数据</button>' : "") +
         "</div>", "", "col-5") +
       "</div>" +
@@ -552,7 +574,8 @@
         card("风险事件", '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>规则</th><th>决策</th><th>说明</th></tr></thead><tbody>' +
           s.risk_events.map(e => "<tr><td class=\"small\">" + F.ts(e.ts) + "</td><td>" + F.esc(e.rule) + "</td><td>" + badge(e.decision, e.decision === "pass" ? "ok" : e.decision === "warn" ? "warn" : "danger") + "</td><td class=\"small\">" + F.esc(e.detail) + "</td></tr>").join("") +
         "</tbody></table></div>", "", "col-7") +
-      "</div>";
+      "</div>" +
+      card("复核记录（双人复核）", '<div class="table-wrap"><table class="table"><thead><tr><th>申请时间</th><th>操作 / 原因</th><th>状态</th><th>申请人</th><th>复核人</th><th>结果</th><th>操作</th></tr></thead><tbody>' + approvalRows + "</tbody></table></div>", "");
   }
 
   // ------------------------------------------------------------------ connectivity
@@ -586,7 +609,7 @@
     const pending = data.loading || !data.loaded;
     const start = total ? data.offset + 1 : 0;
     const end = Math.min(data.offset + data.limit, total);
-    const actions = ["all", "ORDER", "POSITION", "STRATEGY", "KILL", "ALERT", "DEMO", "SESSION"];
+    const actions = ["all", "ORDER", "POSITION", "STRATEGY", "KILL", "ALERT", "APPROVAL", "DEMO", "SESSION"];
     const options = actions.map(x => '<option value="' + x + '" ' + (f.action === x ? "selected" : "") + ">" + (x === "all" ? "全部动作" : x) + "</option>").join("");
     const table = pending && !rows.length
       ? '<div class="empty">正在加载审计事件…</div>'

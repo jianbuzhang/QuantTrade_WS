@@ -180,9 +180,20 @@ class AuthService:
             session.last_seen = time.time()
             return session
 
+    def verify_step_up(self, session: Session, code: str, ip: str = "") -> None:
+        """Verify a fresh TOTP for a high-risk action without changing trade unlock."""
+        user = self._user(session.username)
+        if not user:
+            raise AuthError("用户不存在")
+        self._check_rate(session.username, ip, "totp")
+        if not verify_totp(str(user.get("totp_secret", "")), code):
+            self._record_failure(session.username, ip, "totp")
+            raise AuthError("动态码错误或已过期")
+        self._clear_failures(session.username, ip, "totp")
+
     def unlock(self, session: Session, code: str, ip: str = "") -> Session:
-        if session.role == "viewer":
-            raise AuthError("viewer 为只读角色，不能解锁交易")
+        if session.role not in ("trader", "risk"):
+            raise AuthError("仅交易员/风控角色可解锁交易")
         user = self._user(session.username)
         if not user:
             raise AuthError("用户不存在")

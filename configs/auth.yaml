@@ -23,3 +23,8 @@ users:
     role: viewer
     password_hash: pbkdf2_sha256$260000$8ad43fded7c7cd1b8a29624306870605$4b0f1c44df64c94a215bb44ec008feb6e70274e355b08a17eefc7a8b9f1009a2
     totp_secret: TSBQWFEM3WRO3J3NHKSU3DSBZQPQH3K6
+  approver:
+    name: Demo Approver
+    role: approver
+    password_hash: pbkdf2_sha256$260000$0ac38474c91ccff45d8ace60f4f21a4a$2bbe5254d46e8df10d81b1520c10cb8ab11f96cf135b4eb6d6a42fb87782d392
+    totp_secret: ILFM73WK3GCHXHNMVXX5W5TGTBYNQBYX

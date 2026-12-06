@@ -47,7 +47,8 @@ async function resetDemo() {
 }
 
 async function uiLogin(page, request, username = "trader", options = {}) {
-  const unlock = options.unlock !== false && username !== "viewer";
+  const needsUnlock = username === "trader" || username === "risk";
+  const unlock = needsUnlock && options.unlock !== false;
   await page.locator("#authBtn").click();
   await expect(page.locator("#loginUser")).toBeVisible();
   await page.locator("#loginUser").fill(username);

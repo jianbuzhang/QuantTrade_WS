@@ -301,9 +301,43 @@ def main() -> int:
         risk_token = risk_login["token"]
         status, risk_demo2 = call("/api/v1/auth/totp-preview?username=risk")
         call("/api/v1/auth/unlock", "POST", {"code": risk_demo2["code"]}, risk_token)
+
+        # Dual approval: risk requests, approver reviews with a fresh TOTP.
+        status, created = call(
+            "/api/v1/approvals",
+            "POST",
+            {"action": "KILL_SWITCH", "confirm": "KILL", "reason": "smoke dual approval"},
+            risk_token,
+        )
+        assert status == 202 and created["approval"]["status"] == "PENDING"
+        approval_id = created["approval"]["id"]
+
+        status, appr_challenge = call(
+            "/api/v1/auth/login", "POST", {"username": "approver", "password": "demo1234"}
+        )
+        status, appr_demo = call("/api/v1/auth/totp-preview?username=approver")
+        status, appr_login = call(
+            "/api/v1/auth/totp",
+            "POST",
+            {"pre_token": appr_challenge["pre_token"], "code": appr_demo["code"]},
+        )
+        approver_token = appr_login["token"]
+        status, appr_code = call("/api/v1/auth/totp-preview?username=approver")
+        status, approved = call(
+            f"/api/v1/approvals/{approval_id}/approve",
+            "POST",
+            {"confirm": "APPROVE", "code": appr_code["code"], "reason": "smoke review"},
+            approver_token,
+        )
+        assert status == 200 and approved["approval"]["status"] == "EXECUTED"
+        status, killed = call("/api/v1/snapshot")
+        assert killed["risk"]["kill_switch"] is True
+        assert killed["approvals"][0]["decided_by"] == "approver"
+        print("14. dual approval .....", approval_id, "risk -> approver, kill_switch active")
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("14. reset demo ........ 3 positions restored (risk role)")
+        print("15. reset demo ........ 3 positions restored (risk role)")
 
         print("\nSMOKE TEST PASSED")
         return 0

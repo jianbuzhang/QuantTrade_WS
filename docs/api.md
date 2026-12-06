@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.12.0）
+# QT Console BFF API（v0.13.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -27,7 +27,8 @@ Authorization: Bearer <token>
 | 角色 | 权限 |
 |---|---|
 | `trader` | 下单、撤单、平仓、全平、策略启停/平仓 |
-| `risk` | 交易权限 + Kill Switch + 重置演示 |
+| `risk` | 交易权限 + 申请/复核 Kill Switch + 重置演示 |
+| `approver` | 复核/驳回 Kill Switch 申请；不可交易 |
 | `viewer` | 只读（可确认告警） |
 
 演示账号密码均为 `demo1234`。登录为两步：
@@ -156,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -169,7 +170,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.12.0", "revision": 12, "seq": 42, "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.13.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -488,13 +489,48 @@ CSV 导出（UTF-8 BOM），列：`seq,id,ts,actor,ip,action,entity,detail,reque
 
 ### POST `/risk/kill-switch`
 
-需要登录 + 交易解锁 + `risk` 角色。
+需要登录 + 交易解锁 + `risk` 角色。**不会直接执行**，而是创建双人复核申请（202）。
 
 ```json
 { "confirm": "KILL", "reason": "manual risk review" }
 ```
 
-效果：停止全部策略、平掉全部持仓、写入 P0 告警、写入 `kill_switch` 风险事件与审计。
+响应：
+
+```json
+{
+  "approval": { "id": "APR-…", "status": "PENDING", "requested_by": "risk" },
+  "message": "已创建复核申请，等待第二人批准"
+}
+```
+
+### GET `/approvals`
+
+需要登录。查询复核记录：
+
+```json
+{ "items": [ { "id": "APR-…", "action": "KILL_SWITCH", "status": "PENDING", "requested_by": "risk" } ] }
+```
+
+### POST `/approvals/{id}/approve`
+
+需要 `approver` 角色，或已解锁的 `risk` 角色；申请人不能复核自己的请求。
+
+```json
+{ "confirm": "APPROVE", "code": "123456", "reason": "second-person review" }
+```
+
+- `code` 为复核人当前 TOTP；
+- 成功后执行 Kill Switch，返回 `status: EXECUTED` 与执行结果；
+- 过期/重复/自查返回 `409`。
+
+### POST `/approvals/{id}/reject`
+
+```json
+{ "reason": "insufficient reason" }
+```
+
+驳回后状态为 `REJECTED`，不会执行 Kill Switch。
 
 ### POST `/alerts/{alert_id}/ack`
 

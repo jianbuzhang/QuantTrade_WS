@@ -30,6 +30,9 @@ from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUME
 from .market import MarketSimulator
 from .metrics import HTTP_LATENCY, HTTP_REQUESTS, metrics_payload
 from .models import (
+    ApprovalCreateRequest,
+    ApprovalDecisionRequest,
+    ApprovalRejectRequest,
     ClosePositionRequest,
     KillSwitchRequest,
     LoginRequest,
@@ -143,6 +146,15 @@ def require_risk(session: Session = Depends(require_unlocked)) -> Session:
     if session.role != "risk":
         raise HTTPException(status_code=403, detail="需要风控角色")
     return session
+
+
+def require_approver(session: Session = Depends(get_session)) -> Session:
+    """Approver role, or an unlocked risk user, may perform second-person review."""
+    if session.role == "approver":
+        return session
+    if session.role == "risk" and session.trading_unlocked:
+        return session
+    raise HTTPException(status_code=403, detail="需要 approver 角色或已解锁的 risk 角色")
 
 
 def _client_ip(request: Request) -> str:
@@ -566,12 +578,75 @@ def strategy_action(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/v1/risk/kill-switch", tags=["risk"])
-def kill_switch(payload: KillSwitchRequest, _: Session = Depends(require_risk)):
+@app.post("/api/v1/risk/kill-switch", tags=["risk"], status_code=202)
+def kill_switch(payload: KillSwitchRequest, session: Session = Depends(require_risk)):
+    """Request Kill Switch review. A second user must approve before execution."""
+    if payload.confirm.strip().upper() != "KILL":
+        raise HTTPException(status_code=400, detail="确认文本必须为 KILL")
     try:
-        return STATE.kill_switch(payload.confirm, payload.reason)
+        approval = STATE.request_approval("KILL_SWITCH", payload.reason, session.username)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"approval": approval, "message": "已创建复核申请，等待第二人批准"}
+
+
+@app.post("/api/v1/approvals", tags=["approvals"], status_code=202)
+def create_approval(payload: ApprovalCreateRequest, session: Session = Depends(require_risk)):
+    if payload.confirm.strip().upper() != "KILL":
+        raise HTTPException(status_code=400, detail="确认文本必须为 KILL")
+    try:
+        approval = STATE.request_approval(payload.action, payload.reason, session.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"approval": approval, "message": "已创建复核申请，等待第二人批准"}
+
+
+@app.get("/api/v1/approvals", tags=["approvals"])
+def list_approvals(
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    _: Session = Depends(get_session),
+):
+    return {"items": STATE.list_approvals(status, limit)}
+
+
+@app.post("/api/v1/approvals/{approval_id}/approve", tags=["approvals"])
+def approve_approval(
+    approval_id: str,
+    payload: ApprovalDecisionRequest,
+    request: Request,
+    session: Session = Depends(require_approver),
+):
+    if payload.confirm.strip().upper() != "APPROVE":
+        raise HTTPException(status_code=400, detail="确认文本必须为 APPROVE")
+    try:
+        AUTH_SERVICE.verify_step_up(session, payload.code, _client_ip(request))
+    except RateLimited as exc:
+        raise _rate_limited(exc) from exc
+    except AuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    try:
+        approval = STATE.approve_approval(approval_id, session.username, payload.reason)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"approval": approval, "message": "复核通过并已执行 Kill Switch"}
+
+
+@app.post("/api/v1/approvals/{approval_id}/reject", tags=["approvals"])
+def reject_approval(
+    approval_id: str,
+    payload: ApprovalRejectRequest,
+    session: Session = Depends(require_approver),
+):
+    try:
+        approval = STATE.reject_approval(approval_id, session.username, payload.reason)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"approval": approval, "message": "已驳回复核申请"}
 
 
 @app.post("/api/v1/alerts/{alert_id}/ack", tags=["console"])

@@ -46,6 +46,15 @@ test.describe("认证与权限矩阵", () => {
     await expect(page.locator('[data-action="preview-order"]')).toBeEnabled();
   });
 
+  test("approver 可复核但不可交易", async ({ page, request }) => {
+    await page.goto("/#/risk");
+    await uiLogin(page, request, "approver");
+    await expect(page.locator("#authBadge")).toContainText("approver · 复核");
+    await expect(page.locator('[data-action="kill-switch"]')).toBeDisabled();
+    await page.goto("/#/trade");
+    await expect(page.locator(".readonly-banner")).toBeVisible();
+  });
+
   test("risk 角色可触发 Kill Switch", async ({ page, request }) => {
     await page.goto("/#/risk");
     await uiLogin(page, request, "risk");

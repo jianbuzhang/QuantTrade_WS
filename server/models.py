@@ -69,3 +69,22 @@ class TotpRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     pre_token: str = Field(min_length=20, max_length=2000)
     code: str = Field(min_length=4, max_length=12)
+
+
+class ApprovalCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    action: Literal["KILL_SWITCH"] = "KILL_SWITCH"
+    confirm: str
+    reason: str = Field(default="", max_length=300)
+
+
+class ApprovalDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    confirm: str
+    code: str = Field(min_length=4, max_length=12)
+    reason: str = Field(default="", max_length=300)
+
+
+class ApprovalRejectRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    reason: str = Field(default="", max_length=300)

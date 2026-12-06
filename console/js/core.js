@@ -44,6 +44,10 @@
     canRisk() {
       return QT.state.auth.offline || (QT.state.auth.role === "risk" && QT.state.auth.unlocked);
     },
+    canApprove() {
+      const a = QT.state.auth;
+      return a.role === "approver" || (a.role === "risk" && a.unlocked);
+    },
     isLoggedIn() {
       return !!QT.state.auth.user;
     },
@@ -52,6 +56,7 @@
       if (a.offline) return "离线演示";
       if (!a.user) return "只读";
       if (a.role === "viewer") return "viewer · 只读";
+      if (a.role === "approver") return "approver · 复核";
       return a.role + (a.unlocked ? " · 交易中" : " · 未解锁");
     }
   };

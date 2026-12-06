@@ -61,7 +61,7 @@
       authBadge.className = "pill " + (a.offline ? "warn" : a.unlocked ? "ok" : a.user ? "warn" : "muted");
     }
     if (authBtn) {
-      authBtn.textContent = a.offline ? "本地模式" : !a.user ? "登录" : a.role === "viewer" ? "账户" : !a.unlocked ? "解锁交易" : "账户";
+      authBtn.textContent = a.offline ? "本地模式" : !a.user ? "登录" : (a.role === "viewer" || a.role === "approver") ? "账户" : !a.unlocked ? "解锁交易" : "账户";
       authBtn.disabled = !!a.offline;
       authBtn.title = a.offline ? "离线演示模式，操作仅影响本地" : "登录 / 解锁交易 / 账户";
     }
@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.12.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.13.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -368,10 +368,10 @@
     if (QT.state.auth.offline) { QT.ui.toast("离线演示模式无需登录", "warn"); return; }
     QT.ui.modal({
       title: "登录演示账号",
-      body: '<div class="modal-warn">演示账号：<b>trader / risk / viewer</b>，密码 <b>demo1234</b>。密码通过后需要 TOTP 动态码。</div>' +
+      body: '<div class="modal-warn">演示账号：<b>trader / risk / viewer / approver</b>，密码 <b>demo1234</b>。密码通过后需要 TOTP 动态码。</div>' +
         '<label class="modal-label">用户名</label><input id="loginUser" class="input" value="trader" autocomplete="username">' +
         '<label class="modal-label" style="margin-top:8px">密码</label><input id="loginPass" class="input" type="password" value="demo1234" autocomplete="current-password">' +
-        '<div class="hint" style="margin-top:8px">trader 可下单与干预；risk 可触发 Kill Switch；viewer 只读。生产环境使用真实密码哈希与 TOTP。</div>',
+        '<div class="hint" style="margin-top:8px">trader 可下单；risk 可申请 Kill Switch；approver 负责第二人复核；viewer 只读。生产环境使用真实密码哈希与 TOTP。</div>',
       confirmText: "下一步：动态码",
       onConfirm: async () => {
         const username = (document.getElementById("loginUser") || {}).value || "";
@@ -410,7 +410,7 @@
         setAuthSession(res);
         QT.ui.toast("已登录：" + res.name + "（" + res.role + "）", "success");
         render();
-        if (res.role !== "viewer") setTimeout(showUnlock, 250);
+        if (res.role === "trader" || res.role === "risk") setTimeout(showUnlock, 250);
       }
     });
     bindDemoCode("totpLoginDemo", "totpLoginCode", p.username);
@@ -419,6 +419,7 @@
   function showUnlock() {
     if (!QT.state.auth.user) { showLogin(); return; }
     if (QT.state.auth.role === "viewer") { QT.ui.toast("viewer 为只读角色，不能解锁交易", "warn"); return; }
+    if (QT.state.auth.role === "approver") { QT.ui.toast("approver 无需解锁交易，请直接复核申请", "info"); return; }
     QT.ui.modal({
       title: "解锁交易模式",
       body: '<div class="modal-warn">当前账号：<b>' + F.esc(QT.state.auth.name) + '</b>（' + F.esc(QT.state.auth.role) + '）。解锁后才能提交订单、平仓、启停策略或触发 Kill Switch。</div>' +
@@ -455,7 +456,7 @@
       body: '<div class="confirm-grid">' +
         '<div><span>用户</span><b>' + F.esc(a.name || "—") + '</b></div>' +
         '<div><span>角色</span><b>' + F.esc(a.role || "—") + '</b></div>' +
-        '<div><span>交易模式</span><b>' + (a.unlocked ? "已解锁" : "只读") + '</b></div>' +
+        '<div><span>交易模式</span><b>' + (a.role === "approver" ? "复核角色 · 无需交易解锁" : a.unlocked ? "已解锁" : "只读") + '</b></div>' +
         '<div><span>会话到期</span><b>' + F.esc(exp) + '</b></div>' +
         '</div><div class="note">所有交易与干预操作都会写入审计日志。退出后恢复只读，JWT 会话立即失效。</div>',
       confirmText: "退出登录",
@@ -873,16 +874,79 @@
     });
   }
 
-  function killSwitch() {
-    confirmModal("触发 Kill Switch",
-      '<div class="modal-warn">这会立即停止所有策略、平掉全部持仓，并写入 P0 告警与风险事件。</div>' +
-      '<label class="modal-label">原因（可选）</label><input id="killReason" class="input" placeholder="例如：异常行情 / 经纪商断线 / 人工复核">',
-      "触发 Kill Switch", true, "KILL", async () => {
+  function requestKillSwitch() {
+    QT.ui.modal({
+      title: "申请 Kill Switch 复核",
+      danger: true,
+      body: '<div class="modal-warn">Kill Switch 会停止所有策略、平掉全部持仓。提交后需由 <b>第二名</b> approver/risk 用户复核，申请 10 分钟内有效。</div>' +
+        '<label class="modal-label">申请原因</label><input id="killReason" class="input" placeholder="例如：异常行情 / 经纪商断线 / 人工复核">' +
+        '<div class="hint" style="margin-top:8px">申请人不能复核自己的请求；复核时需要 APPROVE 确认与 TOTP 动态码。</div>',
+      confirmText: "提交复核申请",
+      requireText: "KILL",
+      onConfirm: async () => {
         const reason = (document.getElementById("killReason") || {}).value || "console manual kill switch";
-        const r = await QTApi.killSwitch("KILL", reason);
-        QT.ui.toast("Kill Switch 已触发，平仓 " + r.closed + " 笔", "warn");
+        const r = await QTApi.requestApproval({ action: "KILL_SWITCH", confirm: "KILL", reason: reason });
+        QT.ui.toast("已创建复核申请 " + r.approval.id + "，等待第二人批准", "warn");
         await loadSnapshot();
-      });
+      }
+    });
+  }
+
+  function approveApproval(id) {
+    const s = QT.state.snapshot;
+    const item = s && (s.approvals || []).find(x => x.id === id);
+    if (!item) { QT.ui.toast("未找到复核申请", "warn"); return; }
+    QT.ui.modal({
+      title: "复核并执行 Kill Switch",
+      danger: true,
+      body: '<div class="modal-warn">申请人 <b>' + F.esc(item.requested_by) + '</b>；原因：' + F.esc(item.reason || "—") + '</div>' +
+        '<div class="note">复核通过后将立即停止所有策略、平掉全部持仓，并写入审批与审计记录。</div>' +
+        '<label class="modal-label">TOTP 动态码</label><input id="approvalCode" class="input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">' +
+        '<button class="btn tiny ghost" id="approvalDemo" type="button" style="margin-top:8px">获取演示码</button>' +
+        '<div class="hint" style="margin-top:8px">需要输入 <b>APPROVE</b> 确认；申请人不能复核自己的请求。</div>',
+      confirmText: "复核通过并执行",
+      requireText: "APPROVE",
+      onConfirm: async () => {
+        const code = (document.getElementById("approvalCode") || {}).value || "";
+        const r = await QTApi.approveApproval(id, { confirm: "APPROVE", code: code, reason: "console second-person review" });
+        QT.ui.toast("复核通过，Kill Switch 已执行（平仓 " + ((r.result && r.result.closed) || (r.approval && r.approval.result && r.approval.result.closed) || 0) + " 笔）", "warn");
+        await loadSnapshot();
+      }
+    });
+    bindDemoCode("approvalDemo", "approvalCode", QT.state.auth.user);
+  }
+
+  function rejectApproval(id) {
+    QT.ui.modal({
+      title: "驳回复核申请",
+      body: '<label class="modal-label">驳回原因</label><input id="rejectReason" class="input" placeholder="例如：原因不充分 / 等待进一步确认">',
+      confirmText: "确认驳回",
+      onConfirm: async () => {
+        const reason = (document.getElementById("rejectReason") || {}).value || "console reject";
+        await QTApi.rejectApproval(id, { reason: reason });
+        QT.ui.toast("已驳回复核申请", "success");
+        await loadSnapshot();
+      }
+    });
+  }
+
+  function killSwitch() {
+    if (QT.state.auth.role === "approver") {
+      navigate("risk");
+      QT.ui.toast("请在风险中心复核待处理申请", "info");
+      return;
+    }
+    if (!QT.auth.canRisk()) {
+      QT.ui.toast("Kill Switch 需要 risk 申请 + approver/risk 第二人复核", "warn");
+      return;
+    }
+    const pending = ((QT.state.snapshot && QT.state.snapshot.approvals) || []).find(a => a.status === "PENDING");
+    if (pending) {
+      navigate("risk");
+      QT.ui.toast("已有待复核申请 " + pending.id + "，请由第二人复核", "warn");
+      return;
+    }
+    requestKillSwitch();
   }
 
   function resetDemo() {
@@ -1060,6 +1124,8 @@
       if (action === "flatten-all") { if (requireAuth()) flattenAll(); return; }
       if (action === "strategy") { if (requireAuth()) strategyAction(el.getAttribute("data-id"), el.getAttribute("data-op")); return; }
       if (action === "kill-switch") { if (requireRisk()) killSwitch(); return; }
+      if (action === "approval-approve") { approveApproval(el.getAttribute("data-id")); return; }
+      if (action === "approval-reject") { rejectApproval(el.getAttribute("data-id")); return; }
       if (action === "reset-demo") { if (requireRisk()) resetDemo(); return; }
       if (action === "ack-alert") {
         if (!requireLogin()) return;
@@ -1178,7 +1244,7 @@
     if (authBtn) authBtn.addEventListener("click", () => {
       if (QT.state.auth.offline) { QT.ui.toast("离线演示模式：操作仅影响本地", "warn"); return; }
       if (!QT.state.auth.user) showLogin();
-      else if (QT.state.auth.role === "viewer") showAccount();
+      else if (QT.state.auth.role === "viewer" || QT.state.auth.role === "approver") showAccount();
       else if (!QT.state.auth.unlocked) showUnlock();
       else showAccount();
     });

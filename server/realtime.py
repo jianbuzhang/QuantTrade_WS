@@ -36,6 +36,7 @@ DELTA_SECTIONS = (
     "audit",
     "risk_events",
     "system",
+    "approvals",
     "equity_curve",
 )
 
