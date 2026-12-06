@@ -46,6 +46,7 @@ from .models import (
     ApprovalDecisionRequest,
     ApprovalRejectRequest,
     ClosePositionRequest,
+    FlattenAllRequest,
     KillSwitchRequest,
     LoginRequest,
     OrderCreateRequest,
@@ -628,10 +629,21 @@ def close_position(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@app.post("/api/v1/positions/flatten-all", tags=["positions"])
-def flatten_all(payload: ClosePositionRequest | None = None, _: Session = Depends(require_trader)):
+@app.post("/api/v1/positions/flatten-all", tags=["positions"], status_code=202)
+def flatten_all(
+    payload: FlattenAllRequest | None = None,
+    session: Session = Depends(require_trader),
+):
+    """Request flatten-all review. A second user must approve before execution."""
     reason = payload.reason if payload else "flatten all"
-    return STATE.flatten_all(reason)
+    confirm = (payload.confirm if payload else "").strip().upper()
+    if confirm != "FLATTEN":
+        raise HTTPException(status_code=400, detail="确认文本必须为 FLATTEN")
+    try:
+        approval = STATE.request_approval("FLATTEN_ALL", reason, session.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"approval": approval, "message": "已创建一键全平复核申请，等待第二人批准"}
 
 
 @app.post("/api/v1/strategies/{strategy_id}/action", tags=["strategies"])
@@ -699,7 +711,7 @@ def approve_approval(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {"approval": approval, "message": "复核通过并已执行 Kill Switch"}
+    return {"approval": approval, "message": "复核通过并已执行"}
 
 
 @app.post("/api/v1/approvals/{approval_id}/reject", tags=["approvals"])

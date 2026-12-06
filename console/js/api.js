@@ -237,8 +237,8 @@
       () => QTMock.closePosition(id, qty)
     ),
     flattenAll: () => withFallback(
-      () => request("/positions/flatten-all", { method: "POST", body: JSON.stringify({ reason: "flatten all from console" }) }),
-      () => QTMock.flattenAll()
+      () => request("/positions/flatten-all", { method: "POST", body: JSON.stringify({ confirm: "FLATTEN", reason: "flatten all from console" }) }),
+      () => ({ approval: { id: "APR-OFFLINE-FLATTEN", action: "FLATTEN_ALL", status: "PENDING" }, message: "离线演示：已创建全平复核申请" })
     ),
     strategyAction: (id, action) => withFallback(
       () => request("/strategies/" + encodeURIComponent(id) + "/action", { method: "POST", body: JSON.stringify({ action }) }),

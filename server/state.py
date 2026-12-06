@@ -548,20 +548,22 @@ class TradingState:
     def request_approval(self, action: str, reason: str, actor: str) -> dict[str, Any]:
         """Create a pending high-risk approval request. Execution needs a second user."""
         action = action.upper()
-        if action != "KILL_SWITCH":
+        confirm_by_action = {"KILL_SWITCH": "KILL", "FLATTEN_ALL": "FLATTEN"}
+        if action not in confirm_by_action:
             raise ValueError(f"不支持的高风险操作：{action}")
         with self.lock:
             if any(
                 item.get("action") == action and item.get("status") == "PENDING"
                 for item in self._approval_list(100)
             ):
-                raise ValueError("已有待复核的 Kill Switch 申请")
+                raise ValueError(f"已有待复核的 {action} 申请")
             now = datetime.now(UTC)
             approval = {
                 "id": f"APR-{uuid.uuid4().hex[:10].upper()}",
                 "action": action,
-                "reason": reason or "manual kill switch",
-                "payload": {"confirm": "KILL"},
+                "reason": reason
+                or ("manual kill switch" if action == "KILL_SWITCH" else "flatten all"),
+                "payload": {"confirm": confirm_by_action[action]},
                 "requested_by": actor,
                 "requested_at": now.isoformat(timespec="seconds"),
                 "expires_at": (now + timedelta(minutes=10)).isoformat(timespec="seconds"),
@@ -573,10 +575,11 @@ class TradingState:
                 "audit_id": None,
             }
             approval = self._approval_save(approval)
+            label = "Kill Switch" if action == "KILL_SWITCH" else "一键全平"
             audit_id = self._audit(
                 "APPROVAL_REQUESTED",
                 str(approval["id"]),
-                f"{actor} 申请 Kill Switch，等待第二人复核（{reason or '未填写原因'}）",
+                f"{actor} 申请{label}，等待第二人复核（{reason or '未填写原因'}）",
                 before=None,
                 after={"action": action, "status": "PENDING", "expires_at": approval["expires_at"]},
             )
@@ -603,31 +606,43 @@ class TradingState:
                 raise ValueError(f"申请状态为 {status}，不能复核")
             if approval.get("requested_by") == actor:
                 raise ValueError("申请人不能复核自己的请求，需要第二名复核人")
-            result = self.kill_switch(
-                "KILL", f"双人复核通过：{note or approval.get('reason') or ''}"
-            )
+            review_reason = f"双人复核通过：{note or approval.get('reason') or ''}"
+            action = str(approval.get("action"))
+            if action == "KILL_SWITCH":
+                result = self.kill_switch("KILL", review_reason)
+                label = "Kill Switch"
+                result_summary = {
+                    "kill_switch": True,
+                    "closed": result.get("closed", 0),
+                    "realized": result.get("realized", 0),
+                }
+            elif action == "FLATTEN_ALL":
+                result = self.flatten_all(review_reason)
+                label = "一键全平"
+                result_summary = {
+                    "closed": result.get("count", 0),
+                    "realized": result.get("realized", 0),
+                }
+            else:
+                raise ValueError(f"不支持的高风险操作：{action}")
             approval.update(
                 {
                     "status": "EXECUTED",
                     "decided_by": actor,
                     "decided_at": _utc(),
                     "executed_at": _utc(),
-                    "result": {
-                        "kill_switch": True,
-                        "closed": result.get("closed", 0),
-                        "realized": result.get("realized", 0),
-                    },
+                    "result": result_summary,
                 }
             )
             audit_id = self._audit(
                 "APPROVAL_APPROVED",
                 approval_id,
-                f"{actor} 复核通过并执行 Kill Switch（申请人 {approval.get('requested_by')}）",
+                f"{actor} 复核通过并执行{label}（申请人 {approval.get('requested_by')}）",
                 before={"status": "PENDING", "requested_by": approval.get("requested_by")},
                 after={
                     "status": "EXECUTED",
                     "decided_by": actor,
-                    "closed": result.get("closed", 0),
+                    "closed": result_summary.get("closed", 0),
                 },
             )
             approval["audit_id"] = audit_id
@@ -655,7 +670,7 @@ class TradingState:
             audit_id = self._audit(
                 "APPROVAL_REJECTED",
                 approval_id,
-                f"{actor} 驳回 Kill Switch 申请（{reason or '未填写原因'}）",
+                f"{actor} 驳回 {approval.get('action')} 申请（{reason or '未填写原因'}）",
                 before={"status": "PENDING", "requested_by": approval.get("requested_by")},
                 after={"status": "REJECTED", "decided_by": actor},
             )
@@ -1063,7 +1078,7 @@ class TradingState:
                 {
                     "name": "双人复核",
                     "status": "ready",
-                    "detail": "Kill Switch 申请 → 第二人复核 → 执行 + 审批记录",
+                    "detail": "Kill Switch / 一键全平申请 → 第二人复核 → 执行 + 审批记录",
                 },
                 {
                     "name": "审计归档",
@@ -1128,7 +1143,11 @@ class TradingState:
                 {"method": "POST", "path": "/api/v1/audit/archive", "desc": "生成每日审计归档"},
                 {"method": "GET", "path": "/api/v1/audit/archives", "desc": "归档列表/校验/下载"},
                 {"method": "GET", "path": "/api/v1/ledger/daily", "desc": "账本每日汇总"},
-                {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
+                {
+                    "method": "POST",
+                    "path": "/api/v1/positions/flatten-all",
+                    "desc": "申请一键全平复核",
+                },
                 {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
                 {"method": "GET", "path": "/docs", "desc": "Swagger UI"},
             ],

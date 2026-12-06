@@ -130,21 +130,23 @@ test.describe("关键交易路径", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("一键全平后持仓账本清空、全部平仓", async ({ page, request }) => {
+  test("一键全平提交后进入第二人复核", async ({ page, request }) => {
     await page.goto("/#/trade");
     await uiLogin(page, request, "trader");
     await page.locator('[data-action="flatten-all"]').first().click();
     await expect(page.locator("#modalConfirmInput")).toBeVisible();
     await page.locator("#modalConfirmInput").fill("FLATTEN");
     await page.locator("#modalConfirmBtn").click();
-    await page.waitForFunction(() => (window.QT.state.snapshot.positions || []).length === 0, null, {
-      timeout: 15_000
-    });
-
-    const summary = await (await request.get("/api/v1/ledger/summary")).json();
-    expect(summary.positions.open).toBe(0);
-    expect(summary.positions.closed).toBeGreaterThanOrEqual(3);
-    const verify = await (await request.get("/api/v1/ledger/verify")).json();
-    expect(verify.ok).toBe(true);
+    await page.waitForFunction(() =>
+      (window.QT.state.snapshot.approvals || []).some(
+        (a) => a.action === "FLATTEN_ALL" && a.status === "PENDING"
+      )
+    );
+    const approval = await page.evaluate(() =>
+      window.QT.state.snapshot.approvals.find((a) => a.action === "FLATTEN_ALL")
+    );
+    expect(approval.requested_by).toBe("trader");
+    // Still open until a second user approves.
+    expect((await page.evaluate(() => window.QT.state.snapshot.positions)).length).toBeGreaterThan(0);
   });
 });

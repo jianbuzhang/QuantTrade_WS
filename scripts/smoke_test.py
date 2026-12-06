@@ -289,11 +289,15 @@ def main() -> int:
             partial["realized"],
         )
 
-        status, flatten = call(
-            "/api/v1/positions/flatten-all", "POST", {"reason": "smoke test"}, token
+        status, flatten_req = call(
+            "/api/v1/positions/flatten-all",
+            "POST",
+            {"confirm": "FLATTEN", "reason": "smoke flatten"},
+            token,
         )
-        assert status == 200 and flatten["count"] == 4
-        print("13. flatten all ......", flatten["count"], "positions closed")
+        assert status == 202 and flatten_req["approval"]["status"] == "PENDING"
+        flatten_id = flatten_req["approval"]["id"]
+        print("13. flatten request ..", flatten_id, "waiting second review")
 
         status, risk_challenge = call(
             "/api/v1/auth/login", "POST", {"username": "risk", "password": "demo1234"}
@@ -328,18 +332,36 @@ def main() -> int:
             {"pre_token": appr_challenge["pre_token"], "code": appr_demo["code"]},
         )
         approver_token = appr_login["token"]
+
         status, appr_code = call("/api/v1/auth/totp-preview?username=approver")
+        status, flatten_done = call(
+            f"/api/v1/approvals/{flatten_id}/approve",
+            "POST",
+            {"confirm": "APPROVE", "code": appr_code["code"], "reason": "smoke flatten review"},
+            approver_token,
+        )
+        assert status == 200 and flatten_done["approval"]["status"] == "EXECUTED"
+        status, flat_snap = call("/api/v1/snapshot")
+        assert flat_snap["positions"] == [] and flatten_done["approval"]["result"]["closed"] == 4
+        print(
+            "14. flatten approved .",
+            flatten_id,
+            "positions closed=",
+            flatten_done["approval"]["result"]["closed"],
+        )
+
+        status, appr_code2 = call("/api/v1/auth/totp-preview?username=approver")
         status, approved = call(
             f"/api/v1/approvals/{approval_id}/approve",
             "POST",
-            {"confirm": "APPROVE", "code": appr_code["code"], "reason": "smoke review"},
+            {"confirm": "APPROVE", "code": appr_code2["code"], "reason": "smoke review"},
             approver_token,
         )
         assert status == 200 and approved["approval"]["status"] == "EXECUTED"
         status, killed = call("/api/v1/snapshot")
         assert killed["risk"]["kill_switch"] is True
         assert killed["approvals"][0]["decided_by"] == "approver"
-        print("14. dual approval .....", approval_id, "risk -> approver, kill_switch active")
+        print("15. kill approved .....", approval_id, "risk -> approver, kill_switch active")
 
         status, daily = call("/api/v1/ledger/schema")
         assert status == 200 and daily["schema_version"] >= 2
@@ -349,7 +371,7 @@ def main() -> int:
         status, archive_check = call(f"/api/v1/audit/archives/{today}/verify", token=risk_token)
         assert status == 200 and archive_check["ok"] is True
         print(
-            "15. audit archive .....",
+            "16. audit archive .....",
             today,
             "events=" + str(archived["manifest"]["count"]),
             "verified",
@@ -357,7 +379,7 @@ def main() -> int:
 
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("16. reset demo ........ 3 positions restored (risk role)")
+        print("17. reset demo ........ 3 positions restored (risk role)")
 
         print("\nSMOKE TEST PASSED")
         return 0

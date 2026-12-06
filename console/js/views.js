@@ -546,10 +546,11 @@
     const r = s.risk, a = s.account;
     const lim = r.limits, u = r.usage;
     const approvals = s.approvals || [];
-    const pending = approvals.find(x => x.status === "PENDING");
+    const pending = approvals.find(x => x.status === "PENDING" && x.action === "KILL_SWITCH");
     const canApprove = QT.auth.canApprove();
     const myPending = !!(pending && QT.state.auth.user && pending.requested_by !== QT.state.auth.user);
     const approvalStatus = { PENDING: ["待复核", "warn"], EXECUTED: ["已执行", "ok"], REJECTED: ["已驳回", "danger"], EXPIRED: ["已过期", "muted"] };
+    const actionLabel = { KILL_SWITCH: "Kill Switch", FLATTEN_ALL: "一键全平" };
     const killButton = r.kill_switch
       ? '<button class="btn danger" disabled>Kill Switch 已触发</button>'
       : pending && canApprove && myPending
@@ -561,7 +562,7 @@
       ? approvals.map(x => {
           const st = approvalStatus[x.status] || [x.status, "muted"];
           const canReview = x.status === "PENDING" && canApprove && QT.state.auth.user && x.requested_by !== QT.state.auth.user;
-          return "<tr><td class=\"small mono\">" + F.ts(x.requested_at) + "</td><td><b>" + F.esc(x.action) + "</b><br><span class=\"small muted\">" + F.esc(x.reason || "—") + "</span></td><td>" + badge(st[0], st[1]) + "</td><td class=\"small\">" + F.esc(x.requested_by) + "</td><td class=\"small\">" + F.esc(x.decided_by || "—") + "</td><td class=\"small\">" + (x.result && x.result.closed != null ? "平仓 " + x.result.closed + " 笔" : "—") + "</td><td>" +
+          return "<tr><td class=\"small mono\">" + F.ts(x.requested_at) + "</td><td><b>" + F.esc(actionLabel[x.action] || x.action) + "</b><br><span class=\"small muted\">" + F.esc(x.reason || "—") + "</span></td><td>" + badge(st[0], st[1]) + "</td><td class=\"small\">" + F.esc(x.requested_by) + "</td><td class=\"small\">" + F.esc(x.decided_by || "—") + "</td><td class=\"small\">" + (x.result && x.result.closed != null ? "平仓 " + x.result.closed + " 笔" : "—") + "</td><td>" +
             (canReview ? '<button class="btn tiny danger-ghost" data-action="approval-approve" data-id="' + F.esc(x.id) + '">通过</button><button class="btn tiny ghost" data-action="approval-reject" data-id="' + F.esc(x.id) + '">驳回</button>' : x.status === "PENDING" ? '<span class="small muted">等待他人复核</span>' : "") +
             "</td></tr>";
         }).join("")

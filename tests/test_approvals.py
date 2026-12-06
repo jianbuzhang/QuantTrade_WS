@@ -59,6 +59,22 @@ def test_pending_duplicate_and_reject() -> None:
         assert "不能复核" in str(exc)
 
 
+def test_flatten_all_requires_second_person() -> None:
+    st = fresh()
+    approval = st.request_approval("FLATTEN_ALL", "flatten review", "trader.one")
+    assert approval["action"] == "FLATTEN_ALL"
+    assert approval["status"] == "PENDING"
+    try:
+        st.approve_approval(approval["id"], "trader.one")
+        raise AssertionError("self approval should fail")
+    except ValueError as exc:
+        assert "不能复核自己" in str(exc)
+    result = st.approve_approval(approval["id"], "approver.two", "second pair")
+    assert result["status"] == "EXECUTED"
+    assert result["result"]["closed"] >= 3
+    assert st.positions == []
+
+
 def test_expired_request_cannot_be_approved() -> None:
     st = fresh()
     approval = st.request_approval("KILL_SWITCH", "expire", "risk.one")
@@ -145,6 +161,41 @@ def test_api_dual_approval_flow() -> None:
         # Restore the demo state after the destructive test.
         reset = client.post("/api/v1/demo/reset", headers=auth(risk_token))
         assert reset.status_code == 200
+
+
+def test_api_flatten_all_requires_second_approval() -> None:
+    with TestClient(app) as client:
+        risk_token, risk_code = api_login(client, "risk")
+        client.post("/api/v1/auth/unlock", json={"code": risk_code}, headers=auth(risk_token))
+        approver_token, approver_code = api_login(client, "approver")
+
+        created = client.post(
+            "/api/v1/positions/flatten-all",
+            json={"confirm": "FLATTEN", "reason": "api flatten test"},
+            headers=auth(risk_token),
+        )
+        assert created.status_code == 202, created.text
+        approval = created.json()["approval"]
+        assert approval["action"] == "FLATTEN_ALL"
+        assert approval["status"] == "PENDING"
+
+        missing_confirm = client.post(
+            "/api/v1/positions/flatten-all",
+            json={"reason": "no confirm"},
+            headers=auth(risk_token),
+        )
+        assert missing_confirm.status_code in (400, 409, 422)
+
+        approved = client.post(
+            f"/api/v1/approvals/{approval['id']}/approve",
+            json={"confirm": "APPROVE", "code": approver_code},
+            headers=auth(approver_token),
+        )
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["approval"]["status"] == "EXECUTED"
+        assert client.get("/api/v1/snapshot").json()["positions"] == []
+
+        client.post("/api/v1/demo/reset", headers=auth(risk_token))
 
 
 def test_approver_cannot_unlock_trading() -> None:

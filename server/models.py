@@ -88,3 +88,9 @@ class ApprovalDecisionRequest(BaseModel):
 class ApprovalRejectRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     reason: str = Field(default="", max_length=300)
+
+
+class FlattenAllRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    confirm: str
+    reason: str = Field(default="flatten all", max_length=300)

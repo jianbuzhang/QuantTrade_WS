@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.16.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.17.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -924,11 +924,24 @@
     const s = QT.state.snapshot;
     const n = s ? s.positions.length : 0;
     if (!n) { QT.ui.toast("当前没有持仓", "warn"); return; }
-    confirmModal("一键全平", "<p>将平掉全部 <b>" + n + "</b> 笔持仓，并写入审计。此操作不可撤销。</p>", "全部平仓", true, "FLATTEN", async () => {
-      const r = await QTApi.flattenAll();
-      QT.ui.toast("已全平 " + r.count + " 笔，实现盈亏 " + F.money(r.realized, true), "success");
-      await loadSnapshot();
-    });
+    const pending = ((s && s.approvals) || []).find(x => x.status === "PENDING" && x.action === "FLATTEN_ALL");
+    if (pending) {
+      navigate("risk");
+      QT.ui.toast("已有一键全平待复核 " + pending.id + "，请由第二人复核", "warn");
+      return;
+    }
+    confirmModal(
+      "申请一键全平复核",
+      "<p>将申请平掉全部 <b>" + n + "</b> 笔持仓。提交后需由 <b>第二名</b> approver/risk 用户复核，申请 10 分钟内有效；复核通过后才执行。</p>",
+      "提交复核申请",
+      true,
+      "FLATTEN",
+      async () => {
+        const r = await QTApi.flattenAll();
+        QT.ui.toast("已创建全平复核申请 " + r.approval.id + "，等待第二人批准", "warn");
+        await loadSnapshot();
+      }
+    );
   }
 
   function strategyAction(id, op) {
@@ -971,11 +984,13 @@
     const s = QT.state.snapshot;
     const item = s && (s.approvals || []).find(x => x.id === id);
     if (!item) { QT.ui.toast("未找到复核申请", "warn"); return; }
+    const isFlatten = item.action === "FLATTEN_ALL";
+    const label = isFlatten ? "一键全平" : "Kill Switch";
     QT.ui.modal({
-      title: "复核并执行 Kill Switch",
+      title: "复核并执行" + label,
       danger: true,
-      body: '<div class="modal-warn">申请人 <b>' + F.esc(item.requested_by) + '</b>；原因：' + F.esc(item.reason || "—") + '</div>' +
-        '<div class="note">复核通过后将立即停止所有策略、平掉全部持仓，并写入审批与审计记录。</div>' +
+      body: '<div class="modal-warn">申请人 <b>' + F.esc(item.requested_by) + '</b>；操作：<b>' + label + '</b>；原因：' + F.esc(item.reason || "—") + '</div>' +
+        '<div class="note">' + (isFlatten ? "复核通过后将立即平掉全部持仓。" : "复核通过后将立即停止所有策略、平掉全部持仓。") + '并写入审批与审计记录。</div>' +
         '<label class="modal-label">TOTP 动态码</label><input id="approvalCode" class="input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">' +
         '<button class="btn tiny ghost" id="approvalDemo" type="button" style="margin-top:8px">获取演示码</button>' +
         '<div class="hint" style="margin-top:8px">需要输入 <b>APPROVE</b> 确认；申请人不能复核自己的请求。</div>',
@@ -984,7 +999,7 @@
       onConfirm: async () => {
         const code = (document.getElementById("approvalCode") || {}).value || "";
         const r = await QTApi.approveApproval(id, { confirm: "APPROVE", code: code, reason: "console second-person review" });
-        QT.ui.toast("复核通过，Kill Switch 已执行（平仓 " + ((r.result && r.result.closed) || (r.approval && r.approval.result && r.approval.result.closed) || 0) + " 笔）", "warn");
+        QT.ui.toast("复核通过，" + label + " 已执行（平仓 " + ((r.result && r.result.closed) || (r.approval && r.approval.result && r.approval.result.closed) || 0) + " 笔）", "warn");
         await loadSnapshot();
       }
     });
@@ -1015,7 +1030,7 @@
       QT.ui.toast("Kill Switch 需要 risk 申请 + approver/risk 第二人复核", "warn");
       return;
     }
-    const pending = ((QT.state.snapshot && QT.state.snapshot.approvals) || []).find(a => a.status === "PENDING");
+    const pending = ((QT.state.snapshot && QT.state.snapshot.approvals) || []).find(a => a.status === "PENDING" && a.action === "KILL_SWITCH");
     if (pending) {
       navigate("risk");
       QT.ui.toast("已有待复核申请 " + pending.id + "，请由第二人复核", "warn");

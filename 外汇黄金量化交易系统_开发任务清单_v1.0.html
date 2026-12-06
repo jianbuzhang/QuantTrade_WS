@@ -396,19 +396,19 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">18</b> 已实现</span>
-    <span><b id="implPartial">4</b> 部分</span>
+    <span><b id="implDone">19</b> 已实现</span>
+    <span><b id="implPartial">3</b> 部分</span>
     <span><b id="implTodo">102</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.16.0 · Iteration 16）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.17.0 · Iteration 17）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
-    <b>T9A.5 行情图表</b>（ATR/ADX、十字光标、缩放/平移、新闻倒计时）、
-    <b>T0.6 配置校验</b>、<b>T9A.2 认证</b>、<b>T9A.3 实时通道</b>、
-    <b>T9A.11 双人复核</b>、<b>T9A.12 审计归档</b>、<b>T7.1 规范化账本</b>、
-    <b>T9A.14 自动化验收</b> 与 <b>T0.3 质量门禁</b>已完成。
+    <b>T9A.10 订单/持仓操作</b>（一键全平双人复核）、
+    <b>T9A.5 行情图表</b>、<b>T0.6 配置校验</b>、<b>T9A.2 认证</b>、
+    <b>T9A.3 实时通道</b>、<b>T9A.11 双人复核</b>、<b>T9A.12 审计归档</b>、
+    <b>T7.1 规范化账本</b>、<b>T9A.14 自动化验收</b> 与 <b>T0.3 质量门禁</b>已完成。
     <b>T0.4 容器化</b>配置完成，运行时验证待 CI；多实例实时通道待后续迭代。
     详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
   </div>
@@ -741,7 +741,7 @@ const EPICS = [
       {id:"T9A.7",title:"策略状态面板",desc:"运行/暂停/降级/停止、最近信号、策略持仓、PnL、参数版本、日志。",acc:"状态 2 秒内刷新；启停/平仓操作经风控与审计。",dep:"T9A.4",est:4,p:"P0",impl:"done"},
       {id:"T9A.8",title:"通讯与执行质量监控",desc:"网关心跳、Tick 年龄、下单延迟 P50/P99、拒单率、滑点、重连次数。",acc:"异常 5 秒内高亮并告警；历史曲线可查。",dep:"T9A.3",est:3,p:"P0",impl:"done"},
       {id:"T9A.9",title:"手动下单 Ticket",desc:"品种/方向/手数/类型/价格/SL/TP/滑点；保证金与风险预览；二次确认。",acc:"全链路通过；重复点击不产生重复订单；数据陈旧时禁用。",dep:"T9A.2,T9A.6",est:5,p:"P0",impl:"done"},
-      {id:"T9A.10",title:"订单/持仓操作与一键全平",desc:"撤单、改单、平仓、部分平仓、一键全平；双人复核。",acc:"操作可回滚/可审计；失败原因明确。",dep:"T9A.9",est:3,p:"P0",impl:"partial"},
+      {id:"T9A.10",title:"订单/持仓操作与一键全平",desc:"撤单、改单、平仓、部分平仓、一键全平；高风险操作双人复核。",acc:"操作可回滚/可审计；失败原因明确；全平需第二人复核。",dep:"T9A.9",est:3,p:"P0",impl:"done"},
       {id:"T9A.11",title:"风控与 Kill Switch 面板",desc:"限额使用、熔断状态、Kill Switch、双人复核与审批记录。",acc:"Kill Switch 经第二人复核后 3 秒内生效；权限隔离；演练通过。",dep:"T9A.2,T9A.8",est:3,p:"P0",impl:"done"},
       {id:"T9A.12",title:"审计、日志与操作回放",desc:"记录 actor/时间/IP/before/after/request_id；检索、导出、每日 JSONL 归档与校验。",acc:"任意操作可完整回放；审计不可篡改；归档可校验/下载。",dep:"T9A.9",est:2,p:"P1",impl:"done"},
       {id:"T9A.13",title:"移动端只读与应急平仓",desc:"响应式只读视图；应急平仓需二次确认。",acc:"手机可查看核心指标；应急平仓全链路通过。",dep:"T9A.10",est:2,p:"P1",impl:"done"},
