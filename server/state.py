@@ -1050,6 +1050,11 @@ class TradingState:
                     "detail": "限价单改价改量 + 持仓部分平仓",
                 },
                 {
+                    "name": "部分成交",
+                    "status": "ready",
+                    "detail": "限价单分片成交、剩余撤改、止损同步",
+                },
+                {
                     "name": "SSE 实时推送",
                     "status": "ready",
                     "detail": "WS 优先 + SSE 兜底；snapshot/delta/seq；断线补帧",
@@ -1169,6 +1174,7 @@ class TradingState:
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
             self._refresh_quotes()
+            self._match_limit_orders()
             position_views = [self._position_view(p) for p in self.positions]
             account = self._account_view(position_views)
             risk = self._risk_view(account, position_views)
@@ -1406,6 +1412,8 @@ class TradingState:
                 "reason": data.get("reason") or "manual order",
                 "created_at": now,
                 "filled_at": now if status == "FILLED" else None,
+                "filled_qty": float(data["qty"]) if status == "FILLED" else 0.0,
+                "avg_fill_price": round(entry, digits) if status == "FILLED" else None,
             }
             self.orders.insert(0, order)
 
@@ -1468,21 +1476,146 @@ class TradingState:
                 "audit_id": audit_id,
             }
 
+    def _match_limit_orders(self) -> None:
+        """Deterministically fill crossed limit orders in chunks.
+
+        A limit order fills 40% of its remaining quantity per snapshot while the
+        market is crossed, so partial-fill states are observable and repeatable.
+        """
+        for order in list(self.orders):
+            if order.get("type") != "limit" or order.get("status") not in (
+                "NEW",
+                "PARTIALLY_FILLED",
+            ):
+                continue
+            symbol = str(order.get("symbol"))
+            quote = self.quotes.get(symbol)
+            if not quote:
+                continue
+            side = str(order.get("side"))
+            limit_price = float(order.get("price") or 0)
+            crossed = (
+                float(quote["ask"]) <= limit_price
+                if side == "buy"
+                else float(quote["bid"]) >= limit_price
+            )
+            if not crossed:
+                continue
+            total = float(order.get("qty") or 0)
+            filled = float(order.get("filled_qty") or 0)
+            remaining = round(total - filled, 4)
+            if remaining <= 1e-9:
+                continue
+            chunk = remaining if remaining <= 0.02 else max(0.01, round(remaining * 0.4, 2))
+            chunk = min(chunk, remaining)
+            inst = INSTRUMENTS[symbol]
+            digits = int(inst["digits"])
+            fill_price = round(
+                float(quote["ask"]) if side == "buy" else float(quote["bid"]), digits
+            )
+            now = _utc()
+            position = next(
+                (p for p in self.positions if p.get("order_id") == order.get("id")), None
+            )
+            if position:
+                old_qty = float(position["qty"])
+                new_qty = round(old_qty + chunk, 4)
+                position["entry"] = round(
+                    (float(position["entry"]) * old_qty + fill_price * chunk) / new_qty,
+                    digits,
+                )
+                position["qty"] = new_qty
+                position["sl"] = order.get("sl")
+                position["tp"] = order.get("tp")
+            else:
+                position = {
+                    "id": self._next_id("POS"),
+                    "order_id": order.get("id"),
+                    "symbol": symbol,
+                    "side": side,
+                    "qty": chunk,
+                    "entry": fill_price,
+                    "sl": order.get("sl"),
+                    "tp": order.get("tp") or fill_price,
+                    "strategy": "MANUAL",
+                    "opened_at": now,
+                }
+                self.positions.append(position)
+
+            before_status = str(order.get("status"))
+            before_filled = filled
+            total_filled = round(filled + chunk, 4)
+            previous_avg = float(order.get("avg_fill_price") or 0)
+            order["filled_qty"] = total_filled
+            order["avg_fill_price"] = round(
+                (previous_avg * filled + fill_price * chunk) / total_filled, digits
+            )
+            order["status"] = "FILLED" if total - total_filled <= 1e-9 else "PARTIALLY_FILLED"
+            if order["status"] == "FILLED":
+                order["filled_at"] = now
+            action = "ORDER_FILLED" if order["status"] == "FILLED" else "ORDER_PARTIAL_FILL"
+            audit_id = self._audit(
+                action,
+                str(order["id"]),
+                f"{symbol} {side.upper()} 成交 {chunk} @ {fill_price}，剩余 "
+                f"{round(total - total_filled, 4)}，状态 {order['status']}",
+                before={
+                    "status": before_status,
+                    "filled_qty": before_filled,
+                    "remaining_qty": round(total - before_filled, 4),
+                },
+                after={
+                    "status": order["status"],
+                    "filled_qty": total_filled,
+                    "remaining_qty": round(total - total_filled, 4),
+                    "avg_fill_price": order["avg_fill_price"],
+                },
+            )
+            self._persist()
+            if self.store:
+                self.store.upsert_order(
+                    order,
+                    event={
+                        "from": before_status,
+                        "to": order["status"],
+                        "detail": f"partial fill {chunk} @ {fill_price}",
+                    },
+                    audit_id=audit_id,
+                )
+                self.store.upsert_position(position, status="OPEN")
+                self.store.append_fill(
+                    {
+                        "id": f"FIL-{order['id']}-{uuid.uuid4().hex[:8].upper()}",
+                        "order_id": order["id"],
+                        "position_id": position["id"],
+                        "symbol": symbol,
+                        "side": side,
+                        "qty": chunk,
+                        "price": fill_price,
+                        "kind": "OPEN",
+                        "realized": 0.0,
+                        "ts": now,
+                        "audit_id": audit_id,
+                    }
+                )
+
     def cancel_order(self, order_id: str) -> dict[str, Any]:
         with self.lock:
             order = next((o for o in self.orders if o["id"] == order_id), None)
             if not order:
                 raise KeyError(f"order not found: {order_id}")
-            if order["status"] != "NEW":
-                raise ValueError(f"只有 NEW 状态可撤单，当前 {order['status']}")
+            if order["status"] not in ("NEW", "PARTIALLY_FILLED"):
+                raise ValueError(f"只有 NEW/PARTIALLY_FILLED 可撤单，当前 {order['status']}")
             before_status = order["status"]
+            total = float(order.get("qty") or 0)
+            filled = float(order.get("filled_qty") or 0)
             order["status"] = "CANCELED"
             audit_id = self._audit(
                 "ORDER_CANCELED",
                 order_id,
-                f"{order['symbol']} 撤单",
-                before={"status": before_status},
-                after={"status": order["status"]},
+                f"{order['symbol']} 撤单，已成交 {filled}，撤销剩余 {round(total - filled, 4)}",
+                before={"status": before_status, "filled_qty": filled},
+                after={"status": order["status"], "canceled_qty": round(total - filled, 4)},
             )
             self._persist()
             if self.store:
@@ -1499,13 +1632,16 @@ class TradingState:
             order = next((o for o in self.orders if o["id"] == order_id), None)
             if not order:
                 raise KeyError(f"order not found: {order_id}")
-            if order["status"] != "NEW":
-                raise ValueError(f"只有 NEW 状态可改单，当前 {order['status']}")
+            if order["status"] not in ("NEW", "PARTIALLY_FILLED"):
+                raise ValueError(f"只有 NEW/PARTIALLY_FILLED 可改单，当前 {order['status']}")
+            before_status = order["status"]
+            filled = float(order.get("filled_qty") or 0)
             before_order = {
                 "price": order["price"],
                 "sl": order.get("sl"),
                 "tp": order.get("tp"),
                 "qty": order["qty"],
+                "filled_qty": filled,
                 "reason": order.get("reason"),
             }
             inst = INSTRUMENTS[order["symbol"]]
@@ -1517,6 +1653,8 @@ class TradingState:
             qty = float(data["qty"]) if data.get("qty") is not None else float(order["qty"])
             if qty <= 0 or qty > float(inst.get("max_lot", 20)):
                 raise ValueError("手数超出允许范围")
+            if qty + 1e-9 < filled:
+                raise ValueError(f"总手数不能小于已成交量 {filled}")
             if sl is not None and (
                 (side == "buy" and sl >= price) or (side == "sell" and sl <= price)
             ):
@@ -1530,6 +1668,10 @@ class TradingState:
             order["tp"] = round(tp, digits) if tp is not None else None
             order["qty"] = qty
             order["reason"] = data.get("reason") or "modify order"
+            for position in self.positions:
+                if position.get("order_id") == order_id:
+                    position["sl"] = order.get("sl")
+                    position["tp"] = order.get("tp")
             audit_id = self._audit(
                 "ORDER_MODIFIED",
                 order_id,
@@ -1540,6 +1682,8 @@ class TradingState:
                     "sl": order.get("sl"),
                     "tp": order.get("tp"),
                     "qty": order["qty"],
+                    "filled_qty": filled,
+                    "remaining_qty": round(qty - filled, 4),
                     "reason": order.get("reason"),
                 },
             )
@@ -1548,8 +1692,8 @@ class TradingState:
                 self.store.upsert_order(
                     order,
                     event={
-                        "from": "NEW",
-                        "to": "NEW",
+                        "from": before_status,
+                        "to": order["status"],
                         "detail": f"modify price={order['price']} qty={order['qty']}",
                     },
                     audit_id=audit_id,

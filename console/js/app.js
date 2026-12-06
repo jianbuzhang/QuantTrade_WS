@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.17.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.18.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -579,20 +579,43 @@
     return true;
   }
 
+  function cancelOrder(id) {
+    if (!requireAuth()) return;
+    const s = QT.state.snapshot;
+    const order = s && (s.orders || []).find(x => x.id === id);
+    if (!order) return;
+    const filled = Number(order.filled_qty != null ? order.filled_qty : (order.status === "FILLED" ? order.qty : 0));
+    const remaining = Math.max(0, Number(order.qty) - filled);
+    confirmModal(
+      "撤销订单",
+      "<p>将撤销 <b>" + F.esc(order.id) + "</b> 的剩余 " + remaining.toFixed(2) + " 手；已成交 " + filled.toFixed(2) + " 手对应的持仓保留。</p>",
+      "确认撤单",
+      true,
+      "",
+      async () => {
+        const r = await QTApi.cancelOrder(id);
+        QT.ui.toast("订单已撤销：" + r.order.id, "success");
+        await loadSnapshot();
+      }
+    );
+  }
+
   function modifyOrder(id) {
     if (!requireAuth()) return;
     const s = QT.state.snapshot;
     const o = s && s.orders.find(x => x.id === id);
     if (!o) return;
+    const filled = Number(o.filled_qty != null ? o.filled_qty : (o.status === "FILLED" ? o.qty : 0));
+    const remaining = Math.max(0, Number(o.qty) - filled);
     QT.ui.modal({
-      title: "修改限价单",
-      body: '<div class="note">仅 NEW 状态可改单。修改后仍需通过风控检查。</div>' +
+      title: filled > 0 ? "修改限价单（部分成交）" : "修改限价单",
+      body: '<div class="note">' + (filled > 0 ? "已成交 " + filled.toFixed(2) + "，剩余 " + remaining.toFixed(2) + "；总手数不能小于已成交量。" : "仅 NEW/PARTIALLY_FILLED 状态可改单。") + "修改后仍需通过风控检查。</div>" +
         '<label class="modal-label">限价</label><input id="modPrice" class="input" type="number" step="0.00001" value="' + o.price + '">' +
         '<div class="confirm-grid" style="margin-top:8px">' +
           '<div><span>止损 SL</span><input id="modSl" class="input" type="number" step="0.00001" value="' + (o.sl == null ? "" : o.sl) + '"></div>' +
           '<div><span>止盈 TP</span><input id="modTp" class="input" type="number" step="0.00001" value="' + (o.tp == null ? "" : o.tp) + '"></div>' +
         '</div>' +
-        '<label class="modal-label" style="margin-top:8px">手数</label><input id="modQty" class="input" type="number" step="0.01" value="' + o.qty + '">',
+        '<label class="modal-label" style="margin-top:8px">总手数</label><input id="modQty" class="input" type="number" step="0.01" min="' + filled + '" value="' + o.qty + '">',
       confirmText: "保存修改",
       onConfirm: async () => {
         const price = Number((document.getElementById("modPrice") || {}).value);
@@ -1211,6 +1234,7 @@
       if (action === "preview-order") { previewOrder(); return; }
       if (action === "submit-order") { if (requireAuth()) submitOrder(); return; }
       if (action === "modify-order") { modifyOrder(el.getAttribute("data-id")); return; }
+      if (action === "cancel-order") { cancelOrder(el.getAttribute("data-id")); return; }
       if (action === "partial-close") { partialClose(el.getAttribute("data-id")); return; }
       if (action === "close-position") { if (requireAuth()) closePosition(el.getAttribute("data-id")); return; }
       if (action === "flatten-all") { if (requireAuth()) flattenAll(); return; }

@@ -101,20 +101,27 @@
 
   function orderTable(orders) {
     if (!orders || !orders.length) return empty("暂无订单。");
-    const body = orders.map(o =>
-      "<tr>" +
+    const body = orders.map(o => {
+      const total = Number(o.qty);
+      const filled = Number(o.filled_qty != null ? o.filled_qty : (o.status === "FILLED" ? o.qty : 0));
+      const remaining = Math.max(0, total - filled);
+      const open = o.status === "NEW" || o.status === "PARTIALLY_FILLED";
+      const statusTone = o.status === "FILLED" ? "ok" : open ? "warn" : o.status === "CANCELED" ? "muted" : "danger";
+      return "<tr>" +
         '<td class="mono small">' + F.esc(o.id) + "</td>" +
         '<td class="small">' + F.ts(o.created_at) + "</td>" +
         '<td><b>' + F.esc(o.symbol) + "</b></td>" +
         "<td>" + side(o.side) + "</td>" +
-        '<td class="num">' + Number(o.qty).toFixed(2) + "</td>" +
+        '<td class="num">' + total.toFixed(2) + "</td>" +
+        '<td class="small">' + filled.toFixed(2) + " / " + remaining.toFixed(2) + "</td>" +
         '<td class="small">' + F.esc(o.type) + "</td>" +
         '<td class="num">' + F.price(o.price, F.priceDigits(o.symbol)) + "</td>" +
-        '<td>' + badge(o.status, o.status === "FILLED" ? "ok" : o.status === "NEW" ? "warn" : o.status === "CANCELED" ? "muted" : "danger") + "</td>" +
+        '<td>' + badge(o.status, statusTone) + "</td>" +
         '<td class="small">' + F.esc(o.source) + "</td>" +
-        '<td>' + (o.status === "NEW" ? '<button class="btn tiny ghost" data-action="modify-order" data-id="' + o.id + '">改单</button><button class="btn tiny ghost" data-action="cancel-order" data-id="' + o.id + '">撤单</button>' : "") + "</td>" +
-      "</tr>").join("");
-    return '<div class="table-wrap"><table class="table"><thead><tr><th>订单号</th><th>时间</th><th>品种</th><th>方向</th><th>手数</th><th>类型</th><th>价格</th><th>状态</th><th>来源</th><th></th></tr></thead><tbody>' + body + "</tbody></table></div>";
+        '<td>' + (open ? '<button class="btn tiny ghost" data-action="modify-order" data-id="' + o.id + '">改单</button><button class="btn tiny ghost" data-action="cancel-order" data-id="' + o.id + '">撤单</button>' : "") + "</td>" +
+      "</tr>";
+    }).join("");
+    return '<div class="table-wrap"><table class="table"><thead><tr><th>订单号</th><th>时间</th><th>品种</th><th>方向</th><th>手数</th><th>成交/剩余</th><th>类型</th><th>价格</th><th>状态</th><th>来源</th><th></th></tr></thead><tbody>' + body + "</tbody></table></div>";
   }
 
   // ------------------------------------------------------------------ overview

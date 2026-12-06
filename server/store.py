@@ -217,7 +217,9 @@ class StateStore:
                 "created_at TEXT, "
                 "filled_at TEXT, "
                 "updated_at TEXT, "
-                "audit_id TEXT)"
+                "audit_id TEXT, "
+                "filled_qty REAL DEFAULT 0, "
+                "avg_fill_price REAL)"
             )
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS order_events ("
@@ -276,6 +278,11 @@ class StateStore:
                 "realized REAL, "
                 "updated_at TEXT)"
             )
+            order_columns = {row[1] for row in conn.execute("PRAGMA table_info(trade_orders)")}
+            if "filled_qty" not in order_columns:
+                conn.execute("ALTER TABLE trade_orders ADD COLUMN filled_qty REAL DEFAULT 0")
+            if "avg_fill_price" not in order_columns:
+                conn.execute("ALTER TABLE trade_orders ADD COLUMN avg_fill_price REAL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_status ON trade_orders(status)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_symbol ON trade_orders(symbol)")
             conn.execute(
@@ -662,12 +669,14 @@ class StateStore:
         with self.lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO trade_orders (id, client_order_id, symbol, side, qty, type, price, sl, tp, "
-                "status, source, strategy, reason, created_at, filled_at, updated_at, audit_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "status, source, strategy, reason, created_at, filled_at, updated_at, audit_id, "
+                "filled_qty, avg_fill_price) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET qty = excluded.qty, price = excluded.price, "
                 "sl = excluded.sl, tp = excluded.tp, status = excluded.status, reason = excluded.reason, "
                 "filled_at = excluded.filled_at, updated_at = excluded.updated_at, "
-                "audit_id = COALESCE(excluded.audit_id, trade_orders.audit_id)",
+                "audit_id = COALESCE(excluded.audit_id, trade_orders.audit_id), "
+                "filled_qty = excluded.filled_qty, avg_fill_price = excluded.avg_fill_price",
                 (
                     order.get("id"),
                     order.get("client_order_id"),
@@ -686,6 +695,16 @@ class StateStore:
                     order.get("filled_at"),
                     order.get("updated_at") or now,
                     audit_id,
+                    float(
+                        order.get(
+                            "filled_qty", order.get("qty") if order.get("status") == "FILLED" else 0
+                        )
+                        or 0
+                    ),
+                    order.get(
+                        "avg_fill_price",
+                        order.get("price") if order.get("status") == "FILLED" else None,
+                    ),
                 ),
             )
             if event:

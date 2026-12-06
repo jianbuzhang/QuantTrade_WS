@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.17.0）
+# QT Console BFF API（v0.18.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -170,7 +170,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.17.0", "revision": 12, "seq": 42, "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.18.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -495,13 +495,14 @@ CSV 导出（UTF-8 BOM），列：`seq,id,ts,actor,ip,action,entity,detail,reque
 ```
 
 - 市价单：立即 `FILLED` 并生成持仓；
-- 限价单：状态 `NEW`，等待撤单/成交（当前模拟不自动撮合）；
+- 限价单：状态 `NEW`；价格穿越后按剩余量 40% 分片成交，状态 `PARTIALLY_FILLED` → `FILLED`；
+- 订单字段 `filled_qty` / `avg_fill_price` 表示已成交数量与均价；
 - 相同 `client_order_id`：返回原订单，`duplicate: true`；
 - 风控拒绝：`422`。
 
 ### POST `/orders/{order_id}/modify`
 
-需要登录 + 交易解锁。仅 `NEW` 状态可改单。
+需要登录 + 交易解锁。`NEW` 或 `PARTIALLY_FILLED` 可改单；总手数不得小于 `filled_qty`。SL/TP 会同步到该订单对应持仓。
 
 ```json
 {
@@ -515,7 +516,7 @@ CSV 导出（UTF-8 BOM），列：`seq,id,ts,actor,ip,action,entity,detail,reque
 
 ### POST `/orders/{order_id}/cancel`
 
-需要登录 + 交易解锁。只有 `NEW` 状态可撤单；否则 `409`。
+需要登录 + 交易解锁。`NEW` 或 `PARTIALLY_FILLED` 可撤单，仅撤销剩余数量，已成交持仓保留；其他状态返回 `409`。
 
 ### POST `/positions/{position_id}/close`
 
