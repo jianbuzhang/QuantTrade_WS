@@ -112,6 +112,10 @@
   .pp .pct small{font-size:14px;color:var(--muted)}
   .pp .pl{font-size:11px;color:var(--dim);margin-top:6px;letter-spacing:.06em}
   .pp .bar.big{height:11px;margin-bottom:12px}
+  .pp.pp-impl{margin-top:14px;border-color:rgba(70,200,180,.24);background:linear-gradient(120deg,rgba(70,200,180,.06),rgba(12,18,26,.9))}
+  .pp.pp-impl .pct{color:var(--teal)}
+  .pp.pp-impl .bar i{background:linear-gradient(90deg,var(--teal),#5aa8ff)}
+  .side-prog .bar.impl i{background:linear-gradient(90deg,#3d8bff,#46c8b4)}
   .pp-stats{display:flex;flex-wrap:wrap;gap:18px;font-size:12px;color:#93a5b8}
   .pp-stats b{font-family:var(--mono);color:#fff;font-size:13px}
   .pp-stats .dot{color:#3d5066}
@@ -300,9 +304,12 @@
     </div>
   </div>
   <div class="side-prog">
-    <div class="sp-top"><span>总体进度</span><b id="sidePct">0%</b></div>
+    <div class="sp-top"><span>人工验收</span><b id="sidePct">0%</b></div>
     <div class="bar"><i id="sideBar"></i></div>
-    <div class="sp-top" style="margin-top:8px"><span id="sideDone">0 / 0 项</span><span id="sideDays">254 人日</span></div>
+    <div class="sp-top" style="margin-top:8px"><span id="sideDone">0 / 124 项</span><span id="sideDays">254 人日</span></div>
+    <div class="sp-top" style="margin-top:12px"><span>开发实现</span><b id="sideImplPct">0%</b></div>
+    <div class="bar impl"><i id="sideImplBar"></i></div>
+    <div class="sp-top" style="margin-top:8px"><span id="sideImplDone">0 已实现 · 0 部分</span><span id="sideImplCover">覆盖 0 / 124</span></div>
   </div>
   <nav id="nav">
     <div class="group">总览</div>
@@ -331,6 +338,7 @@
     依据《外汇黄金量化交易系统设计方案 v1.0》拆解：15 个一级任务、124 个二级任务，
     按“由近及远、依赖优先”排序。每项都包含交付说明、验收标准、依赖与工作量估算。
     本清单是迭代主线：所有开发必须映射到任务编号；每轮结束更新“已实现/部分”徽标，并同步刷新开发进度与软件说明书。
+    顶部“人工验收”只统计勾选框，“开发实现”按 impl 徽标统计，两者独立。
   </p>
   <div class="hero-meta">
     <span class="pill">15 Epics</span>
@@ -351,7 +359,7 @@
   <div class="pp">
     <div>
       <div class="pct" id="overallPct">0<small>%</small></div>
-      <div class="pl">OVERALL PROGRESS</div>
+      <div class="pl">人工验收进度 · ACCEPTANCE</div>
     </div>
     <div>
       <div class="bar big"><i id="overallBar"></i></div>
@@ -367,11 +375,30 @@
     </div>
   </div>
 
+  <div class="pp pp-impl">
+    <div>
+      <div class="pct" id="implPct">0<small>%</small></div>
+      <div class="pl">开发实现进度 · IMPLEMENTATION</div>
+    </div>
+    <div>
+      <div class="bar big"><i id="implBar"></i></div>
+      <div class="pp-stats">
+        <span>已实现 <b id="implDoneInline">0</b> / 124</span>
+        <span class="dot">·</span>
+        <span>部分实现 <b id="implPartialInline">0</b></span>
+        <span class="dot">·</span>
+        <span>待开发 <b id="implTodoInline">124</b></span>
+        <span class="dot">·</span>
+        <span>按任务头部的 impl 徽标统计，与人工勾选无关</span>
+      </div>
+    </div>
+  </div>
+
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
     <span><b id="implDone">14</b> 已实现</span>
-    <span><b id="implPartial">6</b> 部分</span>
-    <span><b id="implTodo">104</b> 待开发</span>
+    <span><b id="implPartial">7</b> 部分</span>
+    <span><b id="implTodo">103</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -449,7 +476,7 @@
   <div class="eyebrow">Backlog</div>
   <h2>任务清单 <span class="thin">— 15 个 Epic，124 个可执行任务</span></h2>
   <p class="lead">
-    每个任务都可独立验收。勾选即记录人工验收进度（保存在本机浏览器）；任务头部的“已实现/部分”徽标表示开发实现状态。建议按编号顺序推进，
+    每个任务都可独立验收。勾选即记录人工验收进度（保存在本机浏览器）；任务头部的“已实现/部分”徽标表示开发实现状态，顶部“开发实现进度”按徽标统计。建议按编号顺序推进，
     有依赖的任务会在卡片下方标注。搜索、筛选、折叠不会丢失进度。
   </p>
 
@@ -859,6 +886,10 @@ function updateStats(){
   const d = doneCount();
   const pct = TOTAL ? Math.round(d/TOTAL*100) : 0;
   const remain = remainEst();
+  const implDone = allTasks.filter(t => t.impl === "done").length;
+  const implPartial = allTasks.filter(t => t.impl === "partial").length;
+  const implTodo = TOTAL - implDone - implPartial;
+  const implPct = TOTAL ? Math.round(implDone/TOTAL*100) : 0;
 
   document.getElementById("overallPct").innerHTML = pct + '<small>%</small>';
   document.getElementById("overallBar").style.width = pct + "%";
@@ -870,13 +901,23 @@ function updateStats(){
   document.getElementById("sideBar").style.width = pct + "%";
   document.getElementById("sideDone").textContent = d + " / " + TOTAL + " 项";
   document.getElementById("sideDays").textContent = fmt(remain) + " 人日剩余";
+  if (document.getElementById("sideImplPct")) {
+    document.getElementById("sideImplPct").textContent = implPct + "%";
+    document.getElementById("sideImplBar").style.width = implPct + "%";
+    document.getElementById("sideImplDone").textContent = implDone + " 已实现 · " + implPartial + " 部分";
+    document.getElementById("sideImplCover").textContent = "覆盖 " + implDone + " / " + TOTAL;
+  }
+  if (document.getElementById("implPct")) {
+    document.getElementById("implPct").innerHTML = implPct + "<small>%</small>";
+    document.getElementById("implBar").style.width = implPct + "%";
+    document.getElementById("implDoneInline").textContent = implDone;
+    document.getElementById("implPartialInline").textContent = implPartial;
+    document.getElementById("implTodoInline").textContent = implTodo;
+  }
 
   document.getElementById("doneCount2").textContent = d;
   document.getElementById("remainDays2").textContent = fmt(remain);
 
-  const implDone = allTasks.filter(t => t.impl === "done").length;
-  const implPartial = allTasks.filter(t => t.impl === "partial").length;
-  const implTodo = TOTAL - implDone - implPartial;
   if (document.getElementById("implDone")) {
     document.getElementById("implDone").textContent = implDone;
     document.getElementById("implPartial").textContent = implPartial;
@@ -1029,6 +1070,10 @@ function bindEvents(){
       exportedAt: new Date().toISOString(),
       total: TOTAL,
       done: doneCount(),
+      impl: {
+        done: allTasks.filter(t => t.impl === "done").length,
+        partial: allTasks.filter(t => t.impl === "partial").length
+      },
       remainingPersonDays: remainEst(),
       completedTaskIds: allTasks.filter(t=>isDone(t.id)).map(t=>t.id)
     };
