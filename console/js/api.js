@@ -67,6 +67,8 @@
     setToken,
     isOnline: () => online,
     login: (username, password) => request("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+    verifyTotp: (preToken, code) => request("/auth/totp", { method: "POST", body: JSON.stringify({ pre_token: preToken, code }) }),
+    totpPreview: (username) => request("/auth/totp-preview?username=" + encodeURIComponent(username)),
     me: () => request("/auth/me"),
     unlock: (code) => request("/auth/unlock", { method: "POST", body: JSON.stringify({ code }) }),
     logout: () => request("/auth/logout", { method: "POST" }),

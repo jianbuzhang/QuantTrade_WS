@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
 from .market import MarketSimulator
-from .auth import AUTH_SERVICE, Session
+from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
 from .models import (
     ClosePositionRequest,
     KillSwitchRequest,
@@ -24,6 +24,7 @@ from .models import (
     OrderModifyRequest,
     OrderPreviewRequest,
     StrategyActionRequest,
+    TotpRequest,
     UnlockRequest,
 )
 from .state import STATE, OrderRejected
@@ -97,13 +98,56 @@ def require_risk(session: Session = Depends(require_unlocked)) -> Session:
     return session
 
 
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _rate_limited(exc: RateLimited) -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail=str(exc),
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
 @app.post("/api/v1/auth/login", tags=["auth"])
-def login(payload: LoginRequest):
+def login(payload: LoginRequest, request: Request):
+    """Step 1: password -> short-lived TOTP challenge (no access token yet)."""
+    ip = _client_ip(request)
     try:
-        session = AUTH_SERVICE.login(payload.username, payload.password)
-    except ValueError as exc:
+        result = AUTH_SERVICE.begin_login(payload.username, payload.password, ip)
+    except RateLimited as exc:
+        STATE.audit_external("AUTH_RATE_LIMIT", payload.username, "password stage")
+        raise _rate_limited(exc) from exc
+    except AuthError as exc:
+        STATE.audit_external("AUTH_LOGIN_FAILED", payload.username, str(exc))
         raise HTTPException(status_code=401, detail=str(exc)) from exc
-    return {"token": session.token, **session.public()}
+    STATE.audit_external("AUTH_LOGIN_CHALLENGE", payload.username, "password ok, TOTP required")
+    return result
+
+
+@app.post("/api/v1/auth/totp", tags=["auth"])
+def verify_totp_login(payload: TotpRequest, request: Request):
+    """Step 2: TOTP -> access JWT + server-side session."""
+    ip = _client_ip(request)
+    try:
+        result = AUTH_SERVICE.complete_totp(payload.pre_token, payload.code, ip)
+    except RateLimited as exc:
+        raise _rate_limited(exc) from exc
+    except AuthError as exc:
+        STATE.audit_external("AUTH_TOTP_FAILED", "unknown", str(exc))
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    STATE.audit_external("AUTH_LOGIN", result["username"], "TOTP verified")
+    return result
+
+
+@app.get("/api/v1/auth/totp-preview", tags=["auth"])
+def totp_preview(username: str = Query(...)):
+    """Demo-only helper: returns the current TOTP code for local UI testing."""
+    try:
+        return AUTH_SERVICE.preview_totp(username)
+    except AuthError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 @app.get("/api/v1/auth/me", tags=["auth"])
@@ -112,17 +156,27 @@ def me(session: Session = Depends(get_session)):
 
 
 @app.post("/api/v1/auth/unlock", tags=["auth"])
-def unlock_trading(payload: UnlockRequest, session: Session = Depends(get_session)):
+def unlock_trading(
+    payload: UnlockRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    ip = _client_ip(request)
     try:
-        session = AUTH_SERVICE.unlock(session.token, payload.code)
-    except ValueError as exc:
+        session = AUTH_SERVICE.unlock(session, payload.code, ip)
+    except RateLimited as exc:
+        raise _rate_limited(exc) from exc
+    except AuthError as exc:
+        STATE.audit_external("AUTH_UNLOCK_FAILED", session.username, str(exc))
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external("AUTH_UNLOCK", session.username, "trading unlocked")
     return session.public()
 
 
 @app.post("/api/v1/auth/logout", tags=["auth"])
 def logout(session: Session = Depends(get_session)):
-    AUTH_SERVICE.logout(session.token)
+    STATE.audit_external("AUTH_LOGOUT", session.username, "session revoked")
+    AUTH_SERVICE.logout(session)
     return {"ok": True}
 
 

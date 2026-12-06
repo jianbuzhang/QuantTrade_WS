@@ -338,6 +338,13 @@ class TradingState:
             self.store.append_audit(entry)
         return audit_id
 
+    def audit_external(self, action: str, actor: str, detail: str) -> str:
+        """Audit an event originating outside the trading state (auth, settings)."""
+        with self.lock:
+            audit_id = self._audit(action, actor, detail, actor=actor or "system")
+            self._persist()
+            return audit_id
+
     def audit_query(
         self,
         limit: int = 25,

@@ -62,3 +62,9 @@ class LoginRequest(BaseModel):
 class UnlockRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     code: str = Field(min_length=4, max_length=12)
+
+
+class TotpRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    pre_token: str = Field(min_length=20, max_length=2000)
+    code: str = Field(min_length=4, max_length=12)

@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.6.0）
+# QT Console BFF API（v0.7.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -30,8 +30,14 @@ Authorization: Bearer <token>
 | `risk` | 交易权限 + Kill Switch + 重置演示 |
 | `viewer` | 只读（可确认告警） |
 
-演示账号密码均为 `demo1234`；交易解锁动态码为 `123456`。  
-**这是演示实现，不可用于生产。**
+演示账号密码均为 `demo1234`。登录为两步：
+
+1. `POST /auth/login` 验证密码，返回短时 `pre_token`（TOTP 挑战）；
+2. `POST /auth/totp` 提交 6 位 TOTP，返回 HS256 JWT；
+3. `POST /auth/unlock` 再次提交 TOTP，解锁交易。
+
+演示环境可调用 `GET /auth/totp-preview?username=trader` 获取当前 TOTP（生产必须关闭）。  
+密码使用 PBKDF2-HMAC-SHA256（260k 迭代 + 随机盐）；连续失败 5 次锁定 5 分钟；JWT 默认 8 小时过期。
 
 ### 1.2 持久化
 
@@ -53,6 +59,24 @@ Authorization: Bearer <token>
 { "username": "trader", "password": "demo1234" }
 ```
 
+响应（不返回 access token）：
+
+```json
+{
+  "stage": "totp",
+  "pre_token": "…",
+  "expires_in": 300,
+  "username": "trader",
+  "name": "Demo Trader"
+}
+```
+
+#### POST `/auth/totp`
+
+```json
+{ "pre_token": "…", "code": "123456" }
+```
+
 响应：
 
 ```json
@@ -61,9 +85,14 @@ Authorization: Bearer <token>
   "username": "trader",
   "name": "Demo Trader",
   "role": "trader",
-  "trading_unlocked": false
+  "trading_unlocked": false,
+  "expires_at": 1765000000
 }
 ```
+
+#### GET `/auth/totp-preview?username=trader`
+
+仅 `demo_mode=true` 且 `allow_totp_preview=true` 时可用；返回当前演示码与 otpauth URI。生产环境必须关闭。
 
 #### GET `/auth/me`
 
@@ -71,11 +100,13 @@ Header 带 token，返回当前会话。
 
 #### POST `/auth/unlock`
 
+需要 JWT。提交 6 位 TOTP：
+
 ```json
 { "code": "123456" }
 ```
 
-成功后 `trading_unlocked: true`。
+成功后 `trading_unlocked: true`；viewer 角色拒绝。
 
 #### POST `/auth/logout`
 
@@ -91,7 +122,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -104,7 +135,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.6.0", "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.7.0", "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,

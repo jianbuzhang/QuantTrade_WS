@@ -1,17 +1,25 @@
 # 演示账号（DEMO ONLY）
-# 生产环境必须改为：密码哈希（argon2/bcrypt）、TOTP/WebAuthn、会话过期、审计与最小权限。
+# 生产环境：QT_JWT_SECRET 必须由环境变量提供；关闭 demo_mode/allow_totp_preview。
 demo_only: true
-unlock_code: "123456"
+demo_mode: true
+allow_totp_preview: true
+jwt_ttl_seconds: 28800
+preauth_ttl_seconds: 300
+max_login_attempts: 5
+lockout_seconds: 300
 users:
   trader:
-    password: "demo1234"
-    role: "trader"
-    name: "Demo Trader"
+    name: Demo Trader
+    role: trader
+    password_hash: pbkdf2_sha256$260000$4e42cd6918a7623a402ac35c74709f1d$ec68653c8ba17a6c6cc7f4bcdc0d9b024636037a1371d95cb7e5b750baa7193a
+    totp_secret: 7SUVLX4UGAC66KVCW3E6NKATCRDLNQN2
   risk:
-    password: "demo1234"
-    role: "risk"
-    name: "Demo Risk"
+    name: Demo Risk
+    role: risk
+    password_hash: pbkdf2_sha256$260000$61bcab19f4396fd761f4bb8828e5145f$ab214a5eba6c5f281bc3803e2a5f98d75983797b98558cd6c289755b325e8e54
+    totp_secret: HN3OZEOOQWOWLF34YZFYUY72CTD6R5NZ
   viewer:
-    password: "demo1234"
-    role: "viewer"
-    name: "Demo Viewer"
+    name: Demo Viewer
+    role: viewer
+    password_hash: pbkdf2_sha256$260000$8ad43fded7c7cd1b8a29624306870605$4b0f1c44df64c94a215bb44ec008feb6e70274e355b08a17eefc7a8b9f1009a2
+    totp_secret: TSBQWFEM3WRO3J3NHKSU3DSBZQPQH3K6

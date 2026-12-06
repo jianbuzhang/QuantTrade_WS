@@ -151,9 +151,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 6）
+## 10. 当前迭代状态（Iteration 7）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 演示级认证/交易解锁 + SSE/改单/部分平仓 + SQLite 持久化 + 追加式审计 + 动态系统业务流。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + SSE/改单/部分平仓 + SQLite 持久化 + 追加式审计 + 动态系统业务流。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -166,9 +166,9 @@ python scripts/smoke_test.py
 - SQLite 状态/审计持久化（重启恢复），设置页存储面板
 - 追加式审计表、分页/搜索/详情/CSV 导出
 - 系统业务流页面：4 阶段 12 节点、实时状态、点击跳转
+- 生产级认证：PBKDF2 密码哈希、HS256 JWT、TOTP、限流、会话过期/撤销、RBAC
 
 **未完成（下一迭代）**：
-- 生产级认证（JWT、密码哈希、TOTP/WebAuthn、限流、会话过期）
 - WebSocket 双向通道、SSE 序列号/补帧、真实 Redis 快照、规范化交易表与不可篡改审计
 - K 线缩放/十字光标、更多指标、移动端手势防误触
 - Playwright e2e、性能压测、审计导出签名
@@ -186,4 +186,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-06 · Iteration 6（T9A.15 已完成）
+**最后更新**：2026-12-06 · Iteration 7（T9A.2 已完成）

@@ -76,7 +76,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.6.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.7.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -268,37 +268,92 @@
       const me = await QTApi.me();
       QT.state.auth = {
         token, user: me.username, role: me.role, name: me.name,
-        unlocked: me.trading_unlocked, offline: false, ready: true
+        unlocked: me.trading_unlocked, offline: false, ready: true,
+        expiresAt: me.expires_at ? me.expires_at * 1000 : null, preauth: null
       };
     } catch (e) {
       QTApi.setToken("");
-      QT.state.auth = { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: true };
+      QT.state.auth = { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: true, expiresAt: null, preauth: null };
     }
+  }
+
+  function setAuthSession(res) {
+    QTApi.setToken(res.token);
+    QT.state.auth = {
+      token: res.token, user: res.username, role: res.role, name: res.name,
+      unlocked: !!res.trading_unlocked, offline: false, ready: true,
+      expiresAt: res.expires_at ? res.expires_at * 1000 : null, preauth: null
+    };
+    QT.state.preauth = null;
+  }
+
+  function bindDemoCode(buttonId, inputId, username) {
+    setTimeout(() => {
+      const btn = document.getElementById(buttonId);
+      if (!btn) return;
+      btn.addEventListener("click", async () => {
+        try {
+          const p = await QTApi.totpPreview(username);
+          const input = document.getElementById(inputId);
+          if (input) input.value = p.code;
+          QT.ui.toast("演示码 " + p.code + "（" + p.expires_in + " 秒内有效）", "info");
+        } catch (e) {
+          QT.ui.toast("获取演示码失败：" + e.message, "error");
+        }
+      });
+    }, 60);
   }
 
   function showLogin() {
     if (QT.state.auth.offline) { QT.ui.toast("离线演示模式无需登录", "warn"); return; }
     QT.ui.modal({
       title: "登录演示账号",
-      body: '<div class="modal-warn">演示账号：<b>trader / risk / viewer</b>，密码 <b>demo1234</b>。生产环境必须替换为真实认证。</div>' +
+      body: '<div class="modal-warn">演示账号：<b>trader / risk / viewer</b>，密码 <b>demo1234</b>。密码通过后需要 TOTP 动态码。</div>' +
         '<label class="modal-label">用户名</label><input id="loginUser" class="input" value="trader" autocomplete="username">' +
         '<label class="modal-label" style="margin-top:8px">密码</label><input id="loginPass" class="input" type="password" value="demo1234" autocomplete="current-password">' +
-        '<div class="hint" style="margin-top:8px">trader 可下单与干预；risk 可触发 Kill Switch；viewer 只读。</div>',
-      confirmText: "登录",
+        '<div class="hint" style="margin-top:8px">trader 可下单与干预；risk 可触发 Kill Switch；viewer 只读。生产环境使用真实密码哈希与 TOTP。</div>',
+      confirmText: "下一步：动态码",
       onConfirm: async () => {
         const username = (document.getElementById("loginUser") || {}).value || "";
         const password = (document.getElementById("loginPass") || {}).value || "";
         const res = await QTApi.login(username.trim(), password);
-        QTApi.setToken(res.token);
-        QT.state.auth = {
-          token: res.token, user: res.username, role: res.role, name: res.name,
-          unlocked: res.trading_unlocked, offline: false, ready: true
-        };
+        if (res.stage === "totp") {
+          QT.state.preauth = {
+            token: res.pre_token, username: res.username, name: res.name,
+            expiresAt: Date.now() + (res.expires_in || 300) * 1000
+          };
+          QT.ui.toast("密码验证通过，请输入 TOTP 动态码", "success");
+          render();
+          setTimeout(showTotpLogin, 250);
+          return;
+        }
+        setAuthSession(res);
+        QT.ui.toast("已登录：" + res.name + "（" + res.role + "）", "success");
+        render();
+      }
+    });
+  }
+
+  function showTotpLogin() {
+    const p = QT.state.preauth;
+    if (!p) { showLogin(); return; }
+    QT.ui.modal({
+      title: "两步验证",
+      body: '<div class="modal-warn">账号 <b>' + F.esc(p.name) + '</b> 密码验证通过。请输入 6 位 TOTP 动态码。</div>' +
+        '<label class="modal-label">动态码</label><input id="totpLoginCode" class="input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">' +
+        '<button class="btn tiny ghost" id="totpLoginDemo" type="button" style="margin-top:8px">获取演示码</button>' +
+        '<div class="hint" style="margin-top:8px">演示码仅在本地 demo 模式可用；生产环境请使用认证器 App。</div>',
+      confirmText: "验证并登录",
+      onConfirm: async () => {
+        const code = (document.getElementById("totpLoginCode") || {}).value || "";
+        const res = await QTApi.verifyTotp(p.token, code);
+        setAuthSession(res);
         QT.ui.toast("已登录：" + res.name + "（" + res.role + "）", "success");
         render();
         if (res.role !== "viewer") setTimeout(showUnlock, 250);
       }
     });
+    bindDemoCode("totpLoginDemo", "totpLoginCode", p.username);
   }
 
   function showUnlock() {
@@ -307,38 +362,45 @@
     QT.ui.modal({
       title: "解锁交易模式",
       body: '<div class="modal-warn">当前账号：<b>' + F.esc(QT.state.auth.name) + '</b>（' + F.esc(QT.state.auth.role) + '）。解锁后才能提交订单、平仓、启停策略或触发 Kill Switch。</div>' +
-        '<label class="modal-label">动态码（演示码 123456）</label><input id="unlockCode" class="input" value="123456" inputmode="numeric" autocomplete="one-time-code">' +
-        '<div class="hint" style="margin-top:8px">演示固定码；生产环境应使用 TOTP / WebAuthn，并记录审计。</div>',
+        '<label class="modal-label">TOTP 动态码</label><input id="unlockCode" class="input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">' +
+        '<button class="btn tiny ghost" id="totpUnlockDemo" type="button" style="margin-top:8px">获取演示码</button>' +
+        '<div class="hint" style="margin-top:8px">演示码仅在本地 demo 模式可用；生产环境使用 TOTP / WebAuthn，并记录审计。</div>',
       confirmText: "解锁交易",
       onConfirm: async () => {
         const code = (document.getElementById("unlockCode") || {}).value || "";
         const res = await QTApi.unlock(code);
         QT.state.auth.unlocked = !!res.trading_unlocked;
+        QT.state.auth.expiresAt = res.expires_at ? res.expires_at * 1000 : QT.state.auth.expiresAt;
         QT.ui.toast("交易模式已解锁", "success");
         render();
       }
     });
+    bindDemoCode("totpUnlockDemo", "unlockCode", QT.state.auth.user);
+  }
+
+  async function logoutSession() {
+    try { await QTApi.logout(); } catch (e) { /* session may be gone */ }
+    QTApi.setToken("");
+    QT.state.auth = { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: true, expiresAt: null, preauth: null };
+    QT.state.preauth = null;
+    QT.ui.toast("已退出登录，恢复只读", "success");
+    render();
   }
 
   function showAccount() {
     const a = QT.state.auth;
+    const exp = a.expiresAt ? F.date(new Date(a.expiresAt).toISOString()) : "—";
     QT.ui.modal({
       title: "当前会话",
       body: '<div class="confirm-grid">' +
         '<div><span>用户</span><b>' + F.esc(a.name || "—") + '</b></div>' +
         '<div><span>角色</span><b>' + F.esc(a.role || "—") + '</b></div>' +
         '<div><span>交易模式</span><b>' + (a.unlocked ? "已解锁" : "只读") + '</b></div>' +
-        '<div><span>环境</span><b>SIM 模拟</b></div>' +
-        '</div><div class="note">所有交易与干预操作都会写入审计日志。退出后恢复只读。</div>',
+        '<div><span>会话到期</span><b>' + F.esc(exp) + '</b></div>' +
+        '</div><div class="note">所有交易与干预操作都会写入审计日志。退出后恢复只读，JWT 会话立即失效。</div>',
       confirmText: "退出登录",
       danger: true,
-      onConfirm: async () => {
-        try { await QTApi.logout(); } catch (e) { /* session may be gone */ }
-        QTApi.setToken("");
-        QT.state.auth = { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: true };
-        QT.ui.toast("已退出登录，恢复只读", "success");
-        render();
-      }
+      onConfirm: logoutSession
     });
   }
 
@@ -672,6 +734,7 @@
         render();
         return;
       }
+      if (action === "logout") { logoutSession(); return; }
       if (action === "show-auth") {
         if (!QT.state.auth.user) showLogin();
         else if (!QT.state.auth.unlocked) showUnlock();

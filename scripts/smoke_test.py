@@ -71,12 +71,17 @@ def main() -> int:
         assert status == 200 and audit["total"] >= 1
         print("02. snapshot/audit .....", len(snap["positions"]), "positions,", len(snap["strategies"]), "strategies,", audit["total"], "audit events")
 
-        status, login = call("/api/v1/auth/login", "POST", {"username": "trader", "password": "demo1234"})
+        status, challenge = call("/api/v1/auth/login", "POST", {"username": "trader", "password": "demo1234"})
+        assert status == 200 and challenge["stage"] == "totp"
+        status, demo = call("/api/v1/auth/totp-preview?username=trader")
+        assert status == 200 and len(demo["code"]) == 6
+        status, login = call("/api/v1/auth/totp", "POST", {"pre_token": challenge["pre_token"], "code": demo["code"]})
         assert status == 200 and login["role"] == "trader"
         token = login["token"]
-        status, unlocked = call("/api/v1/auth/unlock", "POST", {"code": "123456"}, token)
+        status, demo2 = call("/api/v1/auth/totp-preview?username=trader")
+        status, unlocked = call("/api/v1/auth/unlock", "POST", {"code": demo2["code"]}, token)
         assert status == 200 and unlocked["trading_unlocked"] is True
-        print("03. auth ..............", login["username"], login["role"], "unlocked=", unlocked["trading_unlocked"])
+        print("03. auth ..............", login["username"], login["role"], "TOTP + unlocked=", unlocked["trading_unlocked"])
 
         try:
             call("/api/v1/orders", "POST", {"symbol": "XAUUSD", "side": "buy", "qty": 0.1, "type": "market", "sl": 2638, "tp": 2660})
@@ -128,9 +133,12 @@ def main() -> int:
         assert status == 200 and flatten["count"] == 4
         print("10. flatten all ......", flatten["count"], "positions closed")
 
-        status, risk_login = call("/api/v1/auth/login", "POST", {"username": "risk", "password": "demo1234"})
+        status, risk_challenge = call("/api/v1/auth/login", "POST", {"username": "risk", "password": "demo1234"})
+        status, risk_demo = call("/api/v1/auth/totp-preview?username=risk")
+        status, risk_login = call("/api/v1/auth/totp", "POST", {"pre_token": risk_challenge["pre_token"], "code": risk_demo["code"]})
         risk_token = risk_login["token"]
-        call("/api/v1/auth/unlock", "POST", {"code": "123456"}, risk_token)
+        status, risk_demo2 = call("/api/v1/auth/totp-preview?username=risk")
+        call("/api/v1/auth/unlock", "POST", {"code": risk_demo2["code"]}, risk_token)
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
         print("11. reset demo ........ 3 positions restored (risk role)")

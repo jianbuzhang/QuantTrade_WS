@@ -653,6 +653,21 @@
         "</div>" +
         '<div class="hint">当前为演示级单文档快照：账户、持仓、订单、策略、告警与审计一起保存；重启后自动恢复。生产环境应使用规范化表 + 追加式审计。</div>',
         storage.persisted ? '<span class="badge ok">SQLite</span>' : '<span class="badge muted">MEMORY</span>') +
+      card("会话与安全",
+        '<div class="info-list two">' +
+          '<div><span>登录状态</span><b>' + (QT.state.auth.user ? "已登录" : "未登录 · 只读") + "</b></div>" +
+          '<div><span>用户</span><b>' + (QT.state.auth.user ? F.esc(QT.state.auth.name) + "（" + F.esc(QT.state.auth.role) + "）" : "—") + "</b></div>" +
+          '<div><span>交易模式</span><b class="' + (QT.state.auth.unlocked ? "pos" : "warn-text") + '">' + (QT.state.auth.unlocked ? "已解锁" : "只读") + "</b></div>" +
+          '<div><span>会话到期</span><b>' + (QT.state.auth.expiresAt ? F.date(new Date(QT.state.auth.expiresAt).toISOString()) : "—") + "</b></div>" +
+          '<div><span>TOTP</span><b>已启用（登录 + 交易解锁）</b></div>' +
+          '<div><span>JWT</span><b>HS256 · 服务端会话可撤销</b></div>' +
+        "</div>" +
+        '<div class="security-actions">' +
+          (QT.state.auth.user
+            ? '<button class="btn danger" data-action="logout">退出登录</button>'
+            : '<button class="btn primary" data-action="show-auth">登录</button>') +
+        "</div>",
+        QT.state.auth.user ? '<span class="badge ok">已认证</span>' : '<span class="badge muted">只读</span>') +
       '<div class="grid-12">' +
         card("功能状态", '<div class="feature-grid">' + sys.features.map(f =>
           '<div class="feature ' + f.status + '"><div><b>' + F.esc(f.name) + "</b>" + badge(f.status === "ready" ? "已就绪" : f.status === "planned" ? "计划中" : "已锁定", f.status === "ready" ? "ok" : f.status === "planned" ? "warn" : "muted") + "</div><span>" + F.esc(f.detail) + "</span></div>"
