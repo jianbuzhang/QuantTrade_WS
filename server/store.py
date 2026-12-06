@@ -177,6 +177,14 @@ class StateStore:
                 "key TEXT PRIMARY KEY, "
                 "value TEXT NOT NULL)"
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_meta ("
+                "key TEXT PRIMARY KEY, "
+                "value TEXT NOT NULL)"
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', '2')"
+            )
             existing = {row[1] for row in conn.execute("PRAGMA table_info(audit_events)")}
             for column, ddl in (
                 ("ip", "TEXT"),
@@ -1004,6 +1012,73 @@ class StateStore:
             "diffs": diffs[:20],
         }
 
+    # ------------------------------------------------------------- archive / schema
+    def audit_between(self, start: str, end: str) -> list[dict[str, Any]]:
+        with self.lock, self._connect() as conn:
+            rows = conn.execute(
+                SELECT_AUDIT + " WHERE ts >= ? AND ts < ? ORDER BY seq ASC",
+                (start, end),
+            ).fetchall()
+        return [_row_to_audit(row) for row in rows]
+
+    def audit_days(self) -> list[str]:
+        with self.lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT substr(ts, 1, 10) AS day FROM audit_events ORDER BY day DESC"
+            ).fetchall()
+        return [str(row[0]) for row in rows if row[0]]
+
+    def sign_text(self, text: str) -> str:
+        with self.lock, self._connect() as conn:
+            key = self._audit_key(conn)
+        return _sign(text, key)
+
+    def verify_text(self, text: str, signature: str) -> bool:
+        return hmac.compare_digest(self.sign_text(text), signature)
+
+    def audit_key_source(self) -> str:
+        return self._key_source
+
+    def schema_version(self) -> int:
+        with self.lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT value FROM schema_meta WHERE key = 'schema_version'"
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def daily_summary(self, day: str) -> dict[str, Any]:
+        with self.lock, self._connect() as conn:
+            orders = conn.execute(
+                "SELECT COUNT(*), "
+                "COALESCE(SUM(CASE WHEN status = 'FILLED' THEN 1 ELSE 0 END), 0) "
+                "FROM trade_orders WHERE substr(created_at, 1, 10) = ?",
+                (day,),
+            ).fetchone()
+            fills = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(realized), 0), COALESCE(SUM(qty), 0) "
+                "FROM trade_fills WHERE substr(ts, 1, 10) = ?",
+                (day,),
+            ).fetchone()
+            opened = conn.execute(
+                "SELECT COUNT(*) FROM trade_positions WHERE substr(opened_at, 1, 10) = ?",
+                (day,),
+            ).fetchone()[0]
+            closed = conn.execute(
+                "SELECT COUNT(*) FROM trade_positions WHERE substr(closed_at, 1, 10) = ?",
+                (day,),
+            ).fetchone()[0]
+        return {
+            "date": day,
+            "schema_version": self.schema_version(),
+            "orders_created": int(orders[0] or 0),
+            "orders_filled": int(orders[1] or 0),
+            "fills": int(fills[0] or 0),
+            "closed_qty": _round(fills[2] or 0, 4),
+            "realized": _round(fills[1] or 0),
+            "positions_opened": int(opened or 0),
+            "positions_closed": int(closed or 0),
+        }
+
     # ------------------------------------------------------------- approvals
     def create_approval(self, entry: dict[str, Any]) -> dict[str, Any]:
         with self.lock, self._connect() as conn:
@@ -1118,4 +1193,5 @@ class StateStore:
             "audit_head_hash": head[1] if head else GENESIS_HASH,
             "audit_key_source": self._key_source,
             "ledger": self.ledger_counts(),
+            "schema_version": self.schema_version(),
         }

@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.13.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.14.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -227,6 +227,54 @@
       if (QT.state.page === "logs") render();
     }
   }
+  async function loadArchives(force) {
+    const data = QT.state.archiveData;
+    if (data.loading) return;
+    if (data.loaded && !force) return;
+    data.loading = true;
+    try {
+      const res = await QTApi.auditArchives();
+      data.items = res.items || [];
+      data.loaded = true;
+      data.loading = false;
+      if (QT.state.page === "logs") render();
+    } catch (e) {
+      data.loading = false;
+      data.loaded = true;
+    }
+  }
+  QT.loadArchives = loadArchives;
+
+  async function archiveAudit() {
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    try {
+      const res = await QTApi.archiveAudit(yesterday);
+      QT.ui.toast("已归档 " + res.manifest.date + " · " + res.manifest.count + " 条", "success");
+      await loadArchives(true);
+    } catch (e) {
+      QT.ui.toast("归档失败：" + e.message, "error");
+    }
+  }
+
+  async function verifyArchive(day) {
+    try {
+      const res = await QTApi.verifyAuditArchive(day);
+      QT.ui.modal({
+        title: "归档校验 · " + day,
+        body: '<div class="confirm-grid">' +
+          '<div><span>结果</span><b class="' + (res.ok ? "pos" : "neg") + '">' + (res.ok ? "校验通过" : "校验失败") + "</b></div>" +
+          '<div><span>事件数</span><b>' + F.esc(res.count == null ? "—" : res.count) + "</b></div>" +
+          "</div>" +
+          '<label class="modal-label">SHA-256</label><pre class="audit-json">' + F.esc(res.sha256 || "—") + "</pre>" +
+          (res.ok ? "" : '<div class="modal-warn">' + F.esc(res.reason || "未知原因") + "</div>"),
+        confirmText: "关闭",
+        onConfirm: async () => {}
+      });
+    } catch (e) {
+      QT.ui.toast("归档校验失败：" + e.message, "error");
+    }
+  }
+
   QT.loadLedger = loadLedger;
 
   async function verifyLedger() {
@@ -1139,6 +1187,9 @@
       if (action === "audit-verify") { verifyAudit(); return; }
       if (action === "ledger-refresh") { QT.loadLedger(true); return; }
       if (action === "ledger-verify") { verifyLedger(); return; }
+      if (action === "archive-audit") { archiveAudit(); return; }
+      if (action === "archive-refresh") { loadArchives(true); return; }
+      if (action === "archive-verify") { verifyArchive(el.getAttribute("data-day")); return; }
       if (action === "audit-replay") { const entity = el.getAttribute("data-entity"); QT.ui.closeModal(); showAuditReplay(entity); return; }
       if (action === "audit-prev") {
         const a = QT.state.auditData;

@@ -664,6 +664,27 @@ class TradingState:
             self._persist()
             return approval
 
+    def ledger_daily(self, day: str) -> dict[str, Any]:
+        if self.store:
+            return self.store.daily_summary(day)
+        return {
+            "date": day,
+            "schema_version": 0,
+            "orders_created": 0,
+            "orders_filled": 0,
+            "fills": 0,
+            "closed_qty": 0,
+            "realized": 0,
+            "positions_opened": 0,
+            "positions_closed": 0,
+        }
+
+    def ledger_schema(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.store.schema_version() if self.store else 0,
+            "mode": "sqlite" if self.store else "memory",
+        }
+
     # ------------------------------------------------------------- trade ledger
     def ledger_summary(self) -> dict[str, Any]:
         if self.store:
@@ -1045,6 +1066,16 @@ class TradingState:
                     "detail": "Kill Switch 申请 → 第二人复核 → 执行 + 审批记录",
                 },
                 {
+                    "name": "审计归档",
+                    "status": "ready",
+                    "detail": "每日 JSONL + SHA-256 + HMAC 校验/下载",
+                },
+                {
+                    "name": "账本每日汇总",
+                    "status": "ready",
+                    "detail": "schema v2 + 订单/成交/开平仓汇总",
+                },
+                {
                     "name": "系统业务流",
                     "status": "ready",
                     "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转",
@@ -1089,6 +1120,9 @@ class TradingState:
                     "desc": "第二人复核并执行",
                 },
                 {"method": "POST", "path": "/api/v1/approvals/{id}/reject", "desc": "驳回申请"},
+                {"method": "POST", "path": "/api/v1/audit/archive", "desc": "生成每日审计归档"},
+                {"method": "GET", "path": "/api/v1/audit/archives", "desc": "归档列表/校验/下载"},
+                {"method": "GET", "path": "/api/v1/ledger/daily", "desc": "账本每日汇总"},
                 {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
                 {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
                 {"method": "GET", "path": "/docs", "desc": "Swagger UI"},

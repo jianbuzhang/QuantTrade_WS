@@ -8,6 +8,7 @@ import json
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 
 import uvicorn
 from fastapi import (
@@ -24,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
 from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
@@ -278,6 +280,44 @@ def audit_events(
     return STATE.audit_query(limit, offset, action, q)
 
 
+@app.post("/api/v1/audit/archive", tags=["audit"], status_code=201)
+def audit_archive(
+    date: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    day = date or (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
+    if not STATE.store:
+        raise HTTPException(status_code=400, detail="内存模式不支持归档")
+    try:
+        manifest = archive_day(STATE.store, day, session.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external("AUDIT_ARCHIVED", session.username, f"{day} 归档 {manifest['count']} 条")
+    return {"manifest": manifest}
+
+
+@app.get("/api/v1/audit/archives", tags=["audit"])
+def audit_archives():
+    return {"items": list_archives()}
+
+
+@app.get("/api/v1/audit/archives/{day}/verify", tags=["audit"])
+def audit_archive_verify(day: str):
+    if not STATE.store:
+        raise HTTPException(status_code=400, detail="内存模式不支持归档校验")
+    if not get_archive(day):
+        raise HTTPException(status_code=404, detail="归档不存在")
+    return verify_archive(STATE.store, day)
+
+
+@app.get("/api/v1/audit/archives/{day}/download", tags=["audit"])
+def audit_archive_download(day: str):
+    path = archive_file(day)
+    if not path:
+        raise HTTPException(status_code=404, detail="归档不存在")
+    return FileResponse(path, media_type="application/x-ndjson", filename=path.name)
+
+
 @app.get("/api/v1/audit/verify", tags=["audit"])
 def audit_verify():
     """Recompute the HMAC chain and report the first broken link (read-only)."""
@@ -318,6 +358,23 @@ def audit_detail(audit_id: str):
 
 
 # ------------------------------------------------------------------ ledger
+@app.get("/api/v1/ledger/schema", tags=["ledger"])
+def ledger_schema():
+    return STATE.ledger_schema()
+
+
+@app.get("/api/v1/ledger/daily", tags=["ledger"])
+def ledger_daily(
+    date: str | None = Query(default=None),
+    _: Session = Depends(get_session),
+):
+    day = date or (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
+    try:
+        return STATE.ledger_daily(day)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/ledger/summary", tags=["ledger"])
 def ledger_summary():
     """Normalized trade ledger counts (orders / fills / positions)."""

@@ -156,6 +156,22 @@
         () => mockAuditCsv(params || {})
       );
     },
+    auditArchives: () => withFallback(
+      () => request("/audit/archives"),
+      () => ({ items: [] })
+    ),
+    archiveAudit: (date) => withFallback(
+      () => request("/audit/archive" + (date ? "?date=" + encodeURIComponent(date) : ""), { method: "POST" }),
+      () => ({ manifest: { date: date || "offline", count: 0 } })
+    ),
+    verifyAuditArchive: (date) => withFallback(
+      () => request("/audit/archives/" + encodeURIComponent(date) + "/verify"),
+      () => ({ ok: true, date: date, count: 0, reason: null })
+    ),
+    ledgerDaily: (date) => withFallback(
+      () => request("/ledger/daily" + (date ? "?date=" + encodeURIComponent(date) : "")),
+      () => ({ date: date || "", schema_version: 0, orders_created: 0, orders_filled: 0, fills: 0, closed_qty: 0, realized: 0, positions_opened: 0, positions_closed: 0 })
+    ),
     ledgerSummary: () => withFallback(
       () => request("/ledger/summary"),
       () => {

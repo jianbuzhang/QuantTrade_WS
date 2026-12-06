@@ -668,7 +668,18 @@
       : integrity.ok
         ? '<span class="badge ok">链完整</span>'
         : '<span class="badge danger">链损坏</span>';
-    return ledgerCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
+    const archives = QT.state.archiveData.items || [];
+    const archiveRows = archives.length
+      ? archives.map(a => "<tr><td class=\"mono\">" + F.esc(a.date) + "</td><td>" + F.esc(a.count) + "</td><td class=\"mono small\">" + F.esc(a.first_seq) + " → " + F.esc(a.last_seq) + "</td><td class=\"mono tiny\" title=\"" + F.esc(a.sha256) + "\">" + F.esc(String(a.sha256 || "").slice(0, 16)) + "…</td><td class=\"small\">" + F.esc(a.generated_by || "—") + "</td><td><button class=\"btn tiny ghost\" data-action=\"archive-verify\" data-day=\"" + F.esc(a.date) + "\">校验</button></td></tr>").join("")
+      : '<tr><td colspan="6" class="empty">暂无归档；risk 可归档昨日审计。</td></tr>';
+    const archiveCard = card("审计归档（每日 JSONL）",
+      '<div class="filterbar"><span class="hint">JSONL + SHA-256 + HMAC manifest；归档后可按日期校验并下载。</span>' +
+        '<button class="btn tiny ghost" data-action="archive-refresh">刷新</button>' +
+        '<button class="btn tiny ghost" data-action="archive-audit" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "归档昨日审计" : "需要 risk 角色") + '>归档昨日</button>' +
+      "</div>" +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>日期</th><th>事件数</th><th>seq 范围</th><th>SHA-256</th><th>归档人</th><th></th></tr></thead><tbody>' + archiveRows + "</tbody></table></div>",
+      '<span class="badge ok">不可变文件</span>');
+    return ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
         '<div class="filterbar">' +
           '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
           '<select class="input" data-filter="logs-action">' + options + "</select>" +
@@ -710,6 +721,7 @@
           '<div class="storage-item"><span>最后写入</span><b>' + (storage.updated_at ? F.ts(storage.updated_at) : "—") + "</b></div>" +
           '<div class="storage-item"><span>审计链头</span><b class="mono">#' + (storage.audit_head_seq == null ? "—" : storage.audit_head_seq) + " · " + F.esc(storage.audit_key_source || "—") + "</b></div>" +
           '<div class="storage-item"><span>规范化账本</span><b>' + (storage.ledger ? "订单 " + storage.ledger.orders + " · 成交 " + storage.ledger.fills + " · 持仓 " + storage.ledger.positions : "—") + "</b></div>" +
+          '<div class="storage-item"><span>账本 Schema</span><b class="mono">v' + (storage.schema_version == null ? "—" : storage.schema_version) + "</b></div>" +
           '<div class="storage-item path"><span>状态文件</span><b title="' + F.esc(storage.path || "—") + '">' + F.esc(storage.path || "—") + "</b></div>" +
         "</div>" +
         '<div class="hint">订单、成交、持仓与订单事件分别写入 SQLite 规范表，并与状态快照对账；审计为追加式 HMAC 哈希链。重启后自动恢复。</div>',
@@ -788,6 +800,9 @@
     }
     if (page === "logs" && QT.loadLedger && !QT.state.ledgerData.loaded && !QT.state.ledgerData.loading) {
       QT.loadLedger();
+    }
+    if (page === "logs" && QT.loadArchives && !QT.state.archiveData.loaded && !QT.state.archiveData.loading) {
+      QT.loadArchives();
     }
     if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
       QT.loadAudit(true);

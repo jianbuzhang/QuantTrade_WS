@@ -54,7 +54,7 @@
 10. **每次迭代必须**：通过测试 → 更新任务清单实现状态 → 更新软件说明书 → 更新开发进度 → Git 提交。
 11. **任务清单零遗漏**：每轮迭代结束，未完成任务必须留在清单中并说明阻塞原因；不得用“下一轮再说”掩盖。
 
-## 4. 当前架构（Iteration 13）
+## 4. 当前架构（Iteration 14）
 
 ```
 浏览器（原生 ES5/ES2020 控制台，零构建）
@@ -64,7 +64,7 @@ FastAPI BFF（server/main.py）
         │
         ├─ Auth / RBAC（登录/交易解锁/双人复核/401/403）
         ├─ Realtime Hub（0.5s 采样 / delta / seq / 补帧 / 背压）
-        ├─ SQLite Store（状态快照 + 规范化交易表 + 哈希链审计）
+        ├─ SQLite Store（状态快照 + 规范化交易表 + 哈希链审计 + 每日归档）
         ├─ /metrics（Prometheus：请求量 / 延迟 / 实时通道）
         ├─ Risk Engine（预览/限额/熔断）
         ├─ Mock OMS（订单/持仓/对账/审计）
@@ -164,9 +164,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 13）
+## 10. 当前迭代状态（Iteration 14）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收 + 质量门禁/CI + 容器化监控 + Kill Switch 双人复核。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收 + 质量门禁/CI + 容器化监控 + Kill Switch 双人复核 + 审计归档。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -186,10 +186,11 @@ python scripts/smoke_test.py
 - 系统业务流页面：4 阶段 12 节点、实时状态、点击跳转
 - 生产级认证：PBKDF2 密码哈希、HS256 JWT、TOTP、限流、会话过期/撤销、RBAC
 - 双人复核：risk 申请 Kill Switch，approver/另一名 risk 使用 TOTP + APPROVE 复核后执行
+- 审计归档：每日 JSONL + SHA-256 + HMAC manifest；账本 schema v2 + 每日汇总
 
 **未完成（下一迭代）**：
 - T0.4 Docker/CI 运行时验证（开发机无 Docker、无 remote）
-- 多实例实时广播（Redis Pub/Sub）、账本迁移版本管理、审计归档/外部 WORM
+- 多实例实时广播（Redis Pub/Sub）、账本升级/回滚脚本、归档异地备份/外部 WORM
 - K 线缩放/十字光标、更多指标、移动端手势防误触
 - 并发压测、浏览器矩阵、审计归档签名
 - 业务流节点下钻/缩放/导出、因子研究节点真实接入
@@ -206,4 +207,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-06 · Iteration 13（T9A.11 已完成）
+**最后更新**：2026-12-06 · Iteration 14（审计归档 / 账本 schema 已完成）

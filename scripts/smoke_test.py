@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PORT = 8124
 BASE = f"http://127.0.0.1:{PORT}"
 SMOKE_DB = ROOT / "data" / "smoke_test.sqlite3"
+SMOKE_ARCHIVE = ROOT / "data" / "smoke_archives"
 
 
 def call(
@@ -72,8 +73,13 @@ def wait_for_server(proc: subprocess.Popen, timeout: float = 20.0) -> None:
 def main() -> int:
     SMOKE_DB.parent.mkdir(parents=True, exist_ok=True)
     SMOKE_DB.unlink(missing_ok=True)
+    if SMOKE_ARCHIVE.exists():
+        for item in SMOKE_ARCHIVE.iterdir():
+            item.unlink()
+    SMOKE_ARCHIVE.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["QT_DB_PATH"] = str(SMOKE_DB)
+    env["QT_ARCHIVE_DIR"] = str(SMOKE_ARCHIVE)
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -335,9 +341,23 @@ def main() -> int:
         assert killed["approvals"][0]["decided_by"] == "approver"
         print("14. dual approval .....", approval_id, "risk -> approver, kill_switch active")
 
+        status, daily = call("/api/v1/ledger/schema")
+        assert status == 200 and daily["schema_version"] >= 2
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        status, archived = call(f"/api/v1/audit/archive?date={today}", "POST", token=risk_token)
+        assert status == 201 and archived["manifest"]["count"] >= 1
+        status, archive_check = call(f"/api/v1/audit/archives/{today}/verify", token=risk_token)
+        assert status == 200 and archive_check["ok"] is True
+        print(
+            "15. audit archive .....",
+            today,
+            "events=" + str(archived["manifest"]["count"]),
+            "verified",
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("15. reset demo ........ 3 positions restored (risk role)")
+        print("16. reset demo ........ 3 positions restored (risk role)")
 
         print("\nSMOKE TEST PASSED")
         return 0
@@ -348,6 +368,9 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             proc.kill()
         SMOKE_DB.unlink(missing_ok=True)
+        if SMOKE_ARCHIVE.exists():
+            for item in SMOKE_ARCHIVE.iterdir():
+                item.unlink()
 
 
 if __name__ == "__main__":

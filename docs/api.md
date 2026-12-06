@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.13.0）
+# QT Console BFF API（v0.14.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -170,7 +170,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.13.0", "revision": 12, "seq": 42, "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.14.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -238,6 +238,47 @@ WebSocket 实时通道。查询参数 `since` 可选；连接后先发 `snapshot
   "snapshots": 2,
   "backpressure": 0,
   "uptime_s": 3600
+}
+```
+
+### POST `/audit/archive?date=YYYY-MM-DD`
+
+需要 risk 角色 + 交易解锁。默认归档昨日。生成：
+
+- `data/archives/audit-<date>.jsonl`：逐行审计事件；
+- `data/archives/audit-<date>.json`：`count` / `first_seq` / `last_seq` / `sha256` / `signature`。
+
+### GET `/audit/archives`
+
+需要登录，返回归档 manifest 列表。
+
+### GET `/audit/archives/{date}/verify`
+
+需要登录。校验文件哈希、manifest HMAC 签名、事件数量、首尾哈希与链内 `prev_hash` 连续性。
+
+### GET `/audit/archives/{date}/download`
+
+需要登录，下载 JSONL 归档。
+
+### GET `/ledger/schema`
+
+返回账本 schema 版本（当前 2）。
+
+### GET `/ledger/daily?date=YYYY-MM-DD`
+
+需要登录。返回当日订单、成交、开平仓与已实现盈亏汇总：
+
+```json
+{
+  "date": "2026-12-06",
+  "schema_version": 2,
+  "orders_created": 4,
+  "orders_filled": 3,
+  "fills": 3,
+  "closed_qty": 0,
+  "realized": 0,
+  "positions_opened": 4,
+  "positions_closed": 0
 }
 ```
 
