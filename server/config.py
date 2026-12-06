@@ -30,5 +30,5 @@ RISK_BUCKETS: list[dict[str, Any]] = _risk_doc.get("risk_buckets", [])
 NEWS: dict[str, Any] = _risk_doc.get("news", {})
 COSTS: dict[str, Any] = _costs_doc["costs"]
 
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 APP_NAME = "QT Console BFF"

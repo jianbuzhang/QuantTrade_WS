@@ -761,3 +761,9 @@ body.light .table tbody tr:hover td { background: rgba(20, 50, 90, .03); }
 }
 
 .security-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+.audit-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.audit-replay-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; background: var(--panel-2); }
+.audit-replay-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.audit-replay-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; color: var(--muted); font-family: var(--mono); font-size: 10px; word-break: break-all; }
+@media (max-width: 720px) { .audit-diff, .audit-replay-diff { grid-template-columns: 1fr; } }

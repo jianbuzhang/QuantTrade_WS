@@ -592,7 +592,7 @@
       ? '<div class="empty">正在加载审计事件…</div>'
       : rows.length
         ? '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>动作</th><th>实体</th><th>操作者</th><th>详情</th><th>请求 ID</th><th></th></tr></thead><tbody>' +
-          rows.map(a => "<tr><td class=\"small mono\">" + F.ts(a.ts) + "</td><td>" + badge(a.action, a.action.indexOf("KILL") >= 0 ? "danger" : a.action.indexOf("ORDER") === 0 ? "warn" : "muted") + "</td><td>" + F.esc(a.entity) + "</td><td class=\"small\">" + F.esc(a.actor) + "</td><td class=\"small\">" + F.esc(a.detail) + "</td><td class=\"mono tiny\">" + F.esc(a.request_id) + '</td><td><button class="btn tiny ghost" data-action="audit-detail" data-id="' + F.esc(a.id) + '">详情</button></td></tr>').join("") +
+          rows.map(a => "<tr><td class=\"small mono\">" + F.ts(a.ts) + "</td><td>" + badge(a.action, a.action.indexOf("KILL") >= 0 ? "danger" : a.action.indexOf("ORDER") === 0 ? "warn" : "muted") + "</td><td>" + F.esc(a.entity) + "</td><td class=\"small\">" + F.esc(a.actor) + '<br><span class="mono tiny muted">' + F.esc(a.ip || "—") + "</span></td><td class=\"small\">" + F.esc(a.detail) + "</td><td class=\"mono tiny\">" + F.esc(a.request_id) + '</td><td><button class="btn tiny ghost" data-action="audit-detail" data-id="' + F.esc(a.id) + '">详情</button></td></tr>').join("") +
           "</tbody></table></div>"
         : empty("没有匹配的日志。");
     const pager = '<div class="pager"><span>' + (pending ? "加载中…" : "第 " + start + "–" + end + " / " + total + " 条") + "</span>" +
@@ -600,11 +600,18 @@
         '<button class="btn tiny ghost" data-action="audit-prev" ' + (data.offset <= 0 || pending ? "disabled" : "") + ">上一页</button>" +
         '<button class="btn tiny ghost" data-action="audit-next" ' + (data.offset + data.limit >= total || pending ? "disabled" : "") + ">下一页</button>" +
       "</div></div>";
-    return card('审计日志（' + total + '） <span class="badge ok">持久化</span>',
+    const integrity = QT.state.auditIntegrity;
+    const integrityBadge = !integrity
+      ? '<span class="badge muted">链未校验</span>'
+      : integrity.ok
+        ? '<span class="badge ok">链完整</span>'
+        : '<span class="badge danger">链损坏</span>';
+    return card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
         '<div class="filterbar">' +
           '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
           '<select class="input" data-filter="logs-action">' + options + "</select>" +
           '<button class="btn tiny ghost" data-action="audit-refresh">刷新</button>' +
+          '<button class="btn tiny ghost" data-action="audit-verify">校验完整性</button>' +
           '<button class="btn tiny ghost" data-action="export-audit">导出 CSV</button>' +
         "</div>" +
         table + pager,
@@ -613,10 +620,11 @@
         card("告警", alertList(s.alerts, 10), "", "col-7") +
         card("日志说明", '<div class="info-list">' +
           "<div><span>数据源</span><b>SQLite 追加式审计</b></div>" +
-          "<div><span>记录范围</span><b>订单 / 持仓 / 策略 / 风控 / 设置</b></div>" +
+          "<div><span>记录上下文</span><b>actor / IP / request_id / before / after</b></div>" +
+          "<div><span>防篡改</span><b>HMAC-SHA256 哈希链（逐条前序校验）</b></div>" +
           "<div><span>分页</span><b>25 条 / 页 · 最多查询 500 条</b></div>" +
-          "<div><span>审计原则</span><b>只追加，不静默修改</b></div>" +
-          "<div><span>导出</span><b>CSV（最多 500 条）</b></div>" +
+          "<div><span>回放</span><b>按实体/动作查看 before → after 时间线</b></div>" +
+          "<div><span>导出</span><b>CSV（最多 5000 条，含哈希）</b></div>" +
         "</div>", "", "col-5") +
       "</div>";
   }
@@ -649,6 +657,7 @@
           '<div class="storage-item"><span>状态</span><b class="' + (storage.persisted ? "pos" : "warn-text") + '">' + (storage.persisted ? "已持久化" : "未持久化") + "</b></div>" +
           '<div class="storage-item"><span>文件大小</span><b>' + (Number(storage.size_bytes || 0) / 1024).toFixed(1) + " KB</b></div>" +
           '<div class="storage-item"><span>最后写入</span><b>' + (storage.updated_at ? F.ts(storage.updated_at) : "—") + "</b></div>" +
+          '<div class="storage-item"><span>审计链头</span><b class="mono">#' + (storage.audit_head_seq == null ? "—" : storage.audit_head_seq) + " · " + F.esc(storage.audit_key_source || "—") + "</b></div>" +
           '<div class="storage-item path"><span>状态文件</span><b title="' + F.esc(storage.path || "—") + '">' + F.esc(storage.path || "—") + "</b></div>" +
         "</div>" +
         '<div class="hint">当前为演示级单文档快照：账户、持仓、订单、策略、告警与审计一起保存；重启后自动恢复。生产环境应使用规范化表 + 追加式审计。</div>',

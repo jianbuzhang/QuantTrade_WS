@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.8.0 · Iteration 8）
+## 当前版本（v0.9.0 · Iteration 9）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -17,7 +17,7 @@
 - 两步登录（密码 + TOTP）与 TOTP 交易解锁；演示账号 trader/risk/viewer，默认只读
 - SSE 1.5s 实时快照 + 轮询兜底；改单、部分平仓、移动端应急平仓
 - SQLite 状态/审计持久化，重启恢复；设置页查看存储状态
-- 追加式审计：分页、动作筛选、搜索、详情、CSV 导出
+- 审计生产化：actor/IP/before/after、HMAC 哈希链、完整性校验、实体回放、CSV 导出
 - 系统业务流：4 阶段 12 节点、实时状态、点击节点跳转
 - 生产级认证：PBKDF2 密码哈希、JWT、TOTP、限流、会话过期、RBAC
 - 实时通道：WebSocket 优先 + SSE 兜底，snapshot/delta/seq、断线补帧、背压保护

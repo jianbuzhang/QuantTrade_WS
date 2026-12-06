@@ -47,7 +47,7 @@
 10. **每次迭代必须**：通过测试 → 更新任务清单实现状态 → 更新软件说明书 → 更新开发进度 → Git 提交。
 11. **任务清单零遗漏**：每轮迭代结束，未完成任务必须留在清单中并说明阻塞原因；不得用“下一轮再说”掩盖。
 
-## 4. 当前架构（Iteration 8）
+## 4. 当前架构（Iteration 9）
 
 ```
 浏览器（原生 ES5/ES2020 控制台，零构建）
@@ -57,7 +57,7 @@ FastAPI BFF（server/main.py）
         │
         ├─ Auth / RBAC（登录/交易解锁/401/403）
         ├─ Realtime Hub（0.5s 采样 / delta / seq / 补帧 / 背压）
-        ├─ SQLite Store（状态快照 + 追加式审计）
+        ├─ SQLite Store（状态快照 + 哈希链审计 + 请求上下文）
         ├─ Risk Engine（预览/限额/熔断）
         ├─ Mock OMS（订单/持仓/对账/审计）
         ├─ Market Simulator（确定性行情/K线）
@@ -152,9 +152,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 8）
+## 10. 当前迭代状态（Iteration 9）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 追加式审计 + 动态系统业务流。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 不可篡改审计与回放 + 动态系统业务流。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -162,18 +162,18 @@ python scripts/smoke_test.py
 - 手动下单预览→确认→提交→持仓→审计闭环
 - 策略启停、平仓/全平、Kill Switch、告警确认、主题切换
 - 离线演示模式、API 在线状态、轮询刷新
-- 演示登录（trader/risk/viewer）、交易模式解锁、后端 401/403 鉴权
+- 两步登录（密码 + TOTP）、交易模式 TOTP 解锁、后端 401/403/429 鉴权
 - WebSocket 优先 + SSE 兜底 + 轮询降级；snapshot/delta/seq、断线补帧、背压保护
 - 限价单改单、持仓部分平仓、移动端应急平仓
 - SQLite 状态/审计持久化（重启恢复），设置页存储面板
-- 追加式审计表、分页/搜索/详情/CSV 导出
+- 追加式审计：actor / IP / request_id / before / after、HMAC 哈希链、完整性校验、实体回放、CSV 导出
 - 系统业务流页面：4 阶段 12 节点、实时状态、点击跳转
 - 生产级认证：PBKDF2 密码哈希、HS256 JWT、TOTP、限流、会话过期/撤销、RBAC
 
 **未完成（下一迭代）**：
-- 多实例实时广播（Redis Pub/Sub）、规范化交易表与不可篡改审计
+- 多实例实时广播（Redis Pub/Sub）、规范化交易表、审计归档/外部 WORM
 - K 线缩放/十字光标、更多指标、移动端手势防误触
-- Playwright e2e、性能压测、审计导出签名
+- Playwright e2e、性能压测、审计归档签名
 - 业务流节点下钻/缩放/导出、因子研究节点真实接入
 - 数据平台（Parquet/DuckDB）、回测引擎、MT5 网关
 
@@ -188,4 +188,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-06 · Iteration 8（T9A.3 已完成）
+**最后更新**：2026-12-06 · Iteration 9（T9A.12 已完成）

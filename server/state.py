@@ -20,6 +20,7 @@ import uvicorn
 import yaml
 
 from .config import ACCOUNT, APP_VERSION, COSTS, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
+from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID
 from .market import MarketSimulator
 from .models import OrderCreateRequest, OrderPreviewRequest
 from .store import StateStore
@@ -58,9 +59,12 @@ class TradingState:
         if not self.store:
             return
         # Keep the append-only audit table in sync with the state snapshot that
-        # was created before the audit table existed.
+        # was created before the audit table existed. The store also applies the
+        # hash chain, so mirror the enriched fields back into memory.
         for entry in reversed(self.audit[-1000:]):
-            self.store.append_audit(entry)
+            enriched = self.store.append_audit(entry)
+            if enriched:
+                entry.update(enriched)
 
     # ------------------------------------------------------------- persistence
     def _restore(self) -> bool:
@@ -323,21 +327,34 @@ class TradingState:
         self._seq += 1
         return f"{prefix}-{self._seq}"
 
-    def _audit(self, action: str, entity: str, detail: str, actor: str = "demo.trader") -> str:
+    def _audit(
+        self,
+        action: str,
+        entity: str,
+        detail: str,
+        actor: str | None = None,
+        before: Any = None,
+        after: Any = None,
+    ) -> str:
         audit_id = f"AUD-{uuid.uuid4().hex[:12].upper()}"
         entry = {
             "id": audit_id,
             "ts": _utc(),
-            "actor": actor,
+            "actor": actor or ACTOR.get() or "demo.trader",
+            "ip": CLIENT_IP.get(),
             "action": action,
             "entity": entity,
             "detail": detail,
-            "request_id": f"REQ-{uuid.uuid4().hex[:8].upper()}",
+            "request_id": REQUEST_ID.get() or f"REQ-{uuid.uuid4().hex[:8].upper()}",
+            "before": before,
+            "after": after,
         }
         self.audit.insert(0, entry)
         self.audit = self.audit[:1000]
         if self.store:
-            self.store.append_audit(entry)
+            enriched = self.store.append_audit(entry)
+            if enriched:
+                entry.update(enriched)
         return audit_id
 
     def audit_external(self, action: str, actor: str, detail: str) -> str:
@@ -370,6 +387,80 @@ class TradingState:
             "offset": offset,
             "filters": {"action": action or "all", "q": q or ""},
         }
+
+    def audit_detail(self, audit_id: str) -> dict[str, Any] | None:
+        if self.store:
+            return self.store.audit_detail(audit_id)
+        return next((dict(a) for a in self.audit if a.get("id") == audit_id), None)
+
+    def audit_verify(self) -> dict[str, Any]:
+        if self.store:
+            return self.store.verify_audit()
+        return {
+            "ok": True,
+            "checked": len(self.audit),
+            "total": len(self.audit),
+            "broken_at": None,
+            "reason": None,
+            "head_seq": len(self.audit),
+            "head_hash": None,
+            "key_source": "memory",
+        }
+
+    def audit_replay(
+        self,
+        entity: str | None = None,
+        action: str | None = None,
+        limit: int = 200,
+    ) -> dict[str, Any]:
+        if self.store:
+            return self.store.replay_audit(entity, action, limit)
+        rows = [dict(a) for a in reversed(self.audit)]
+        if entity:
+            rows = [a for a in rows if a.get("entity") == entity]
+        if action and action != "all":
+            rows = [a for a in rows if str(a.get("action", "")).startswith(action)]
+        return {
+            "entity": entity,
+            "action": action or "all",
+            "total": len(rows),
+            "items": rows[: max(1, min(int(limit), 1000))],
+        }
+
+    def audit_export(
+        self,
+        action: str | None = None,
+        q: str | None = None,
+        limit: int = 5000,
+    ) -> str:
+        if self.store:
+            return self.store.export_audit(action, q, limit)
+        import csv
+        import io
+
+        rows = self.audit_query(limit=min(int(limit), 500), offset=0, action=action, q=q)["items"]
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow(["seq", "id", "ts", "actor", "ip", "action", "entity", "detail", "request_id", "before", "after", "prev_hash", "hash"])
+        for item in rows:
+            writer.writerow(
+                [
+                    item.get("seq", ""),
+                    item.get("id", ""),
+                    item.get("ts", ""),
+                    item.get("actor", ""),
+                    item.get("ip", ""),
+                    item.get("action", ""),
+                    item.get("entity", ""),
+                    item.get("detail", ""),
+                    item.get("request_id", ""),
+                    json.dumps(item.get("before"), ensure_ascii=False) if item.get("before") is not None else "",
+                    json.dumps(item.get("after"), ensure_ascii=False) if item.get("after") is not None else "",
+                    item.get("prev_hash", ""),
+                    item.get("hash", ""),
+                ]
+            )
+        return buffer.getvalue()
 
     def _refresh_quotes(self) -> None:
         self.quotes = self.market.quotes()
@@ -540,7 +631,7 @@ class TradingState:
                 {"name": "PyYAML", "role": "配置加载", "version": yaml.__version__, "status": "online"},
                 {"name": "Auth / RBAC", "role": "登录 / 角色 / 交易解锁", "version": "0.2", "status": "online"},
                 {"name": "Realtime Hub", "role": "WS / SSE 增量推送", "version": "0.8", "status": "online"},
-                {"name": "SQLite Store", "role": "状态 / 审计持久化", "version": "0.6", "status": "online"},
+                {"name": "SQLite Store", "role": "状态 / 审计 / 哈希链", "version": "0.9", "status": "online"},
                 {"name": "Mock Market", "role": "行情模拟器", "version": "1.0", "status": "online"},
                 {"name": "Risk Engine", "role": "预交易风控", "version": "1.0", "status": "online"},
                 {"name": "Mock OMS", "role": "订单 / 持仓 / 审计", "version": "1.0", "status": "online"},
@@ -554,9 +645,10 @@ class TradingState:
                 {"name": "Kill Switch", "status": "ready", "detail": "停止策略 + 清仓 + P0 告警"},
                 {"name": "改单 / 部分平仓", "status": "ready", "detail": "限价单改价改量 + 持仓部分平仓"},
                 {"name": "SSE 实时推送", "status": "ready", "detail": "WS 优先 + SSE 兜底；snapshot/delta/seq；断线补帧"},
-                {"name": "审计追踪", "status": "ready", "detail": "订单 / 策略 / 风控 / 设置"},
-                {"name": "审计持久化", "status": "ready", "detail": "SQLite 状态快照，重启保留"},
-                {"name": "审计回放", "status": "ready", "detail": "分页 / 搜索 / 详情 / CSV"},
+                {"name": "审计追踪", "status": "ready", "detail": "actor / IP / request_id / before / after"},
+                {"name": "审计持久化", "status": "ready", "detail": "SQLite 追加式审计，重启保留"},
+                {"name": "审计完整性", "status": "ready", "detail": "HMAC-SHA256 哈希链 + 断点校验"},
+                {"name": "审计回放", "status": "ready", "detail": "按实体回放 before → after + CSV 导出"},
                 {"name": "系统业务流", "status": "ready", "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转"},
                 {"name": "离线演示", "status": "ready", "detail": "file:// 打开自动降级"},
                 {"name": "WebSocket 推送", "status": "ready", "detail": "双向 ping/resync + 增量广播"},
@@ -571,7 +663,10 @@ class TradingState:
                 {"method": "POST", "path": "/api/v1/positions/{id}/close", "desc": "平仓 / 部分平仓"},
                 {"method": "GET", "path": "/api/v1/stream", "desc": "SSE 实时快照 / 增量 + 补帧"},
                 {"method": "WS", "path": "/ws", "desc": "WebSocket 实时双向通道"},
-                {"method": "GET", "path": "/api/v1/audit", "desc": "审计分页 / 搜索"},
+                {"method": "GET", "path": "/api/v1/audit", "desc": "审计分页 / 搜索 / 详情"},
+                {"method": "GET", "path": "/api/v1/audit/verify", "desc": "审计哈希链完整性校验"},
+                {"method": "GET", "path": "/api/v1/audit/replay", "desc": "按实体/动作回放 before → after"},
+                {"method": "GET", "path": "/api/v1/audit/export", "desc": "CSV 导出（含哈希）"},
                 {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
                 {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
                 {"method": "GET", "path": "/docs", "desc": "Swagger UI"},
@@ -844,6 +939,12 @@ class TradingState:
                 "ORDER_FILLED" if status == "FILLED" else "ORDER_PLACED",
                 order_id,
                 f"{symbol} {data['side'].upper()} {data['qty']} @ {entry} · {status}",
+                before=None,
+                after={
+                    "order": dict(order),
+                    "position_id": position["id"] if position else None,
+                    "status": status,
+                },
             )
             self._persist()
             return {
@@ -861,8 +962,15 @@ class TradingState:
                 raise KeyError(f"order not found: {order_id}")
             if order["status"] != "NEW":
                 raise ValueError(f"只有 NEW 状态可撤单，当前 {order['status']}")
+            before_status = order["status"]
             order["status"] = "CANCELED"
-            audit_id = self._audit("ORDER_CANCELED", order_id, f"{order['symbol']} 撤单")
+            audit_id = self._audit(
+                "ORDER_CANCELED",
+                order_id,
+                f"{order['symbol']} 撤单",
+                before={"status": before_status},
+                after={"status": order["status"]},
+            )
             self._persist()
             return {"order": dict(order), "audit_id": audit_id}
 
@@ -874,6 +982,13 @@ class TradingState:
                 raise KeyError(f"order not found: {order_id}")
             if order["status"] != "NEW":
                 raise ValueError(f"只有 NEW 状态可改单，当前 {order['status']}")
+            before_order = {
+                "price": order["price"],
+                "sl": order.get("sl"),
+                "tp": order.get("tp"),
+                "qty": order["qty"],
+                "reason": order.get("reason"),
+            }
             inst = INSTRUMENTS[order["symbol"]]
             digits = int(inst["digits"])
             side = order["side"]
@@ -898,6 +1013,14 @@ class TradingState:
                 "ORDER_MODIFIED",
                 order_id,
                 f"{order['symbol']} 改单：价格 {order['price']} / SL {order['sl']} / TP {order['tp']} / 手数 {qty}",
+                before=before_order,
+                after={
+                    "price": order["price"],
+                    "sl": order.get("sl"),
+                    "tp": order.get("tp"),
+                    "qty": order["qty"],
+                    "reason": order.get("reason"),
+                },
             )
             self._persist()
             return {"order": dict(order), "audit_id": audit_id}
@@ -918,12 +1041,20 @@ class TradingState:
                     raise ValueError("平仓手数不能超过持仓手数")
             if qty is None or qty >= float(pos["qty"]) - 1e-9:
                 realized = view["pnl"]
+                closed_qty = float(pos["qty"])
                 self.balance += realized
                 self.positions.remove(pos)
                 audit_id = self._audit(
                     "POSITION_CLOSED",
                     position_id,
                     f"{view['symbol']} 平仓，实现盈亏 ${realized:,.2f}（{reason}）",
+                    before={"position": view, "qty": closed_qty},
+                    after={
+                        "closed_qty": closed_qty,
+                        "remaining_qty": 0.0,
+                        "realized": _round(realized),
+                        "balance": _round(self.balance),
+                    },
                 )
                 self._persist()
                 return {
@@ -936,6 +1067,7 @@ class TradingState:
 
             ratio = qty / float(pos["qty"])
             realized = view["pnl"] * ratio
+            before_qty = float(pos["qty"])
             self.balance += realized
             pos["qty"] = round(float(pos["qty"]) - qty, 4)
             closed = dict(view)
@@ -945,6 +1077,13 @@ class TradingState:
                 "POSITION_PARTIAL_CLOSE",
                 position_id,
                 f"{view['symbol']} 部分平仓 {qty}，实现盈亏 ${realized:,.2f}，剩余 {pos['qty']}",
+                before={"position": view, "qty": before_qty},
+                after={
+                    "closed_qty": qty,
+                    "remaining_qty": pos["qty"],
+                    "realized": _round(realized),
+                    "balance": _round(self.balance),
+                },
             )
             self._persist()
             return {
@@ -959,12 +1098,15 @@ class TradingState:
         with self.lock:
             views = [self._position_view(p) for p in self.positions]
             realized = sum(v["pnl"] for v in views)
+            closed_ids = [v["id"] for v in views]
             self.balance += realized
             self.positions.clear()
             audit_id = self._audit(
                 "FLATTEN_ALL",
                 "portfolio",
                 f"一键全平 {len(views)} 笔，实现盈亏 ${realized:,.2f}（{reason}）",
+                before={"positions": closed_ids, "count": len(views)},
+                after={"closed": len(views), "realized": _round(realized), "balance": _round(self.balance)},
             )
             self._persist()
             return {"closed": views, "count": len(views), "realized": _round(realized), "audit_id": audit_id}
@@ -974,6 +1116,8 @@ class TradingState:
             strategy = next((s for s in self.strategies if s["id"] == strategy_id), None)
             if not strategy:
                 raise KeyError(f"strategy not found: {strategy_id}")
+            before_status = strategy["status"]
+            before_positions = sum(1 for p in self.positions if p["strategy"] == strategy_id)
             closed = 0
             realized = 0.0
             if action == "flatten":
@@ -992,6 +1136,13 @@ class TradingState:
                 f"STRATEGY_{action.upper()}",
                 strategy_id,
                 f"{strategy['name']} → {strategy['status']}，平仓 {closed} 笔",
+                before={"status": before_status, "positions": before_positions},
+                after={
+                    "status": strategy["status"],
+                    "closed": closed,
+                    "realized": _round(realized),
+                    "positions": before_positions - closed,
+                },
             )
             self._persist()
             return {"strategy": dict(strategy), "closed": closed, "realized": _round(realized), "audit_id": audit_id}
@@ -1000,6 +1151,11 @@ class TradingState:
         with self.lock:
             if confirm.strip().upper() != "KILL":
                 raise ValueError("确认文本必须为 KILL")
+            before = {
+                "kill_active": self.kill_active,
+                "open_positions": len(self.positions),
+                "strategies": {s["id"]: s["status"] for s in self.strategies},
+            }
             self.kill_active = True
             for strategy in self.strategies:
                 strategy["status"] = "stopped"
@@ -1025,7 +1181,18 @@ class TradingState:
                     "detail": reason or "manual kill switch",
                 },
             )
-            audit_id = self._audit("KILL_SWITCH", "portfolio", reason or "manual kill switch")
+            audit_id = self._audit(
+                "KILL_SWITCH",
+                "portfolio",
+                reason or "manual kill switch",
+                before=before,
+                after={
+                    "kill_active": self.kill_active,
+                    "open_positions": len(self.positions),
+                    "strategies": {s["id"]: s["status"] for s in self.strategies},
+                    "closed": result["count"],
+                },
+            )
             self._persist()
             return {
                 "kill_switch": True,
@@ -1041,14 +1208,35 @@ class TradingState:
             if not alert:
                 raise KeyError(f"alert not found: {alert_id}")
             alert["acknowledged"] = True
-            audit_id = self._audit("ALERT_ACK", alert_id, alert["title"])
+            audit_id = self._audit(
+                "ALERT_ACK",
+                alert_id,
+                alert["title"],
+                before={"acknowledged": False},
+                after={"acknowledged": True, "level": alert.get("level")},
+            )
             self._persist()
             return {"alert": dict(alert), "audit_id": audit_id}
 
     def reset_demo(self) -> dict[str, Any]:
         with self.lock:
+            before = {
+                "positions": len(self.positions),
+                "orders": len(self.orders),
+                "kill_active": self.kill_active,
+            }
             snapshot = self.reset()
-            self._audit("DEMO_RESET", "system", "演示数据已重置")
+            self._audit(
+                "DEMO_RESET",
+                "system",
+                "演示数据已重置",
+                before=before,
+                after={
+                    "positions": len(snapshot["positions"]),
+                    "orders": len(snapshot["orders"]),
+                    "kill_active": snapshot["risk"]["kill_switch"],
+                },
+            )
             self._persist()
             return self.snapshot()
 

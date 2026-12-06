@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.8.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.9.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -181,6 +181,12 @@
       a.total = res.total || 0;
       a.offset = res.offset || 0;
       a.loaded = true;
+      if (!QT.state.auditIntegrity) {
+        QTApi.auditVerify().then(integrity => {
+          QT.state.auditIntegrity = integrity;
+          if (QT.state.page === "logs") render();
+        }).catch(() => {});
+      }
       a.loading = false;
       if (QT.state.page === "logs") render();
       if (focusLogs) {
@@ -849,38 +855,107 @@
     });
   }
 
-  function showAuditDetail(id) {
-    const item = QT.state.auditData.items.find(x => x.id === id);
-    if (!item) return;
+  function auditJson(value) {
+    if (value == null) return "—";
+    try { return JSON.stringify(value, null, 2); } catch (e) { return String(value); }
+  }
+
+  function compactJson(value) {
+    if (value == null) return "—";
+    let text;
+    try { text = JSON.stringify(value); } catch (e) { text = String(value); }
+    return text.length > 160 ? text.slice(0, 157) + "…" : text;
+  }
+
+  async function showAuditDetail(id) {
+    let item = QT.state.auditData.items.find(x => x.id === id);
+    try {
+      const detail = await QTApi.auditDetail(id);
+      if (detail) item = detail;
+    } catch (e) { /* keep the list item when detail fails */ }
+    if (!item) { QT.ui.toast("未找到审计事件", "warn"); return; }
+    const shortHash = h => (h ? String(h).slice(0, 16) + "…" : "—");
+    const body = '<div class="confirm-grid">' +
+      '<div><span>序号</span><b class="mono">#' + F.esc(item.seq == null ? "—" : item.seq) + "</b></div>" +
+      '<div><span>时间</span><b>' + F.esc(item.ts) + "</b></div>" +
+      '<div><span>动作</span><b>' + F.esc(item.action) + "</b></div>" +
+      '<div><span>实体</span><b>' + F.esc(item.entity) + "</b></div>" +
+      '<div><span>操作者</span><b>' + F.esc(item.actor || "—") + "</b></div>" +
+      '<div><span>来源 IP</span><b class="mono">' + F.esc(item.ip || "—") + "</b></div>" +
+      '<div><span>请求 ID</span><b class="mono">' + F.esc(item.request_id || "—") + "</b></div>" +
+      '<div><span>审计链</span><b class="mono" title="' + F.esc(item.hash || "") + '">' + F.esc(shortHash(item.hash)) + "</b></div>" +
+      "</div>" +
+      '<div class="audit-diff">' +
+        '<div><label class="modal-label">Before</label><pre class="audit-json">' + F.esc(auditJson(item.before)) + "</pre></div>" +
+        '<div><label class="modal-label">After</label><pre class="audit-json">' + F.esc(auditJson(item.after)) + "</pre></div>" +
+      "</div>" +
+      '<div class="hint mono">prev ' + F.esc(shortHash(item.prev_hash)) + "</div>" +
+      (item.entity
+        ? '<div class="security-actions"><button class="btn tiny ghost" data-action="audit-replay" data-entity="' + F.esc(item.entity) + '">回放该实体</button></div>'
+        : "");
     QT.ui.modal({
       title: "审计事件详情",
-      body: '<div class="confirm-grid">' +
-        '<div><span>事件 ID</span><b>' + F.esc(item.id) + "</b></div>" +
-        '<div><span>时间</span><b>' + F.esc(item.ts) + "</b></div>" +
-        '<div><span>动作</span><b>' + F.esc(item.action) + "</b></div>" +
-        '<div><span>实体</span><b>' + F.esc(item.entity) + "</b></div>" +
-        '<div><span>操作者</span><b>' + F.esc(item.actor) + "</b></div>" +
-        '<div><span>请求 ID</span><b>' + F.esc(item.request_id) + "</b></div>" +
-        "</div>" +
-        '<label class="modal-label">原始事件</label><pre class="audit-json">' + F.esc(JSON.stringify(item, null, 2)) + "</pre>",
+      body: body,
       confirmText: "关闭",
       onConfirm: async () => {}
     });
   }
 
+  async function showAuditReplay(entity) {
+    if (!entity) return;
+    let res;
+    try {
+      res = await QTApi.auditReplay({ entity: entity, limit: 200 });
+    } catch (e) {
+      QT.ui.toast("回放加载失败：" + e.message, "error");
+      return;
+    }
+    const items = res.items || [];
+    const timeline = items.length
+      ? items.map(it => '<div class="audit-replay-item">' +
+          '<div class="audit-replay-head"><b>' + F.esc(it.action) + '</b><span class="mono small">#' + F.esc(it.seq == null ? "—" : it.seq) + " · " + F.esc(F.ts(it.ts)) + "</span></div>" +
+          '<div class="small">' + F.esc(it.detail) + "</div>" +
+          '<div class="audit-replay-diff"><span>before ' + F.esc(compactJson(it.before)) + "</span><span>after " + F.esc(compactJson(it.after)) + "</span></div>" +
+        "</div>").join("")
+      : '<div class="empty">该实体暂无审计事件。</div>';
+    QT.ui.modal({
+      title: "操作回放 · " + entity,
+      body: '<div class="hint">共 ' + (res.total || items.length) + " 条，按审计链顺序展示 before → after。</div>" + timeline,
+      confirmText: "关闭",
+      onConfirm: async () => {}
+    });
+  }
+
+  async function verifyAudit() {
+    try {
+      const res = await QTApi.auditVerify();
+      QT.state.auditIntegrity = res;
+      render();
+      const ok = !!res.ok;
+      const body = '<div class="confirm-grid">' +
+        '<div><span>结果</span><b class="' + (ok ? "pos" : "neg") + '">' + (ok ? "链完整" : "链损坏") + "</b></div>" +
+        '<div><span>已校验</span><b>' + F.esc(res.checked) + " / " + F.esc(res.total) + "</b></div>" +
+        '<div><span>链头序号</span><b class="mono">#' + F.esc(res.head_seq || 0) + "</b></div>" +
+        '<div><span>密钥来源</span><b>' + F.esc(res.key_source || "—") + "</b></div>" +
+        "</div>" +
+        '<label class="modal-label">链头哈希</label><pre class="audit-json">' + F.esc(res.head_hash || "—") + "</pre>" +
+        (ok ? "" : '<div class="modal-warn">断点：' + F.esc(res.broken_at) + " · " + F.esc(res.reason) + "</div>");
+      QT.ui.modal({ title: "审计完整性校验", body: body, confirmText: "关闭", onConfirm: async () => {} });
+      QT.ui.toast(ok ? "审计链完整（" + res.checked + " 条）" : "审计链校验失败", ok ? "success" : "error");
+    } catch (e) {
+      QT.ui.toast("校验失败：" + e.message, "error");
+    }
+  }
+
   async function exportAudit() {
     try {
-      const res = await QTApi.audit({
-        limit: 500, offset: 0,
+      const csv = await QTApi.auditExport({
+        limit: 5000,
         action: QT.state.logsFilter.action,
         q: QT.state.logsFilter.q
       });
-      const rows = [["id", "ts", "action", "entity", "actor", "detail", "request_id"]].concat(
-        (res.items || []).map(a => [a.id, a.ts, a.action, a.entity, a.actor, a.detail, a.request_id])
-      );
-      const csv = rows.map(r => r.map(x => '"' + String(x == null ? "" : x).replace(/"/g, '""') + '"').join(",")).join("\r\n");
-      QT.download("qt-audit-" + new Date().toISOString().slice(0, 10) + ".csv", "\ufeff" + csv, "text/csv;charset=utf-8");
-      QT.ui.toast("审计日志已导出（最多 500 条）", "success");
+      QT.download("qt-audit-" + new Date().toISOString().slice(0, 10) + ".csv", csv, "text/csv;charset=utf-8");
+      QT.ui.toast("审计日志已导出（含 before/after 与哈希）", "success");
     } catch (e) {
       QT.ui.toast("导出失败：" + e.message, "error");
     }
@@ -954,6 +1029,8 @@
         return;
       }
       if (action === "export-audit") { exportAudit(); return; }
+      if (action === "audit-verify") { verifyAudit(); return; }
+      if (action === "audit-replay") { const entity = el.getAttribute("data-entity"); QT.ui.closeModal(); showAuditReplay(entity); return; }
       if (action === "audit-prev") {
         const a = QT.state.auditData;
         a.offset = Math.max(0, a.offset - a.limit);

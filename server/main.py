@@ -11,10 +11,11 @@ from pathlib import Path
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
+from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
 from .market import MarketSimulator
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
 from .realtime import RealtimeHub, encode_frame, sse_message
@@ -63,7 +64,23 @@ app.add_middleware(
 @app.middleware("http")
 async def request_id_middleware(request: Request, call_next):
     request_id = request.headers.get("x-request-id") or f"REQ-{uuid.uuid4().hex[:8].upper()}"
-    response = await call_next(request)
+    client_ip = request.client.host if request.client else "unknown"
+    tokens = [
+        (REQUEST_ID, REQUEST_ID.set(request_id)),
+        (CLIENT_IP, CLIENT_IP.set(client_ip)),
+        (REQUEST_PATH, REQUEST_PATH.set(request.url.path)),
+        (ACTOR, ACTOR.set(None)),
+    ]
+    authorization = request.headers.get("authorization", "")
+    if authorization.lower().startswith("bearer "):
+        session = AUTH_SERVICE.get(authorization[7:].strip())
+        if session:
+            ACTOR.set(session.username)
+    try:
+        response = await call_next(request)
+    finally:
+        for variable, token in reversed(tokens):
+            variable.reset(token)
     response.headers["X-Request-ID"] = request_id
     response.headers["X-App-Version"] = APP_VERSION
     return response
@@ -225,6 +242,45 @@ def audit_events(
 ):
     """Append-only audit history with filters and pagination (read-only)."""
     return STATE.audit_query(limit, offset, action, q)
+
+
+@app.get("/api/v1/audit/verify", tags=["audit"])
+def audit_verify():
+    """Recompute the HMAC chain and report the first broken link (read-only)."""
+    return STATE.audit_verify()
+
+
+@app.get("/api/v1/audit/export", tags=["audit"])
+def audit_export(
+    action: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=5000, ge=1, le=10000),
+):
+    """Download matching audit rows as CSV, including before/after and hashes."""
+    csv_text = STATE.audit_export(action, q, limit)
+    return Response(
+        content="\ufeff" + csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="qt-audit.csv"'},
+    )
+
+
+@app.get("/api/v1/audit/replay", tags=["audit"])
+def audit_replay(
+    entity: str | None = Query(default=None),
+    action: str | None = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=1000),
+):
+    """Chronological before/after timeline for an entity or action prefix."""
+    return STATE.audit_replay(entity, action, limit)
+
+
+@app.get("/api/v1/audit/{audit_id}", tags=["audit"])
+def audit_detail(audit_id: str):
+    item = STATE.audit_detail(audit_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="审计事件不存在")
+    return item
 
 
 @app.get("/api/v1/stream", tags=["realtime"])

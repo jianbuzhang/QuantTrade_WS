@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.8.0）
+# QT Console BFF API（v0.9.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -47,9 +47,9 @@ Authorization: Bearer <token>
 - 可用 `QT_DB_PATH` 环境变量覆盖（测试/多环境隔离）
 - 每次写操作后自动保存；启动时恢复
 - `GET /snapshot` 的 `system.storage` 返回模式、路径、大小、最后写入时间
-- 审计写入独立的 `audit_events` 追加表，支持分页查询
+- 审计写入独立的 `audit_events` 追加表，含请求上下文（actor/IP/request_id）、before/after 与 HMAC-SHA256 哈希链
 
-生产环境应改为规范化表 + 追加式审计 + 备份/迁移。
+生产环境应改为规范化表 + 外部 WORM/时间戳 + 归档/备份。
 
 ### 1.3 实时通道
 
@@ -156,7 +156,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -169,7 +169,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.8.0", "revision": 12, "seq": 42, "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.9.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -248,13 +248,19 @@ WebSocket 实时通道。查询参数 `since` 可选；连接后先发 `snapshot
 {
   "items": [
     {
+      "seq": 49,
       "id": "AUD-DEB5661E2E6C",
       "ts": "2026-12-06T06:13:29+00:00",
-      "actor": "demo.trader",
+      "actor": "trader",
+      "ip": "127.0.0.1",
       "action": "ORDER_FILLED",
       "entity": "ORD-1101",
       "detail": "XAUUSD BUY 0.1 @ 2648.46 · FILLED",
-      "request_id": "REQ-EB8F7BF2D"
+      "request_id": "REQ-EB8F7BF2D",
+      "before": null,
+      "after": { "order": { "id": "ORD-1101", "status": "FILLED" }, "position_id": "POS-1102" },
+      "prev_hash": "…64 hex…",
+      "hash": "…64 hex…"
     }
   ],
   "total": 36,
@@ -264,7 +270,47 @@ WebSocket 实时通道。查询参数 `since` 可选；连接后先发 `snapshot
 }
 ```
 
-`action` 按前缀匹配（如 `ORDER` 匹配 `ORDER_FILLED`）；`q` 搜索 id/actor/action/entity/detail。
+`action` 按前缀匹配（如 `ORDER` 匹配 `ORDER_FILLED`）；`q` 搜索 id/actor/ip/action/entity/detail/request_id。
+
+### GET `/audit/{audit_id}`
+
+返回单条审计详情（字段同上）。不存在返回 `404`。
+
+### GET `/audit/verify`
+
+逐条重算 HMAC-SHA256 哈希链：
+
+```json
+{
+  "ok": true,
+  "checked": 49,
+  "total": 49,
+  "broken_at": null,
+  "reason": null,
+  "head_seq": 49,
+  "head_hash": "…64 hex…",
+  "key_source": "store"
+}
+```
+
+若任一字段被静默修改，`ok=false`，`broken_at` 指向断点事件 ID，`reason` 为 `hash mismatch` / `previous hash mismatch` / `sequence gap`。
+
+### GET `/audit/replay?entity=ORD-1101&action=ORDER&limit=200`
+
+按实体（精确）或动作（前缀）返回**链顺序**的 before → after 时间线：
+
+```json
+{
+  "entity": "ORD-1101",
+  "action": "all",
+  "total": 2,
+  "items": [ { "seq": 49, "action": "ORDER_FILLED", "before": null, "after": { } } ]
+}
+```
+
+### GET `/audit/export?action=&q=&limit=5000`
+
+CSV 导出（UTF-8 BOM），列：`seq,id,ts,actor,ip,action,entity,detail,request_id,before,after,prev_hash,hash`，最多 10000 条。
 
 ### GET `/candles?symbol=XAUUSD&tf=H1&limit=90`
 

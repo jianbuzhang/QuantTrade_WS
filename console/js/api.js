@@ -53,6 +53,50 @@
     return data;
   }
 
+  async function requestText(path, options) {
+    if (location.protocol === "file:") {
+      online = false;
+      const e = new Error("offline");
+      e.offline = true;
+      throw e;
+    }
+    const opts = Object.assign({}, options || {});
+    opts.headers = Object.assign({}, authHeaders(), (options && options.headers) || {});
+    let res;
+    try {
+      res = await fetch(BASE + path, opts);
+    } catch (e) {
+      online = false;
+      const err = new Error("无法连接 BFF，已切换到离线演示模式");
+      err.offline = true;
+      throw err;
+    }
+    if (!res.ok) {
+      const err = new Error("HTTP " + res.status);
+      err.http = true;
+      err.status = res.status;
+      online = true;
+      throw err;
+    }
+    online = true;
+    return res.text();
+  }
+
+  function mockAuditItems() {
+    return (QTMock.auditQuery({ limit: 500 }).items) || [];
+  }
+
+  function csvCell(value) {
+    return '"' + String(value == null ? "" : value).replace(/"/g, '""') + '"';
+  }
+
+  function mockAuditCsv(params) {
+    const items = mockAuditItems();
+    const rows = [["seq", "id", "ts", "actor", "ip", "action", "entity", "detail", "request_id", "before", "after", "prev_hash", "hash"]]
+      .concat(items.map(a => [a.seq || "", a.id, a.ts, a.actor, a.ip || "", a.action, a.entity, a.detail, a.request_id, "", "", "", ""]));
+    return "\ufeff" + rows.map(r => r.map(csvCell).join(",")).join("\r\n");
+  }
+
   async function withFallback(call, fallback) {
     try {
       return await call();
@@ -79,6 +123,37 @@
       return withFallback(
         () => request("/audit" + (qs ? "?" + qs : "")),
         () => QTMock.auditQuery(params || {})
+      );
+    },
+    auditDetail: (id) => withFallback(
+      () => request("/audit/" + encodeURIComponent(id)),
+      () => mockAuditItems().find(x => x.id === id) || null
+    ),
+    auditVerify: () => withFallback(
+      () => request("/audit/verify"),
+      () => {
+        const items = mockAuditItems();
+        return { ok: true, checked: items.length, total: items.length, broken_at: null, reason: null, head_seq: items.length, head_hash: null, key_source: "offline" };
+      }
+    ),
+    auditReplay: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/audit/replay" + (qs ? "?" + qs : "")),
+        () => {
+          let items = mockAuditItems();
+          if (params && params.entity) items = items.filter(x => x.entity === params.entity);
+          if (params && params.action && params.action !== "all") items = items.filter(x => String(x.action).indexOf(params.action) === 0);
+          items = items.slice().reverse();
+          return { entity: params && params.entity || null, action: params && params.action || "all", total: items.length, items: items };
+        }
+      );
+    },
+    auditExport: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => requestText("/audit/export" + (qs ? "?" + qs : "")),
+        () => mockAuditCsv(params || {})
       );
     },
     candles: (symbol, tf) => withFallback(
