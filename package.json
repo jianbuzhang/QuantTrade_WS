@@ -1,0 +1,17 @@
+{
+  "name": "quanttrade-console-e2e",
+  "private": true,
+  "version": "0.11.0",
+  "description": "Vitest unit tests and Playwright e2e/performance tests for the QT Console",
+  "scripts": {
+    "test:js": "vitest run",
+    "test:e2e": "playwright test",
+    "test:all": "vitest run && playwright test",
+    "e2e:headed": "playwright test --headed",
+    "e2e:report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "vitest": "^5.1.2"
+  }
+}

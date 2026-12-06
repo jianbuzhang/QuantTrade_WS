@@ -47,7 +47,7 @@
 10. **每次迭代必须**：通过测试 → 更新任务清单实现状态 → 更新软件说明书 → 更新开发进度 → Git 提交。
 11. **任务清单零遗漏**：每轮迭代结束，未完成任务必须留在清单中并说明阻塞原因；不得用“下一轮再说”掩盖。
 
-## 4. 当前架构（Iteration 10）
+## 4. 当前架构（Iteration 11）
 
 ```
 浏览器（原生 ES5/ES2020 控制台，零构建）
@@ -77,7 +77,7 @@ configs/            合约、风险、成本、演示账号配置（版本化）
 server/             BFF、风控、模拟 OMS、行情模拟
 console/            控制台静态资源（HTML/CSS/JS）
 console/js/         mock / api / chart / views / app
-tests/              pytest 单元与状态测试
+tests/              pytest 单元测试；tests/e2e、tests/js 前端自动化
 scripts/            启动、冒烟测试、数据脚本
 docs/               软件说明书、开发进度、ADR、API
 ```
@@ -152,9 +152,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 10）
+## 10. 当前迭代状态（Iteration 11）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -168,13 +168,14 @@ python scripts/smoke_test.py
 - SQLite 状态/审计持久化（重启恢复），设置页存储面板
 - 追加式审计：actor / IP / request_id / before / after、HMAC 哈希链、完整性校验、实体回放、CSV 导出
 - 规范化交易表：orders / order_events / fills / positions 逐笔落库、查询与快照对账
+- 自动化验收：5 Vitest + 15 Playwright e2e（权限/交易/账本/审计/实时/移动端/性能/可访问性）
 - 系统业务流页面：4 阶段 12 节点、实时状态、点击跳转
 - 生产级认证：PBKDF2 密码哈希、HS256 JWT、TOTP、限流、会话过期/撤销、RBAC
 
 **未完成（下一迭代）**：
 - 多实例实时广播（Redis Pub/Sub）、账本迁移版本管理、审计归档/外部 WORM
 - K 线缩放/十字光标、更多指标、移动端手势防误触
-- Playwright e2e、性能压测、审计归档签名
+- 并发压测、浏览器矩阵、审计归档签名
 - 业务流节点下钻/缩放/导出、因子研究节点真实接入
 - 数据平台（Parquet/DuckDB）、回测引擎、MT5 网关
 
@@ -189,4 +190,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-06 · Iteration 10（T7.1 已完成）
+**最后更新**：2026-12-06 · Iteration 11（T9A.14 已完成）

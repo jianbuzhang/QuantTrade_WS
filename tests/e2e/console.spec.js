@@ -1,0 +1,63 @@
+const { test, expect } = require("@playwright/test");
+const { uiLogin, waitForSnapshot } = require("./helpers");
+
+test.describe("控制台 UI 与可访问性", () => {
+  test("WebSocket 实时通道与设置页状态", async ({ page }) => {
+    await page.goto("/#/overview");
+    await waitForSnapshot(page);
+    await expect(page.locator("#apiStatus")).toContainText("WebSocket 实时", { timeout: 15_000 });
+    await expect(page.locator("#statusStream")).toContainText("WebSocket 实时");
+
+    await page.goto("/#/settings");
+    await expect(page.locator(".card", { hasText: "实时通道" })).toContainText("WebSocket");
+    await expect(page.locator('[data-action="reconnect-live"]')).toBeVisible();
+  });
+
+  test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    const routes = ["overview", "flow", "market", "account", "trade", "strategy", "risk", "connectivity", "logs", "settings"];
+    for (const route of routes) {
+      await page.goto(`/#/${route}`);
+      await waitForSnapshot(page);
+      await expect(page.locator("#view")).not.toBeEmpty();
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test("移动端只读视图与应急平仓入口", async ({ page, request }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/#/overview");
+    await waitForSnapshot(page);
+    await uiLogin(page, request, "trader");
+    await expect(page.locator("#mobileEmergency")).toBeVisible();
+    await expect(page.locator("#mobileEmergency")).toContainText("应急平仓");
+    await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
+  });
+
+  test("主题切换持久化与基础可访问性", async ({ page }) => {
+    await page.goto("/#/settings");
+    await waitForSnapshot(page);
+    await page.locator('[data-action="set-theme"][data-theme="light"]').click();
+    await expect(page.locator("body")).toHaveClass(/light/);
+    await page.reload();
+    await expect(page.locator("body")).toHaveClass(/light/);
+    await page.locator('[data-action="set-theme"][data-theme="dark"]').click();
+    await expect(page.locator("body")).not.toHaveClass(/light/);
+
+    const navCount = await page.locator("#nav a").count();
+    expect(navCount).toBeGreaterThanOrEqual(10);
+
+    const unnamed = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("button"))
+        .filter((button) => !(button.textContent || "").trim() && !button.getAttribute("aria-label"))
+        .length
+    );
+    expect(unnamed).toBe(0);
+
+    await page.locator("#authBtn").click();
+    await expect(page.locator(".modal")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".modal")).toHaveCount(0);
+  });
+});
