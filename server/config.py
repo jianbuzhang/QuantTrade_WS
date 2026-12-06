@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+from .config_validation import validate_configs
+
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = ROOT / "configs"
 CONSOLE_DIR = ROOT / "console"
@@ -31,5 +33,7 @@ RISK_BUCKETS: list[dict[str, Any]] = _risk_doc.get("risk_buckets", [])
 NEWS: dict[str, Any] = _risk_doc.get("news", {})
 COSTS: dict[str, Any] = _costs_doc["costs"]
 
-APP_VERSION = "0.14.0"
+CONFIG_STATUS: dict[str, Any] = validate_configs(_instruments_doc, _risk_doc, _costs_doc, AUTH)
+
+APP_VERSION = "0.15.0"
 APP_NAME = "QT Console BFF"

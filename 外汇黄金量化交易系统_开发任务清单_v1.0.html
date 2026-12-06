@@ -396,20 +396,20 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">16</b> 已实现</span>
-    <span><b id="implPartial">6</b> 部分</span>
+    <span><b id="implDone">17</b> 已实现</span>
+    <span><b id="implPartial">5</b> 部分</span>
     <span><b id="implTodo">102</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.14.0 · Iteration 14）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.15.0 · Iteration 15）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
+    <b>T0.6 配置校验</b>（启动即校验 + 生产环境强制外部密钥）、
     <b>T9A.2 认证</b>、<b>T9A.3 实时通道</b>、<b>T9A.11 双人复核</b>、
-    <b>T9A.12 审计归档</b>（JSONL + SHA-256 + HMAC）、<b>T7.1 规范化账本</b>
-    （schema v2 + 每日汇总）、<b>T9A.14 自动化验收</b> 与 <b>T0.3 质量门禁</b>已完成。
-    <b>T0.4 容器化</b>配置完成，本机无 Docker，运行时验证待 CI；
-    多实例实时通道待后续迭代。
+    <b>T9A.12 审计归档</b>、<b>T7.1 规范化账本</b>、<b>T9A.14 自动化验收</b>
+    与 <b>T0.3 质量门禁</b>已完成。
+    <b>T0.4 容器化</b>配置完成，运行时验证待 CI；多实例实时通道待后续迭代。
     详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
   </div>
 </header>
@@ -604,7 +604,7 @@ const EPICS = [
       {id:"T0.3",title:"Python 环境与质量基线",desc:"Python 3.12 + uv 锁定依赖，接入 ruff、black、mypy、pytest、pre-commit。",acc:"一条命令完成安装；提交自动检查；CI 通过。",dep:"T0.2",est:1,p:"P0",impl:"done"},
       {id:"T0.4",title:"容器化开发环境",desc:"docker-compose 编排 BFF、SQLite 持久卷、Prometheus、Grafana；PostgreSQL 待账户/策略规范化后接入。",acc:"一键启动 BFF 与监控，端口/凭据有文档；本机无 Docker 时由 CI 构建验证。",dep:"T0.3",est:2,p:"P0",impl:"partial"},
       {id:"T0.5",title:"MT5 模拟账户与条款确认",desc:"开通模拟账户，确认自动化许可、API 限制与成本数据获取方式。",acc:"能读取账户与行情；完成至少 2 家经纪商成本对比。",dep:"T0.1",est:1,p:"P0"},
-      {id:"T0.6",title:"配置体系与密钥管理",desc:"instruments、risk、costs、strategies 配置 + schema 校验 + 环境变量密钥。",acc:"配置错误启动即失败；仓库无明文密钥。",dep:"T0.2",est:1,p:"P0",impl:"partial"},
+      {id:"T0.6",title:"配置体系与密钥管理",desc:"instruments、risk、costs、auth 配置 + schema 校验 + 环境变量密钥。",acc:"配置错误启动即失败；生产缺少密钥拒绝启动；仓库无明文密钥。",dep:"T0.2",est:1,p:"P0",impl:"done"},
       {id:"T0.7",title:"迭代机制与看板",desc:"导入本清单，确定周节奏、风险登记册与变更记录。",acc:"看板可用，第一次周会完成，风险登记册建立。",dep:"T0.2",est:1,p:"P0",impl:"partial"}
     ]
   },

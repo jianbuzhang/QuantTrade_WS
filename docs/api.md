@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.14.0）
+# QT Console BFF API（v0.15.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -170,7 +170,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.14.0", "revision": 12, "seq": 42, "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.15.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -422,7 +422,20 @@ CSV 导出（UTF-8 BOM），列：`seq,id,ts,actor,ip,action,entity,detail,reque
 
 ### GET `/config`
 
-返回 `mode`、`account`、`limits`、`instruments`、`costs`。
+返回 `mode`、`account`、`limits`、`instruments`、`costs`，以及启动期校验状态：
+
+```json
+{
+  "validation": {
+    "environment": "development",
+    "instruments": 4,
+    "users": 4,
+    "production_checks": []
+  }
+}
+```
+
+`QT_ENV=production` 且缺少 `QT_JWT_SECRET` / `QT_AUDIT_KEY` 时服务拒绝启动。
 
 ---
 

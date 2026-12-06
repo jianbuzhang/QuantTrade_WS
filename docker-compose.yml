@@ -5,6 +5,7 @@ services:
     ports:
       - "8000:8000"
     environment:
+      QT_ENV: ${QT_ENV:-development}
       QT_DB_PATH: /app/data/qt_console.sqlite3
       QT_JWT_SECRET: ${QT_JWT_SECRET:-dev-only-change-me}
       QT_AUDIT_KEY: ${QT_AUDIT_KEY:-dev-only-audit-key}

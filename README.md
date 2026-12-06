@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.14.0 · Iteration 14）
+## 当前版本（v0.15.0 · Iteration 15）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -19,6 +19,7 @@
 - SQLite 状态/审计持久化，重启恢复；设置页查看存储状态
 - 审计生产化：actor/IP/before/after、HMAC 哈希链、完整性校验、实体回放、CSV 导出
 - 审计归档：每日 JSONL + SHA-256 + HMAC 校验/下载；账本 schema v2 + 每日汇总
+- 配置门禁：启动期 schema 校验、明文密钥扫描、生产强制外部 JWT/AUDIT 密钥
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI

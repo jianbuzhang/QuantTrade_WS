@@ -1076,6 +1076,11 @@ class TradingState:
                     "detail": "schema v2 + 订单/成交/开平仓汇总",
                 },
                 {
+                    "name": "配置校验",
+                    "status": "ready",
+                    "detail": "启动期 schema/密钥检查；生产强制环境变量密钥",
+                },
+                {
                     "name": "系统业务流",
                     "status": "ready",
                     "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转",

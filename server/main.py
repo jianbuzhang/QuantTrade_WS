@@ -28,7 +28,17 @@ from fastapi.staticfiles import StaticFiles
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
-from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
+from .config import (
+    ACCOUNT,
+    APP_NAME,
+    APP_VERSION,
+    CONFIG_STATUS,
+    CONSOLE_DIR,
+    COSTS,
+    INSTRUMENTS,
+    LIMITS,
+    ROOT,
+)
 from .market import MarketSimulator
 from .metrics import HTTP_LATENCY, HTTP_REQUESTS, metrics_payload
 from .models import (
@@ -565,6 +575,7 @@ def config():
         "limits": LIMITS,
         "instruments": INSTRUMENTS,
         "costs": COSTS,
+        "validation": CONFIG_STATUS,
     }
 
 
