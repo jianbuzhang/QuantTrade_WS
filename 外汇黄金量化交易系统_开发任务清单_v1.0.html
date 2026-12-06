@@ -369,19 +369,19 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">12</b> 已实现</span>
-    <span><b id="implPartial">8</b> 部分</span>
+    <span><b id="implDone">13</b> 已实现</span>
+    <span><b id="implPartial">7</b> 部分</span>
     <span><b id="implTodo">104</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.9.0 · Iteration 9）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
-    改单/部分平仓、移动端应急、SQLite 持久化、系统业务流已完成。
-    <b>T9A.2 认证</b>（PBKDF2 + JWT + TOTP + 限流 + RBAC）、<b>T9A.3 实时通道</b>
-    （WebSocket 优先 + SSE 兜底 + seq 补帧 + 背压）与 <b>T9A.12 审计</b>
-    （actor/IP/before/after + HMAC 哈希链 + 回放/导出）已完成。
-    规范化交易表、双人复核、Playwright e2e 待后续迭代。
+    <b>当前实现进度（v0.10.0 · Iteration 10）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    改单/部分平仓、移动端应急、系统业务流已完成。
+    <b>T9A.2 认证</b>、<b>T9A.3 实时通道</b>（WS/SSE + seq 补帧 + 背压）、
+    <b>T9A.12 审计</b>（HMAC 哈希链 + 回放/导出）与
+    <b>T7.1 规范化交易表</b>（orders / order_events / fills / positions + 对账）已完成。
+    双人复核、Playwright e2e 待后续迭代。
     详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
   </div>
 </header>
@@ -664,7 +664,7 @@ const EPICS = [
   {
     id:"E7", title:"执行与 OMS", phase:"交易", weeks:"W10–W12", goal:"让订单不重、不丢、不乱，状态始终与经纪商一致。",
     tasks:[
-      {id:"T7.1",title:"订单模型与状态机",desc:"订单、成交、撤单、拒单、过期状态流转。",acc:"每个转换有测试与落库。",dep:"T3.2",est:2,p:"P0"},
+      {id:"T7.1",title:"订单模型与状态机",desc:"订单、成交、撤单、拒单、过期状态流转。",acc:"每个转换有测试与落库。",dep:"T3.2",est:2,p:"P0",impl:"done"},
       {id:"T7.2",title:"幂等与去重",desc:"确定性 client_order_id 与重复检测。",acc:"网络重试不产生重复仓位。",dep:"T7.1",est:2,p:"P0"},
       {id:"T7.3",title:"订单路由",desc:"限价、市价、止损限价；价格保护。",acc:"路由策略可配置；偏离阈值生效。",dep:"T7.2",est:2,p:"P0"},
       {id:"T7.4",title:"部分成交与撤改",desc:"剩余数量处理、止损同步、撤改单。",acc:"部分成交场景测试通过。",dep:"T7.3",est:2,p:"P0"},

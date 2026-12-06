@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.9.0）
+# QT Console BFF API（v0.10.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -156,7 +156,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -169,7 +169,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.9.0", "revision": 12, "seq": 42, "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.10.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -311,6 +311,48 @@ WebSocket 实时通道。查询参数 `since` 可选；连接后先发 `snapshot
 ### GET `/audit/export?action=&q=&limit=5000`
 
 CSV 导出（UTF-8 BOM），列：`seq,id,ts,actor,ip,action,entity,detail,request_id,before,after,prev_hash,hash`，最多 10000 条。
+
+### GET `/ledger/summary`
+
+规范化交易账本汇总：
+
+```json
+{
+  "mode": "sqlite",
+  "orders": { "total": 4, "by_status": { "FILLED": 3, "NEW": 1 } },
+  "fills": { "total": 3, "by_kind": { "OPEN": 3 }, "realized": 0, "closed_qty": 0 },
+  "positions": { "total": 4, "open": 4, "closed": 0, "by_status": { "OPEN": 4 } },
+  "counts": { "orders": 4, "fills": 3, "positions": 4, "order_events": 4 }
+}
+```
+
+### GET `/ledger/orders?status=&symbol=&limit=50&offset=0`
+
+订单表查询（`trade_orders`），包含 `client_order_id`、状态、价格、SL/TP、审计 ID 等。
+
+### GET `/ledger/fills?symbol=&kind=&limit=50&offset=0`
+
+成交流水（`trade_fills`）：`kind` 为 `OPEN | CLOSE | PARTIAL_CLOSE | OPEN_BACKFILL`。
+
+### GET `/ledger/positions?status=OPEN|CLOSED&symbol=&limit=50&offset=0`
+
+持仓账本（`trade_positions`），包含剩余手数、开平时间与已实现盈亏。
+
+### GET `/ledger/verify`
+
+将规范表与内存快照逐项对账：
+
+```json
+{
+  "ok": true,
+  "orders_checked": 4,
+  "positions_checked": 4,
+  "diffs": [],
+  "counts": { "orders": 4, "fills": 3, "positions": 4, "order_events": 4 }
+}
+```
+
+差异类型：`order_missing`、`order_mismatch`、`order_extra`、`position_missing`、`position_mismatch`、`position_extra_open`。
 
 ### GET `/candles?symbol=XAUUSD&tf=H1&limit=90`
 

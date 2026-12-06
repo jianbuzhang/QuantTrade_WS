@@ -57,6 +57,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _round(value: float, digits: int = 2) -> float:
+    return round(float(value), digits)
+
+
 def _dump(value: Any) -> str | None:
     if value is None:
         return None
@@ -168,6 +172,73 @@ class StateStore:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_events(ts DESC)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_seq ON audit_events(seq)")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS trade_orders ("
+                "id TEXT PRIMARY KEY, "
+                "client_order_id TEXT UNIQUE, "
+                "symbol TEXT NOT NULL, "
+                "side TEXT NOT NULL, "
+                "qty REAL NOT NULL, "
+                "type TEXT NOT NULL, "
+                "price REAL, "
+                "sl REAL, "
+                "tp REAL, "
+                "status TEXT NOT NULL, "
+                "source TEXT, "
+                "strategy TEXT, "
+                "reason TEXT, "
+                "created_at TEXT, "
+                "filled_at TEXT, "
+                "updated_at TEXT, "
+                "audit_id TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS order_events ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "order_id TEXT NOT NULL, "
+                "from_status TEXT, "
+                "to_status TEXT, "
+                "ts TEXT NOT NULL, "
+                "detail TEXT, "
+                "audit_id TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS trade_fills ("
+                "id TEXT PRIMARY KEY, "
+                "order_id TEXT, "
+                "position_id TEXT, "
+                "symbol TEXT, "
+                "side TEXT, "
+                "qty REAL, "
+                "price REAL, "
+                "kind TEXT, "
+                "realized REAL, "
+                "ts TEXT, "
+                "audit_id TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS trade_positions ("
+                "id TEXT PRIMARY KEY, "
+                "order_id TEXT, "
+                "symbol TEXT, "
+                "side TEXT, "
+                "qty REAL, "
+                "entry REAL, "
+                "sl REAL, "
+                "tp REAL, "
+                "strategy TEXT, "
+                "status TEXT, "
+                "opened_at TEXT, "
+                "closed_at TEXT, "
+                "realized REAL, "
+                "updated_at TEXT)"
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_status ON trade_orders(status)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_symbol ON trade_orders(symbol)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_fills_order ON trade_fills(order_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_fills_ts ON trade_fills(ts DESC)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_positions_status ON trade_positions(status)")
             self._audit_key(conn)
         self._backfill_chain()
 
@@ -524,6 +595,333 @@ class StateStore:
             )
         return buffer.getvalue()
 
+    # ------------------------------------------------------------- trade ledger
+    def upsert_order(
+        self,
+        order: dict[str, Any],
+        *,
+        event: dict[str, Any] | None = None,
+        audit_id: str | None = None,
+    ) -> None:
+        """Persist an order row and optionally append a state-transition event."""
+        now = _now()
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO trade_orders (id, client_order_id, symbol, side, qty, type, price, sl, tp, "
+                "status, source, strategy, reason, created_at, filled_at, updated_at, audit_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET qty = excluded.qty, price = excluded.price, "
+                "sl = excluded.sl, tp = excluded.tp, status = excluded.status, reason = excluded.reason, "
+                "filled_at = excluded.filled_at, updated_at = excluded.updated_at, "
+                "audit_id = COALESCE(excluded.audit_id, trade_orders.audit_id)",
+                (
+                    order.get("id"),
+                    order.get("client_order_id"),
+                    order.get("symbol"),
+                    order.get("side"),
+                    float(order.get("qty") or 0),
+                    order.get("type"),
+                    order.get("price"),
+                    order.get("sl"),
+                    order.get("tp"),
+                    order.get("status"),
+                    order.get("source"),
+                    order.get("strategy"),
+                    order.get("reason"),
+                    order.get("created_at"),
+                    order.get("filled_at"),
+                    order.get("updated_at") or now,
+                    audit_id,
+                ),
+            )
+            if event:
+                conn.execute(
+                    "INSERT INTO order_events (order_id, from_status, to_status, ts, detail, audit_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        order.get("id"),
+                        event.get("from"),
+                        event.get("to") or order.get("status"),
+                        event.get("ts") or now,
+                        event.get("detail"),
+                        audit_id or event.get("audit_id"),
+                    ),
+                )
+
+    def append_fill(self, fill: dict[str, Any]) -> dict[str, Any]:
+        row = dict(fill)
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO trade_fills "
+                "(id, order_id, position_id, symbol, side, qty, price, kind, realized, ts, audit_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    row.get("id"),
+                    row.get("order_id"),
+                    row.get("position_id"),
+                    row.get("symbol"),
+                    row.get("side"),
+                    row.get("qty"),
+                    row.get("price"),
+                    row.get("kind"),
+                    row.get("realized"),
+                    row.get("ts") or _now(),
+                    row.get("audit_id"),
+                ),
+            )
+        return row
+
+    def upsert_position(
+        self,
+        position: dict[str, Any],
+        *,
+        status: str | None = None,
+        closed_at: str | None = None,
+        realized: float | None = None,
+        audit_id: str | None = None,
+    ) -> None:
+        """Upsert an open/closed position ledger row.
+
+        ``audit_id`` is stored on the related fill by callers; the ledger table
+        keeps status, remaining quantity and realized PnL for reconciliation.
+        """
+        now = _now()
+        final_status = status or position.get("status") or "OPEN"
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO trade_positions (id, order_id, symbol, side, qty, entry, sl, tp, strategy, "
+                "status, opened_at, closed_at, realized, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET qty = excluded.qty, sl = excluded.sl, tp = excluded.tp, "
+                "status = excluded.status, closed_at = excluded.closed_at, realized = excluded.realized, "
+                "updated_at = excluded.updated_at",
+                (
+                    position.get("id"),
+                    position.get("order_id"),
+                    position.get("symbol"),
+                    position.get("side"),
+                    float(position.get("qty") or 0),
+                    position.get("entry"),
+                    position.get("sl"),
+                    position.get("tp"),
+                    position.get("strategy"),
+                    final_status,
+                    position.get("opened_at"),
+                    closed_at if closed_at is not None else position.get("closed_at"),
+                    realized if realized is not None else position.get("realized"),
+                    now,
+                ),
+            )
+
+    def sync_ledger(self, orders: list[dict[str, Any]], positions: list[dict[str, Any]]) -> dict[str, Any]:
+        """Backfill normalized tables from the state snapshot when they are empty."""
+        counts = self.ledger_counts()
+        if counts["orders"] == 0:
+            for order in orders:
+                self.upsert_order(
+                    order,
+                    event={"from": None, "to": order.get("status"), "detail": "boot import"},
+                )
+        if counts["positions"] == 0:
+            for position in positions:
+                self.upsert_position(position, status="OPEN")
+        if counts["fills"] == 0:
+            for order in orders:
+                if order.get("status") != "FILLED":
+                    continue
+                self.append_fill(
+                    {
+                        "id": f"FIL-BACKFILL-{order.get('id')}",
+                        "order_id": order.get("id"),
+                        "position_id": None,
+                        "symbol": order.get("symbol"),
+                        "side": order.get("side"),
+                        "qty": order.get("qty"),
+                        "price": order.get("price"),
+                        "kind": "OPEN_BACKFILL",
+                        "realized": 0.0,
+                        "ts": order.get("filled_at") or order.get("created_at"),
+                        "audit_id": None,
+                    }
+                )
+        return self.reconcile_ledger(orders, positions)
+
+    def reset_ledger(self, orders: list[dict[str, Any]], positions: list[dict[str, Any]]) -> None:
+        with self.lock, self._connect() as conn:
+            conn.execute("DELETE FROM trade_orders")
+            conn.execute("DELETE FROM order_events")
+            conn.execute("DELETE FROM trade_fills")
+            conn.execute("DELETE FROM trade_positions")
+        self.sync_ledger(orders, positions)
+
+    def ledger_counts(self) -> dict[str, int]:
+        with self.lock, self._connect() as conn:
+            orders = conn.execute("SELECT COUNT(*) FROM trade_orders").fetchone()[0]
+            fills = conn.execute("SELECT COUNT(*) FROM trade_fills").fetchone()[0]
+            positions = conn.execute("SELECT COUNT(*) FROM trade_positions").fetchone()[0]
+            events = conn.execute("SELECT COUNT(*) FROM order_events").fetchone()[0]
+        return {
+            "orders": int(orders),
+            "fills": int(fills),
+            "positions": int(positions),
+            "order_events": int(events),
+        }
+
+    def ledger_summary(self) -> dict[str, Any]:
+        with self.lock, self._connect() as conn:
+            order_status = {
+                row[0]: int(row[1])
+                for row in conn.execute("SELECT status, COUNT(*) FROM trade_orders GROUP BY status")
+            }
+            position_status = {
+                row[0]: int(row[1])
+                for row in conn.execute("SELECT status, COUNT(*) FROM trade_positions GROUP BY status")
+            }
+            fill_kind = {
+                row[0]: int(row[1])
+                for row in conn.execute("SELECT kind, COUNT(*) FROM trade_fills GROUP BY kind")
+            }
+            realized_row = conn.execute(
+                "SELECT COALESCE(SUM(realized), 0), COALESCE(SUM(qty), 0) FROM trade_fills "
+                "WHERE kind IN ('CLOSE', 'PARTIAL_CLOSE')"
+            ).fetchone()
+        return {
+            "orders": {"total": sum(order_status.values()), "by_status": order_status},
+            "fills": {
+                "total": sum(fill_kind.values()),
+                "by_kind": fill_kind,
+                "realized": _round(realized_row[0] if realized_row else 0),
+                "closed_qty": _round(realized_row[1] if realized_row else 0, 4),
+            },
+            "positions": {
+                "total": sum(position_status.values()),
+                "open": position_status.get("OPEN", 0),
+                "closed": position_status.get("CLOSED", 0),
+                "by_status": position_status,
+            },
+        }
+
+    def query_ledger_orders(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        status: str | None = None,
+        symbol: str | None = None,
+    ) -> dict[str, Any]:
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        where: list[str] = []
+        params: list[Any] = []
+        if status and status != "all":
+            where.append("status = ?")
+            params.append(status)
+        if symbol:
+            where.append("symbol = ?")
+            params.append(symbol.upper())
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        with self.lock, self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM trade_orders" + clause, params).fetchone()[0]
+            cursor = conn.execute(
+                "SELECT * FROM trade_orders" + clause + " ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                params + [limit, offset],
+            )
+            rows = [dict(zip([d[0] for d in cursor.description], row)) for row in cursor.fetchall()]
+        return {"items": rows, "total": int(total), "limit": limit, "offset": offset}
+
+    def query_fills(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        symbol: str | None = None,
+        kind: str | None = None,
+    ) -> dict[str, Any]:
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        where: list[str] = []
+        params: list[Any] = []
+        if symbol:
+            where.append("symbol = ?")
+            params.append(symbol.upper())
+        if kind and kind != "all":
+            where.append("kind = ?")
+            params.append(kind)
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        with self.lock, self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM trade_fills" + clause, params).fetchone()[0]
+            cursor = conn.execute(
+                "SELECT * FROM trade_fills" + clause + " ORDER BY ts DESC, rowid DESC LIMIT ? OFFSET ?",
+                params + [limit, offset],
+            )
+            rows = [dict(zip([d[0] for d in cursor.description], row)) for row in cursor.fetchall()]
+        return {"items": rows, "total": int(total), "limit": limit, "offset": offset}
+
+    def query_ledger_positions(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        status: str | None = None,
+        symbol: str | None = None,
+    ) -> dict[str, Any]:
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        where: list[str] = []
+        params: list[Any] = []
+        if status and status != "all":
+            where.append("status = ?")
+            params.append(status)
+        if symbol:
+            where.append("symbol = ?")
+            params.append(symbol.upper())
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        with self.lock, self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM trade_positions" + clause, params).fetchone()[0]
+            cursor = conn.execute(
+                "SELECT * FROM trade_positions" + clause + " ORDER BY opened_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                params + [limit, offset],
+            )
+            rows = [dict(zip([d[0] for d in cursor.description], row)) for row in cursor.fetchall()]
+        return {"items": rows, "total": int(total), "limit": limit, "offset": offset}
+
+    def reconcile_ledger(
+        self,
+        orders: list[dict[str, Any]],
+        positions: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Compare normalized tables with the in-memory snapshot."""
+        with self.lock, self._connect() as conn:
+            db_orders = {
+                row[0]: {"status": row[1], "qty": row[2], "symbol": row[3]}
+                for row in conn.execute("SELECT id, status, qty, symbol FROM trade_orders")
+            }
+            db_positions = {
+                row[0]: {"status": row[1], "qty": row[2], "symbol": row[3]}
+                for row in conn.execute("SELECT id, status, qty, symbol FROM trade_positions")
+            }
+        diffs: list[dict[str, Any]] = []
+        for order in orders:
+            row = db_orders.get(order["id"])
+            if row is None:
+                diffs.append({"type": "order_missing", "id": order["id"]})
+            elif row["status"] != order.get("status") or abs(float(row["qty"]) - float(order.get("qty", 0))) > 1e-9:
+                diffs.append({"type": "order_mismatch", "id": order["id"], "db": row, "snapshot": order})
+        for order_id in set(db_orders) - {o["id"] for o in orders}:
+            diffs.append({"type": "order_extra", "id": order_id})
+        for position in positions:
+            row = db_positions.get(position["id"])
+            if row is None:
+                diffs.append({"type": "position_missing", "id": position["id"]})
+            elif row["status"] != "OPEN" or abs(float(row["qty"]) - float(position.get("qty", 0))) > 1e-9:
+                diffs.append({"type": "position_mismatch", "id": position["id"], "db": row, "snapshot": position})
+        for position_id in set(db_positions) - {p["id"] for p in positions}:
+            if db_positions[position_id]["status"] == "OPEN":
+                diffs.append({"type": "position_extra_open", "id": position_id})
+        return {
+            "ok": not diffs,
+            "orders_checked": len(orders),
+            "positions_checked": len(positions),
+            "diffs": diffs[:20],
+        }
+
     # ------------------------------------------------------------- stats
     def stats(self) -> dict[str, Any]:
         updated_at = None
@@ -551,4 +949,5 @@ class StateStore:
             "audit_head_seq": int(head[0]) if head and head[0] is not None else 0,
             "audit_head_hash": head[1] if head else GENESIS_HASH,
             "audit_key_source": self._key_source,
+            "ledger": self.ledger_counts(),
         }

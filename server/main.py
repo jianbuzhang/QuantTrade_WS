@@ -283,6 +283,49 @@ def audit_detail(audit_id: str):
     return item
 
 
+# ------------------------------------------------------------------ ledger
+@app.get("/api/v1/ledger/summary", tags=["ledger"])
+def ledger_summary():
+    """Normalized trade ledger counts (orders / fills / positions)."""
+    return STATE.ledger_summary()
+
+
+@app.get("/api/v1/ledger/verify", tags=["ledger"])
+def ledger_verify():
+    """Reconcile normalized tables against the in-memory trading snapshot."""
+    return STATE.ledger_verify()
+
+
+@app.get("/api/v1/ledger/orders", tags=["ledger"])
+def ledger_orders(
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+    symbol: str | None = Query(default=None),
+):
+    return STATE.ledger_orders(limit, offset, status, symbol)
+
+
+@app.get("/api/v1/ledger/fills", tags=["ledger"])
+def ledger_fills(
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    symbol: str | None = Query(default=None),
+    kind: str | None = Query(default=None),
+):
+    return STATE.ledger_fills(limit, offset, symbol, kind)
+
+
+@app.get("/api/v1/ledger/positions", tags=["ledger"])
+def ledger_positions(
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+    symbol: str | None = Query(default=None),
+):
+    return STATE.ledger_positions(limit, offset, status, symbol)
+
+
 @app.get("/api/v1/stream", tags=["realtime"])
 async def stream(
     request: Request,

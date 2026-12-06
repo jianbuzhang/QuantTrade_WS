@@ -156,6 +156,46 @@
         () => mockAuditCsv(params || {})
       );
     },
+    ledgerSummary: () => withFallback(
+      () => request("/ledger/summary"),
+      () => {
+        const snap = QTMock.snapshot();
+        const byStatus = {};
+        snap.orders.forEach(o => { byStatus[o.status] = (byStatus[o.status] || 0) + 1; });
+        return {
+          mode: "offline",
+          orders: { total: snap.orders.length, by_status: byStatus },
+          fills: { total: 0, by_kind: {}, realized: 0, closed_qty: 0 },
+          positions: { total: snap.positions.length, open: snap.positions.length, closed: 0, by_status: { OPEN: snap.positions.length } },
+          counts: { orders: snap.orders.length, fills: 0, positions: snap.positions.length, order_events: 0 }
+        };
+      }
+    ),
+    ledgerVerify: () => withFallback(
+      () => request("/ledger/verify"),
+      () => ({ ok: true, orders_checked: 0, positions_checked: 0, diffs: [], counts: { orders: 0, fills: 0, positions: 0, order_events: 0 } })
+    ),
+    ledgerOrders: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/ledger/orders" + (qs ? "?" + qs : "")),
+        () => ({ items: [], total: 0, limit: 50, offset: 0 })
+      );
+    },
+    ledgerFills: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/ledger/fills" + (qs ? "?" + qs : "")),
+        () => ({ items: [], total: 0, limit: 50, offset: 0 })
+      );
+    },
+    ledgerPositions: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/ledger/positions" + (qs ? "?" + qs : "")),
+        () => ({ items: [], total: 0, limit: 50, offset: 0 })
+      );
+    },
     candles: (symbol, tf) => withFallback(
       () => request("/candles?symbol=" + encodeURIComponent(symbol) + "&tf=" + encodeURIComponent(tf)),
       () => QTMock.candles(symbol, tf, 90)

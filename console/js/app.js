@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.9.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.10.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -201,6 +201,47 @@
     }
   }
   QT.loadAudit = loadAudit;
+
+  async function loadLedger(force) {
+    const data = QT.state.ledgerData;
+    if (data.loading) return;
+    if (data.loaded && !force) return;
+    data.loading = true;
+    try {
+      const [summary, fills] = await Promise.all([
+        QTApi.ledgerSummary(),
+        QTApi.ledgerFills({ limit: 8 })
+      ]);
+      data.summary = summary;
+      data.fills = fills.items || [];
+      if (!data.verify) {
+        try { data.verify = await QTApi.ledgerVerify(); } catch (e) { /* keep unverified badge */ }
+      }
+      data.loaded = true;
+      data.loading = false;
+      if (QT.state.page === "logs") render();
+    } catch (e) {
+      data.loading = false;
+      data.loaded = true;
+      QT.ui.toast("交易账本加载失败：" + e.message, "error");
+      if (QT.state.page === "logs") render();
+    }
+  }
+  QT.loadLedger = loadLedger;
+
+  async function verifyLedger() {
+    try {
+      const res = await QTApi.ledgerVerify();
+      QT.state.ledgerData.verify = res;
+      render();
+      QT.ui.toast(
+        res.ok ? "账本与快照一致（订单 " + res.orders_checked + " / 持仓 " + res.positions_checked + "）" : "账本存在差异：" + (res.diffs || []).length + " 项",
+        res.ok ? "success" : "error"
+      );
+    } catch (e) {
+      QT.ui.toast("账本核对失败：" + e.message, "error");
+    }
+  }
 
   function startPolling() {
     if (QT.state.stream === "live" || QT.state.stream === "connecting") return;
@@ -1030,6 +1071,8 @@
       }
       if (action === "export-audit") { exportAudit(); return; }
       if (action === "audit-verify") { verifyAudit(); return; }
+      if (action === "ledger-refresh") { QT.loadLedger(true); return; }
+      if (action === "ledger-verify") { verifyLedger(); return; }
       if (action === "audit-replay") { const entity = el.getAttribute("data-entity"); QT.ui.closeModal(); showAuditReplay(entity); return; }
       if (action === "audit-prev") {
         const a = QT.state.auditData;

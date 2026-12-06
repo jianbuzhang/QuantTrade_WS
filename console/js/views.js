@@ -600,23 +600,34 @@
         '<button class="btn tiny ghost" data-action="audit-prev" ' + (data.offset <= 0 || pending ? "disabled" : "") + ">上一页</button>" +
         '<button class="btn tiny ghost" data-action="audit-next" ' + (data.offset + data.limit >= total || pending ? "disabled" : "") + ">下一页</button>" +
       "</div></div>";
-    const integrity = QT.state.auditIntegrity;
-    const integrityBadge = !integrity
-      ? '<span class="badge muted">链未校验</span>'
-      : integrity.ok
-        ? '<span class="badge ok">链完整</span>'
-        : '<span class="badge danger">链损坏</span>';
-    return card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
-        '<div class="filterbar">' +
-          '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
-          '<select class="input" data-filter="logs-action">' + options + "</select>" +
-          '<button class="btn tiny ghost" data-action="audit-refresh">刷新</button>' +
-          '<button class="btn tiny ghost" data-action="audit-verify">校验完整性</button>' +
-          '<button class="btn tiny ghost" data-action="export-audit">导出 CSV</button>' +
-        "</div>" +
-        table + pager,
-        "") +
-      '<div class="grid-12">' +
+    const ledger = QT.state.ledgerData;
+    const summary = ledger.summary;
+    const counts = summary && summary.counts ? summary.counts : null;
+    const ledgerVerify = ledger.verify;
+    const ledgerBadge = !ledgerVerify
+      ? '<span class="badge muted">账本未核对</span>'
+      : ledgerVerify.ok
+        ? '<span class="badge ok">账本一致</span>'
+        : '<span class="badge danger">账本不一致</span>';
+    const fillRows = (ledger.fills || []).map(f =>
+      "<tr><td class=\"small mono\">" + F.ts(f.ts) + "</td><td>" + badge(f.kind, f.kind === "OPEN" ? "ok" : "warn") + "</td><td>" + F.esc(f.symbol) + "</td><td>" + F.esc(f.side) + "</td><td>" + F.num(f.qty, 2) + "</td><td class=\"mono\">" + F.num(f.price) + "</td><td class=\"mono " + (Number(f.realized) >= 0 ? "pos" : "neg") + "\">" + F.money(f.realized) + "</td><td class=\"mono tiny\">" + F.esc(f.order_id || "—") + "</td></tr>"
+    ).join("");
+    const fillsTable = fillRows
+      ? '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>类型</th><th>品种</th><th>方向</th><th>手数</th><th>价格</th><th>实现盈亏</th><th>订单</th></tr></thead><tbody>' + fillRows + "</tbody></table></div>"
+      : '<div class="empty">暂无成交记录；下单或平仓后会写入规范化账本。</div>';
+    const ledgerCard = card("交易账本（规范化表） " + ledgerBadge,
+      '<div class="storage-grid">' +
+        '<div class="storage-item"><span>订单</span><b>' + (counts ? counts.orders : "—") + "</b></div>" +
+        '<div class="storage-item"><span>成交</span><b>' + (counts ? counts.fills : "—") + (summary ? " · 实现 " + F.money(summary.fills.realized) : "") + "</b></div>" +
+        '<div class="storage-item"><span>持仓</span><b>' + (summary ? summary.positions.open + " open / " + summary.positions.total + " total" : "—") + "</b></div>" +
+        '<div class="storage-item"><span>订单事件</span><b>' + (counts ? counts.order_events : "—") + "</b></div>" +
+      "</div>" +
+      '<div class="filterbar"><span class="hint">orders / order_events / fills / positions 独立表，逐笔落库并与快照对账。</span>' +
+        '<button class="btn tiny ghost" data-action="ledger-refresh">刷新账本</button>' +
+        '<button class="btn tiny ghost" data-action="ledger-verify">核对账本</button>' +
+      "</div>" + fillsTable,
+      '<span class="badge ok">SQLite</span>');
+    const bottomCards = '<div class="grid-12">' +
         card("告警", alertList(s.alerts, 10), "", "col-7") +
         card("日志说明", '<div class="info-list">' +
           "<div><span>数据源</span><b>SQLite 追加式审计</b></div>" +
@@ -627,6 +638,23 @@
           "<div><span>导出</span><b>CSV（最多 5000 条，含哈希）</b></div>" +
         "</div>", "", "col-5") +
       "</div>";
+
+    const integrity = QT.state.auditIntegrity;
+    const integrityBadge = !integrity
+      ? '<span class="badge muted">链未校验</span>'
+      : integrity.ok
+        ? '<span class="badge ok">链完整</span>'
+        : '<span class="badge danger">链损坏</span>';
+    return ledgerCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
+        '<div class="filterbar">' +
+          '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
+          '<select class="input" data-filter="logs-action">' + options + "</select>" +
+          '<button class="btn tiny ghost" data-action="audit-refresh">刷新</button>' +
+          '<button class="btn tiny ghost" data-action="audit-verify">校验完整性</button>' +
+          '<button class="btn tiny ghost" data-action="export-audit">导出 CSV</button>' +
+        "</div>" +
+        table + pager,
+        "") + bottomCards;
   }
 
   // ------------------------------------------------------------------ settings
@@ -658,9 +686,10 @@
           '<div class="storage-item"><span>文件大小</span><b>' + (Number(storage.size_bytes || 0) / 1024).toFixed(1) + " KB</b></div>" +
           '<div class="storage-item"><span>最后写入</span><b>' + (storage.updated_at ? F.ts(storage.updated_at) : "—") + "</b></div>" +
           '<div class="storage-item"><span>审计链头</span><b class="mono">#' + (storage.audit_head_seq == null ? "—" : storage.audit_head_seq) + " · " + F.esc(storage.audit_key_source || "—") + "</b></div>" +
+          '<div class="storage-item"><span>规范化账本</span><b>' + (storage.ledger ? "订单 " + storage.ledger.orders + " · 成交 " + storage.ledger.fills + " · 持仓 " + storage.ledger.positions : "—") + "</b></div>" +
           '<div class="storage-item path"><span>状态文件</span><b title="' + F.esc(storage.path || "—") + '">' + F.esc(storage.path || "—") + "</b></div>" +
         "</div>" +
-        '<div class="hint">当前为演示级单文档快照：账户、持仓、订单、策略、告警与审计一起保存；重启后自动恢复。生产环境应使用规范化表 + 追加式审计。</div>',
+        '<div class="hint">订单、成交、持仓与订单事件分别写入 SQLite 规范表，并与状态快照对账；审计为追加式 HMAC 哈希链。重启后自动恢复。</div>',
         storage.persisted ? '<span class="badge ok">SQLite</span>' : '<span class="badge muted">MEMORY</span>') +
       card("实时通道",
         '<div class="storage-grid">' +
@@ -733,6 +762,9 @@
         showEma50: QT.state.indicators.ema50,
         showBB: QT.state.indicators.bb
       });
+    }
+    if (page === "logs" && QT.loadLedger && !QT.state.ledgerData.loaded && !QT.state.ledgerData.loading) {
+      QT.loadLedger();
     }
     if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
       QT.loadAudit(true);

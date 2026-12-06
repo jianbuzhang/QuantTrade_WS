@@ -52,6 +52,8 @@ class TradingState:
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
+            if self.store:
+                self.store.sync_ledger(self.orders, self.positions)
         else:
             self.reset()
 
@@ -319,6 +321,8 @@ class TradingState:
             self._audit("SESSION_START", "system", "控制台演示会话启动，SIM 模式")
             self._audit("SNAPSHOT", "system", "初始快照已生成")
             self._audit("STRATEGY_PAUSE", "S3", "均值回归进入观察，自动降权 50%")
+            if self.store:
+                self.store.reset_ledger(self.orders, self.positions)
             self._persist()
             return self.snapshot()
 
@@ -461,6 +465,88 @@ class TradingState:
                 ]
             )
         return buffer.getvalue()
+
+    # ------------------------------------------------------------- trade ledger
+    def ledger_summary(self) -> dict[str, Any]:
+        if self.store:
+            summary = self.store.ledger_summary()
+            summary["counts"] = self.store.ledger_counts()
+            summary["mode"] = "sqlite"
+            return summary
+        return {
+            "mode": "memory",
+            "orders": {
+                "total": len(self.orders),
+                "by_status": {
+                    status: sum(1 for o in self.orders if o.get("status") == status)
+                    for status in {o.get("status") for o in self.orders}
+                },
+            },
+            "fills": {"total": 0, "by_kind": {}, "realized": 0, "closed_qty": 0},
+            "positions": {
+                "total": len(self.positions),
+                "open": len(self.positions),
+                "closed": 0,
+                "by_status": {"OPEN": len(self.positions)},
+            },
+            "counts": {"orders": len(self.orders), "fills": 0, "positions": len(self.positions), "order_events": 0},
+        }
+
+    def ledger_verify(self) -> dict[str, Any]:
+        if self.store:
+            result = self.store.reconcile_ledger(self.orders, self.positions)
+            result["counts"] = self.store.ledger_counts()
+            return result
+        return {
+            "ok": True,
+            "orders_checked": len(self.orders),
+            "positions_checked": len(self.positions),
+            "diffs": [],
+            "counts": {"orders": len(self.orders), "fills": 0, "positions": len(self.positions), "order_events": 0},
+        }
+
+    def ledger_orders(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        status: str | None = None,
+        symbol: str | None = None,
+    ) -> dict[str, Any]:
+        if self.store:
+            return self.store.query_ledger_orders(limit, offset, status, symbol)
+        rows = [dict(o) for o in self.orders]
+        if status and status != "all":
+            rows = [o for o in rows if o.get("status") == status]
+        if symbol:
+            rows = [o for o in rows if o.get("symbol") == symbol.upper()]
+        return {"items": rows[offset : offset + limit], "total": len(rows), "limit": limit, "offset": offset}
+
+    def ledger_fills(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        symbol: str | None = None,
+        kind: str | None = None,
+    ) -> dict[str, Any]:
+        if self.store:
+            return self.store.query_fills(limit, offset, symbol, kind)
+        return {"items": [], "total": 0, "limit": limit, "offset": offset}
+
+    def ledger_positions(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        status: str | None = None,
+        symbol: str | None = None,
+    ) -> dict[str, Any]:
+        if self.store:
+            return self.store.query_ledger_positions(limit, offset, status, symbol)
+        rows = [dict(p) for p in self.positions]
+        if status and status != "all":
+            rows = [p for p in rows if (p.get("status") or "OPEN") == status]
+        if symbol:
+            rows = [p for p in rows if p.get("symbol") == symbol.upper()]
+        return {"items": rows[offset : offset + limit], "total": len(rows), "limit": limit, "offset": offset}
 
     def _refresh_quotes(self) -> None:
         self.quotes = self.market.quotes()
@@ -649,6 +735,7 @@ class TradingState:
                 {"name": "审计持久化", "status": "ready", "detail": "SQLite 追加式审计，重启保留"},
                 {"name": "审计完整性", "status": "ready", "detail": "HMAC-SHA256 哈希链 + 断点校验"},
                 {"name": "审计回放", "status": "ready", "detail": "按实体回放 before → after + CSV 导出"},
+                {"name": "规范化交易表", "status": "ready", "detail": "orders / order_events / fills / positions + 对账"},
                 {"name": "系统业务流", "status": "ready", "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转"},
                 {"name": "离线演示", "status": "ready", "detail": "file:// 打开自动降级"},
                 {"name": "WebSocket 推送", "status": "ready", "detail": "双向 ping/resync + 增量广播"},
@@ -667,6 +754,10 @@ class TradingState:
                 {"method": "GET", "path": "/api/v1/audit/verify", "desc": "审计哈希链完整性校验"},
                 {"method": "GET", "path": "/api/v1/audit/replay", "desc": "按实体/动作回放 before → after"},
                 {"method": "GET", "path": "/api/v1/audit/export", "desc": "CSV 导出（含哈希）"},
+                {"method": "GET", "path": "/api/v1/ledger/summary", "desc": "规范化账本汇总"},
+                {"method": "GET", "path": "/api/v1/ledger/verify", "desc": "账本与快照对账"},
+                {"method": "GET", "path": "/api/v1/ledger/fills", "desc": "成交流水"},
+                {"method": "GET", "path": "/api/v1/ledger/positions", "desc": "持仓账本"},
                 {"method": "POST", "path": "/api/v1/positions/flatten-all", "desc": "一键全平"},
                 {"method": "POST", "path": "/api/v1/risk/kill-switch", "desc": "Kill Switch"},
                 {"method": "GET", "path": "/docs", "desc": "Swagger UI"},
@@ -924,6 +1015,7 @@ class TradingState:
             if status == "FILLED":
                 position = {
                     "id": self._next_id("POS"),
+                    "order_id": order_id,
                     "symbol": symbol,
                     "side": data["side"],
                     "qty": float(data["qty"]),
@@ -947,6 +1039,29 @@ class TradingState:
                 },
             )
             self._persist()
+            if self.store:
+                self.store.upsert_order(
+                    order,
+                    event={"from": None, "to": status, "detail": "manual order placed"},
+                    audit_id=audit_id,
+                )
+                if position:
+                    self.store.upsert_position(position, status="OPEN")
+                    self.store.append_fill(
+                        {
+                            "id": f"FIL-{order_id}",
+                            "order_id": order_id,
+                            "position_id": position["id"],
+                            "symbol": symbol,
+                            "side": data["side"],
+                            "qty": float(order["qty"]),
+                            "price": order["price"],
+                            "kind": "OPEN",
+                            "realized": 0.0,
+                            "ts": now,
+                            "audit_id": audit_id,
+                        }
+                    )
             return {
                 "order": order,
                 "position": self._position_view(position) if position else None,
@@ -972,6 +1087,12 @@ class TradingState:
                 after={"status": order["status"]},
             )
             self._persist()
+            if self.store:
+                self.store.upsert_order(
+                    order,
+                    event={"from": before_status, "to": order["status"], "detail": "manual cancel"},
+                    audit_id=audit_id,
+                )
             return {"order": dict(order), "audit_id": audit_id}
 
     def modify_order(self, order_id: str, payload: Any) -> dict[str, Any]:
@@ -1023,6 +1144,16 @@ class TradingState:
                 },
             )
             self._persist()
+            if self.store:
+                self.store.upsert_order(
+                    order,
+                    event={
+                        "from": "NEW",
+                        "to": "NEW",
+                        "detail": f"modify price={order['price']} qty={order['qty']}",
+                    },
+                    audit_id=audit_id,
+                )
             return {"order": dict(order), "audit_id": audit_id}
 
     def close_position(
@@ -1057,6 +1188,26 @@ class TradingState:
                     },
                 )
                 self._persist()
+                if self.store:
+                    closed_at = _utc()
+                    self.store.upsert_position(
+                        pos, status="CLOSED", closed_at=closed_at, realized=realized
+                    )
+                    self.store.append_fill(
+                        {
+                            "id": f"FIL-{uuid.uuid4().hex[:12].upper()}",
+                            "order_id": pos.get("order_id"),
+                            "position_id": position_id,
+                            "symbol": view["symbol"],
+                            "side": view["side"],
+                            "qty": closed_qty,
+                            "price": view["current"],
+                            "kind": "CLOSE",
+                            "realized": _round(realized),
+                            "ts": closed_at,
+                            "audit_id": audit_id,
+                        }
+                    )
                 return {
                     "closed": view,
                     "realized": _round(realized),
@@ -1086,6 +1237,24 @@ class TradingState:
                 },
             )
             self._persist()
+            if self.store:
+                closed_at = _utc()
+                self.store.upsert_position(pos, status="OPEN", realized=realized)
+                self.store.append_fill(
+                    {
+                        "id": f"FIL-{uuid.uuid4().hex[:12].upper()}",
+                        "order_id": pos.get("order_id"),
+                        "position_id": position_id,
+                        "symbol": view["symbol"],
+                        "side": view["side"],
+                        "qty": qty,
+                        "price": view["current"],
+                        "kind": "PARTIAL_CLOSE",
+                        "realized": _round(realized),
+                        "ts": closed_at,
+                        "audit_id": audit_id,
+                    }
+                )
             return {
                 "closed": closed,
                 "realized": _round(realized),
@@ -1096,6 +1265,7 @@ class TradingState:
 
     def flatten_all(self, reason: str = "flatten all") -> dict[str, Any]:
         with self.lock:
+            closed_rows = [dict(p) for p in self.positions]
             views = [self._position_view(p) for p in self.positions]
             realized = sum(v["pnl"] for v in views)
             closed_ids = [v["id"] for v in views]
@@ -1109,6 +1279,31 @@ class TradingState:
                 after={"closed": len(views), "realized": _round(realized), "balance": _round(self.balance)},
             )
             self._persist()
+            if self.store:
+                by_id = {v["id"]: v for v in views}
+                closed_at = _utc()
+                for pos in closed_rows:
+                    view = by_id.get(pos["id"])
+                    if not view:
+                        continue
+                    self.store.upsert_position(
+                        pos, status="CLOSED", closed_at=closed_at, realized=view["pnl"]
+                    )
+                    self.store.append_fill(
+                        {
+                            "id": f"FIL-{uuid.uuid4().hex[:12].upper()}",
+                            "order_id": pos.get("order_id"),
+                            "position_id": pos["id"],
+                            "symbol": pos["symbol"],
+                            "side": pos["side"],
+                            "qty": pos["qty"],
+                            "price": view["current"],
+                            "kind": "CLOSE",
+                            "realized": _round(view["pnl"]),
+                            "ts": closed_at,
+                            "audit_id": audit_id,
+                        }
+                    )
             return {"closed": views, "count": len(views), "realized": _round(realized), "audit_id": audit_id}
 
     def strategy_action(self, strategy_id: str, action: str) -> dict[str, Any]:
@@ -1120,6 +1315,7 @@ class TradingState:
             before_positions = sum(1 for p in self.positions if p["strategy"] == strategy_id)
             closed = 0
             realized = 0.0
+            closed_rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
             if action == "flatten":
                 for pos in list(self.positions):
                     if pos["strategy"] == strategy_id:
@@ -1127,6 +1323,7 @@ class TradingState:
                         realized += view["pnl"]
                         self.balance += view["pnl"]
                         self.positions.remove(pos)
+                        closed_rows.append((dict(pos), view))
                         closed += 1
             elif action in {"start", "pause", "stop"}:
                 strategy["status"] = {"start": "running", "pause": "paused", "stop": "stopped"}[action]
@@ -1145,6 +1342,27 @@ class TradingState:
                 },
             )
             self._persist()
+            if self.store:
+                closed_at = _utc()
+                for pos, view in closed_rows:
+                    self.store.upsert_position(
+                        pos, status="CLOSED", closed_at=closed_at, realized=view["pnl"]
+                    )
+                    self.store.append_fill(
+                        {
+                            "id": f"FIL-{uuid.uuid4().hex[:12].upper()}",
+                            "order_id": pos.get("order_id"),
+                            "position_id": pos["id"],
+                            "symbol": pos["symbol"],
+                            "side": pos["side"],
+                            "qty": pos["qty"],
+                            "price": view["current"],
+                            "kind": "CLOSE",
+                            "realized": _round(view["pnl"]),
+                            "ts": closed_at,
+                            "audit_id": audit_id,
+                        }
+                    )
             return {"strategy": dict(strategy), "closed": closed, "realized": _round(realized), "audit_id": audit_id}
 
     def kill_switch(self, confirm: str, reason: str = "") -> dict[str, Any]:

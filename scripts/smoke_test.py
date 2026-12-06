@@ -152,9 +152,15 @@ def main() -> int:
         assert verify2["ok"] is True and verify2["checked"] >= verify["checked"]
         print("08. audit chain .......", detail["actor"] + "@" + detail["ip"], "seq=" + str(detail["seq"]), "replay=" + str(len(replay["items"])))
 
+        status, ledger = call("/api/v1/ledger/summary")
+        assert status == 200 and ledger["orders"]["total"] >= 4 and ledger["fills"]["total"] >= 1
+        status, ledger_check = call("/api/v1/ledger/verify")
+        assert status == 200 and ledger_check["ok"] is True
+        print("09. trade ledger ......", "orders=" + str(ledger["orders"]["total"]), "fills=" + str(ledger["fills"]["total"]), "open=" + str(ledger["positions"]["open"]), "reconciled")
+
         status, duplicate = call("/api/v1/orders", "POST", order_payload, token)
         assert status == 201 and duplicate["duplicate"] is True
-        print("09. idempotency .......", "same order =", duplicate["order"]["id"] == order["order"]["id"])
+        print("10. idempotency .......", "same order =", duplicate["order"]["id"] == order["order"]["id"])
 
         # modify the seeded NEW limit order
         seeded = next(o for o in snap["orders"] if o["status"] == "NEW")
@@ -166,16 +172,16 @@ def main() -> int:
             token,
         )
         assert status == 200 and modified["order"]["price"] == new_price and modified["order"]["qty"] == 0.25
-        print("10. modify order .....", modified["order"]["id"], "price=", modified["order"]["price"], "qty=", modified["order"]["qty"])
+        print("11. modify order .....", modified["order"]["id"], "price=", modified["order"]["price"], "qty=", modified["order"]["qty"])
 
         pos = order["position"]["id"]
         status, partial = call(f"/api/v1/positions/{pos}/close", "POST", {"qty": 0.05, "reason": "smoke partial"}, token)
         assert status == 200 and partial["partial"] is True and abs(partial["remaining_qty"] - 0.05) < 1e-9
-        print("11. partial close ....", "remaining=", partial["remaining_qty"], "realized=", partial["realized"])
+        print("12. partial close ....", "remaining=", partial["remaining_qty"], "realized=", partial["realized"])
 
         status, flatten = call("/api/v1/positions/flatten-all", "POST", {"reason": "smoke test"}, token)
         assert status == 200 and flatten["count"] == 4
-        print("12. flatten all ......", flatten["count"], "positions closed")
+        print("13. flatten all ......", flatten["count"], "positions closed")
 
         status, risk_challenge = call("/api/v1/auth/login", "POST", {"username": "risk", "password": "demo1234"})
         status, risk_demo = call("/api/v1/auth/totp-preview?username=risk")
@@ -185,7 +191,7 @@ def main() -> int:
         call("/api/v1/auth/unlock", "POST", {"code": risk_demo2["code"]}, risk_token)
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("13. reset demo ........ 3 positions restored (risk role)")
+        print("14. reset demo ........ 3 positions restored (risk role)")
 
         print("\nSMOKE TEST PASSED")
         return 0
