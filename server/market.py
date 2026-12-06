@@ -164,7 +164,8 @@ class MarketSimulator:
         ema20 = _ema(closes, 20, digits)
         ema50 = _ema(closes, 50, digits)
         bb = _bollinger(closes, 20, 2.0, digits)
-        atr = _atr(rows, 14, digits)
+        atr_series = _atr_series(rows, 14, digits)
+        adx_series = _adx_series(rows, 14)
 
         return {
             "symbol": symbol,
@@ -177,7 +178,10 @@ class MarketSimulator:
                 "bb_mid": bb["mid"],
                 "bb_upper": bb["upper"],
                 "bb_lower": bb["lower"],
-                "atr14": atr,
+                "atr14": atr_series,
+                "atr14_last": atr_series[-1],
+                "adx14": adx_series,
+                "adx14_last": adx_series[-1],
             },
             "meta": {
                 "source": "simulator",
@@ -187,15 +191,80 @@ class MarketSimulator:
         }
 
 
-def _atr(rows: list[dict[str, Any]], period: int, digits: int) -> float:
+def _true_ranges(rows: list[dict[str, Any]]) -> list[float]:
     trs: list[float] = []
     prev_close: float | None = None
     for row in rows:
         if prev_close is None:
             tr = row["h"] - row["l"]
         else:
-            tr = max(row["h"] - row["l"], abs(row["h"] - prev_close), abs(row["l"] - prev_close))
+            tr = max(
+                row["h"] - row["l"],
+                abs(row["h"] - prev_close),
+                abs(row["l"] - prev_close),
+            )
         trs.append(tr)
         prev_close = row["c"]
-    window = trs[-period:]
-    return round(sum(window) / len(window), digits)
+    return trs
+
+
+def _atr_series(rows: list[dict[str, Any]], period: int, digits: int) -> list[float | None]:
+    """Wilder ATR series aligned with candles."""
+    trs = _true_ranges(rows)
+    out: list[float | None] = [None] * len(rows)
+    atr: float | None = None
+    for index, tr in enumerate(trs):
+        if index == period - 1:
+            atr = sum(trs[:period]) / period
+        elif index >= period and atr is not None:
+            atr = (atr * (period - 1) + tr) / period
+        if atr is not None and index >= period - 1:
+            out[index] = round(atr, digits)
+    return out
+
+
+def _adx_series(rows: list[dict[str, Any]], period: int = 14) -> list[float | None]:
+    """Wilder ADX series aligned with candles (0–100)."""
+    count = len(rows)
+    out: list[float | None] = [None] * count
+    if count <= period * 2:
+        return out
+    trs = _true_ranges(rows)
+    plus_dm = [0.0] * count
+    minus_dm = [0.0] * count
+    for index in range(1, count):
+        up = rows[index]["h"] - rows[index - 1]["h"]
+        down = rows[index - 1]["l"] - rows[index]["l"]
+        plus_dm[index] = up if up > down and up > 0 else 0.0
+        minus_dm[index] = down if down > up and down > 0 else 0.0
+
+    atr = 0.0
+    plus_sm = 0.0
+    minus_sm = 0.0
+    dxs: list[float] = []
+    adx: float | None = None
+    for index in range(1, count):
+        if index == period:
+            atr = sum(trs[1 : period + 1]) / period
+            plus_sm = sum(plus_dm[1 : period + 1]) / period
+            minus_sm = sum(minus_dm[1 : period + 1]) / period
+        elif index > period:
+            atr = (atr * (period - 1) + trs[index]) / period
+            plus_sm = (plus_sm * (period - 1) + plus_dm[index]) / period
+            minus_sm = (minus_sm * (period - 1) + minus_dm[index]) / period
+        else:
+            continue
+        if atr <= 0:
+            continue
+        plus_di = 100 * plus_sm / atr
+        minus_di = 100 * minus_sm / atr
+        total = plus_di + minus_di
+        dx = 100 * abs(plus_di - minus_di) / total if total else 0.0
+        dxs.append(dx)
+        if len(dxs) == period:
+            adx = sum(dxs) / period
+        elif len(dxs) > period and adx is not None:
+            adx = (adx * (period - 1) + dx) / period
+        if adx is not None:
+            out[index] = round(adx, 1)
+    return out

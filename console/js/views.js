@@ -335,6 +335,20 @@
   }
 
 
+  function newsCountdown(hhmm) {
+    const parts = String(hhmm || "15:30").split(":");
+    const now = new Date();
+    const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), Number(parts[0]) || 0, Number(parts[1]) || 0, 0));
+    if (target.getTime() <= now.getTime()) target.setUTCDate(target.getUTCDate() + 1);
+    let seconds = Math.max(0, Math.floor((target.getTime() - now.getTime()) / 1000));
+    const hours = Math.floor(seconds / 3600);
+    seconds -= hours * 3600;
+    const minutes = Math.floor(seconds / 60);
+    const secs = seconds - minutes * 60;
+    const pad = n => String(n).padStart(2, "0");
+    return { minutes: Math.floor((target.getTime() - now.getTime()) / 60000), text: pad(hours) + ":" + pad(minutes) + ":" + pad(secs) };
+  }
+
   // ------------------------------------------------------------------ market
   function market(s) {
     const q = s.quotes[QT.state.symbol] || s.quotes.XAUUSD;
@@ -345,9 +359,25 @@
     const tfs = ["M15", "H1", "H4", "D1"].map(tf =>
       '<button class="chip ' + (tf === QT.state.tf ? "active" : "") + '" data-action="set-tf" data-tf="' + tf + '">' + tf + "</button>"
     ).join("");
-    const inds = [["ema20", "EMA20"], ["ema50", "EMA50"], ["bb", "BB(20,2)"], ["volume", "成交量"]].map(x =>
+    const inds = [["ema20", "EMA20"], ["ema50", "EMA50"], ["bb", "BB(20,2)"], ["volume", "成交量"], ["atr", "ATR14"], ["adx", "ADX14"]].map(x =>
       '<label class="check"><input type="checkbox" data-action="toggle-indicator" data-ind="' + x[0] + '" ' + (QT.state.indicators[x[0]] ? "checked" : "") + "> " + x[1] + "</label>"
     ).join("");
+    const candleData = QT.state.candles;
+    const indicators = (candleData && candleData.indicators) || {};
+    const lastOf = (arr) => {
+      if (!arr) return null;
+      for (let i = arr.length - 1; i >= 0; i--) if (arr[i] != null) return arr[i];
+      return null;
+    };
+    const atrLast = lastOf(indicators.atr14);
+    const adxLast = lastOf(indicators.adx14);
+    const legend = '<span class="lg gold">EMA20</span><span class="lg blue">EMA50</span><span class="lg violet">BB(20,2)</span>' +
+      (QT.state.indicators.volume ? '<span class="lg muted">成交量</span>' : "") +
+      '<span class="lg atr">ATR14 ' + F.price(atrLast, d) + "</span>" +
+      '<span class="lg adx">ADX14 ' + (adxLast == null ? "—" : Number(adxLast).toFixed(1)) + "</span>";
+    const news = s.risk.news || {};
+    const nfp = news.nfp_utc || "15:30";
+    const countdown = newsCountdown(nfp);
     const watch = Object.values(s.quotes).map(x =>
       '<tr class="' + (x.symbol === q.symbol ? "selected" : "") + '" data-action="set-symbol" data-symbol="' + x.symbol + '">' +
         '<td><b>' + x.symbol + "</b><span class=\"sub\">" + F.esc(x.session) + "</span></td>" +
@@ -364,7 +394,7 @@
       '<div class="market-layout">' +
         card('<div class="market-title">' + q.symbol + " · " + QT.state.tf + ' <span class="muted small">' + (QT.state.candles ? QT.state.candles.meta.source : "loading") + "</span></div>",
           '<div class="chart-toolbar">' + tfs + '<span class="spacer"></span>' + inds + "</div>" +
-          '<div class="chart-legend"><span class="lg gold">EMA20</span><span class="lg blue">EMA50</span><span class="lg violet">BB(20,2)</span><span class="lg muted">成交量</span></div>' +
+          '<div class="chart-legend">' + legend + "</div>" +
           (QT.state.candles ? '<svg id="marketChart" class="chart"></svg>' : '<div class="chart-skeleton">正在加载 K 线与指标…</div>'),
           '<a class="link" href="#/trade">用此品种下单 →</a>', "col-9") +
         '<div class="col-3 market-side">' +
@@ -373,7 +403,7 @@
             '<div><span>Tick 年龄</span><b class="ok-text">' + s.connectivity.tick_age_s + " s</b></div>" +
             '<div><span>下单延迟</span><b>' + s.connectivity.order_latency_p50 + " / " + s.connectivity.order_latency_p99 + " ms</b></div>" +
             '<div><span>点差 / 均值</span><b>' + q.spread + " / " + (q.spread / 1.4).toFixed(3) + "</b></div>" +
-            '<div><span>新闻窗口</span><b class="warn-text">15:30 UTC NFP</b></div>' +
+            '<div><span>新闻窗口</span><b class="' + (countdown.minutes <= 15 ? "neg" : "warn-text") + '">' + F.esc(nfp) + " UTC · " + (countdown.minutes <= 15 ? "窗口内 " : "T-") + countdown.text + "</b></div>" +
           "</div>") +
         "</div>" +
       "</div>";
@@ -790,13 +820,7 @@
       if (el) QT.chart.sparkline(el, s.equity_curve, { light });
     }
     if (page === "market" && QT.state.candles) {
-      const el = document.getElementById("marketChart");
-      if (el) QT.chart.candles(el, QT.state.candles, {
-        light,
-        showEma20: QT.state.indicators.ema20,
-        showEma50: QT.state.indicators.ema50,
-        showBB: QT.state.indicators.bb
-      });
+      if (QT.drawMarketChart) QT.drawMarketChart();
     }
     if (page === "logs" && QT.loadLedger && !QT.state.ledgerData.loaded && !QT.state.ledgerData.loading) {
       QT.loadLedger();

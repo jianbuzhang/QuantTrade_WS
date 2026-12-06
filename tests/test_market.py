@@ -31,8 +31,12 @@ def test_candles_alignment() -> None:
         assert row["l"] <= min(row["o"], row["c"]) <= max(row["o"], row["c"]) <= row["h"]
         assert row["v"] > 0
     ind = data["indicators"]
-    for key in ("ema20", "ema50", "bb_upper", "bb_lower", "bb_mid"):
+    for key in ("ema20", "ema50", "bb_upper", "bb_lower", "bb_mid", "atr14", "adx14"):
         assert len(ind[key]) == len(data["candles"])
+    assert ind["atr14_last"] > 0
+    assert 0 <= ind["adx14_last"] <= 100
+    assert all(v is None or v > 0 for v in ind["atr14"])
+    assert all(v is None or 0 <= v <= 100 for v in ind["adx14"])
 
 
 def test_unknown_symbol_and_timeframe() -> None:

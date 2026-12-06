@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.15.0）
+# QT Console BFF API（v0.16.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -170,7 +170,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.15.0", "revision": 12, "seq": 42, "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.16.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -415,7 +415,12 @@ CSV 导出（UTF-8 BOM），列：`seq,id,ts,actor,ip,action,entity,detail,reque
   "symbol": "XAUUSD",
   "tf": "H1",
   "candles": [{ "t": "12-05 14:00", "o": 2648.1, "h": 2649.2, "l": 2647.3, "c": 2648.4, "v": 820 }],
-  "indicators": { "ema20": [], "ema50": [], "bb_upper": [], "bb_lower": [] },
+  "indicators": {
+    "ema20": [], "ema50": [],
+    "bb_upper": [], "bb_lower": [],
+    "atr14": [], "atr14_last": 4.26,
+    "adx14": [], "adx14_last": 47.3
+  },
   "meta": { "source": "simulator", "digits": 2 }
 }
 ```

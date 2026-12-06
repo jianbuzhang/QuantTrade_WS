@@ -54,7 +54,7 @@
 10. **每次迭代必须**：通过测试 → 更新任务清单实现状态 → 更新软件说明书 → 更新开发进度 → Git 提交。
 11. **任务清单零遗漏**：每轮迭代结束，未完成任务必须留在清单中并说明阻塞原因；不得用“下一轮再说”掩盖。
 
-## 4. 当前架构（Iteration 15）
+## 4. 当前架构（Iteration 16）
 
 ```
 浏览器（原生 ES5/ES2020 控制台，零构建）
@@ -164,9 +164,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 15）
+## 10. 当前迭代状态（Iteration 16）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收 + 质量门禁/CI + 容器化监控 + Kill Switch 双人复核 + 审计归档 + 配置/密钥门禁。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收 + 质量门禁/CI + 容器化监控 + Kill Switch 双人复核 + 审计归档 + 配置/密钥门禁 + 行情图表增强。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -188,11 +188,12 @@ python scripts/smoke_test.py
 - 双人复核：risk 申请 Kill Switch，approver/另一名 risk 使用 TOTP + APPROVE 复核后执行
 - 审计归档：每日 JSONL + SHA-256 + HMAC manifest；账本 schema v2 + 每日汇总
 - 配置门禁：启动期 schema 校验、明文密钥扫描、生产强制 QT_JWT_SECRET/QT_AUDIT_KEY
+- 行情图表：ATR/ADX、十字光标、滚轮缩放/拖拽平移、新闻倒计时
 
 **未完成（下一迭代）**：
 - T0.4 Docker/CI 运行时验证（开发机无 Docker、无 remote）
 - 多实例实时广播（Redis Pub/Sub）、账本升级/回滚脚本、归档异地备份/外部 WORM
-- K 线缩放/十字光标、更多指标、移动端手势防误触
+- 移动端手势缩放、画线工具、指标参数自定义
 - 并发压测、浏览器矩阵、审计归档签名
 - 业务流节点下钻/缩放/导出、因子研究节点真实接入
 - 数据平台（Parquet/DuckDB）、回测引擎、MT5 网关
@@ -208,4 +209,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-06 · Iteration 15（T0.6 配置/密钥门禁已完成）
+**最后更新**：2026-12-06 · Iteration 16（T9A.5 行情图表已完成）

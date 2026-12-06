@@ -35,5 +35,5 @@ COSTS: dict[str, Any] = _costs_doc["costs"]
 
 CONFIG_STATUS: dict[str, Any] = validate_configs(_instruments_doc, _risk_doc, _costs_doc, AUTH)
 
-APP_VERSION = "0.15.0"
+APP_VERSION = "0.16.0"
 APP_NAME = "QT Console BFF"

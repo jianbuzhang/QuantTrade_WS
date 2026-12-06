@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.15.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.16.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -317,6 +317,33 @@
       QT.ui.toast("K 线加载失败：" + e.message, "error");
     }
   }
+
+  function drawMarketChart() {
+    const el = document.getElementById("marketChart");
+    if (!el || !QT.state.candles) return;
+    const view = QT.state.chartView;
+    QT.chart.candles(el, QT.state.candles, {
+      light: QT.state.theme === "light",
+      showEma20: QT.state.indicators.ema20,
+      showEma50: QT.state.indicators.ema50,
+      showBB: QT.state.indicators.bb,
+      showVolume: QT.state.indicators.volume,
+      showATR: QT.state.indicators.atr,
+      showADX: QT.state.indicators.adx,
+      zoom: view.zoom,
+      offset: view.offset,
+      onZoom: (zoom, offset) => {
+        QT.state.chartView = { zoom: zoom, offset: offset };
+        drawMarketChart();
+      },
+      onPan: (offset) => {
+        QT.state.chartView.offset = offset;
+        drawMarketChart();
+      }
+    });
+  }
+  QT.drawMarketChart = drawMarketChart;
+  QT.resetChartView = () => { QT.state.chartView = { zoom: 1, offset: 0 }; };
 
   function ticketPayload() {
     const t = QT.state.ticket;
@@ -1140,6 +1167,7 @@
       if (action === "set-symbol") {
         QT.state.symbol = el.getAttribute("data-symbol");
         QT.state.candles = null;
+        if (QT.resetChartView) QT.resetChartView();
         if (QT.state.page === "market") loadCandles(true);
         else render();
         return;
@@ -1147,6 +1175,7 @@
       if (action === "set-tf") {
         QT.state.tf = el.getAttribute("data-tf");
         QT.state.candles = null;
+        if (QT.resetChartView) QT.resetChartView();
         loadCandles(true);
         return;
       }
@@ -1260,15 +1289,7 @@
       const t = e.target;
       if (t.matches('[data-action="toggle-indicator"]')) {
         QT.state.indicators[t.getAttribute("data-ind")] = t.checked;
-        const el = document.getElementById("marketChart");
-        if (el && QT.state.candles) {
-          QT.chart.candles(el, QT.state.candles, {
-            light: QT.state.theme === "light",
-            showEma20: QT.state.indicators.ema20,
-            showEma50: QT.state.indicators.ema50,
-            showBB: QT.state.indicators.bb
-          });
-        }
+        if (QT.drawMarketChart) QT.drawMarketChart();
       }
     });
 

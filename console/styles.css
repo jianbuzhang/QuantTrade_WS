@@ -290,7 +290,7 @@ body.light .table tbody tr:hover td { background: rgba(20, 50, 90, .03); }
 /* ---------- overview ---------- */
 .chart-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .spark { width: 100%; height: 150px; display: block; }
-.chart { width: 100%; height: 360px; display: block; }
+.chart { width: 100%; height: 440px; display: block; }
 .chart-skeleton {
   height: 340px; display: grid; place-items: center; border: 1px dashed var(--line-2);
   border-radius: 10px; color: var(--dim); font-size: 11px; background: rgba(255, 255, 255, .012);
@@ -346,6 +346,8 @@ body.light .table tbody tr:hover td { background: rgba(20, 50, 90, .03); }
 .lg.gold { color: var(--gold); }
 .lg.blue { color: var(--blue); }
 .lg.violet { color: var(--violet); }
+.lg.atr { color: #f2a33c; }
+.lg.adx { color: #b794ff; }
 .lg.muted { color: var(--muted); }
 .check { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--muted); padding: 2px 5px; border-radius: 5px; }
 .check:hover { background: rgba(255, 255, 255, .03); }

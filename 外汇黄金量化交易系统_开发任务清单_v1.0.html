@@ -396,19 +396,19 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">17</b> 已实现</span>
-    <span><b id="implPartial">5</b> 部分</span>
+    <span><b id="implDone">18</b> 已实现</span>
+    <span><b id="implPartial">4</b> 部分</span>
     <span><b id="implTodo">102</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.15.0 · Iteration 15）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.16.0 · Iteration 16）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
-    <b>T0.6 配置校验</b>（启动即校验 + 生产环境强制外部密钥）、
-    <b>T9A.2 认证</b>、<b>T9A.3 实时通道</b>、<b>T9A.11 双人复核</b>、
-    <b>T9A.12 审计归档</b>、<b>T7.1 规范化账本</b>、<b>T9A.14 自动化验收</b>
-    与 <b>T0.3 质量门禁</b>已完成。
+    <b>T9A.5 行情图表</b>（ATR/ADX、十字光标、缩放/平移、新闻倒计时）、
+    <b>T0.6 配置校验</b>、<b>T9A.2 认证</b>、<b>T9A.3 实时通道</b>、
+    <b>T9A.11 双人复核</b>、<b>T9A.12 审计归档</b>、<b>T7.1 规范化账本</b>、
+    <b>T9A.14 自动化验收</b> 与 <b>T0.3 质量门禁</b>已完成。
     <b>T0.4 容器化</b>配置完成，运行时验证待 CI；多实例实时通道待后续迭代。
     详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
   </div>
@@ -736,7 +736,7 @@ const EPICS = [
       {id:"T9A.2",title:"认证、角色与权限",desc:"JWT + RBAC + TOTP；交易员/风控/研发/运维/管理层五类角色；交易模式解锁。",acc:"权限矩阵测试通过；越权访问被拒绝并审计；交易需 2FA。",dep:"T9A.1",est:3,p:"P0",impl:"done"},
       {id:"T9A.3",title:"实时数据通道",desc:"WebSocket + SSE 兜底；snapshot + delta + sequence；断线重连与背压。",acc:"行情端到端小于 1 秒；断线 5 秒内恢复且状态一致。",dep:"T9A.1",est:4,p:"P0",impl:"done"},
       {id:"T9A.4",title:"总览驾驶舱",desc:"净值、日盈亏、回撤、风险占用、持仓、策略状态、告警一屏总览。",acc:"首屏 P95 小于 2 秒；关键数字可下钻到明细。",dep:"T9A.3",est:4,p:"P0",impl:"done"},
-      {id:"T9A.5",title:"行情、图表与指标",desc:"四品种自选、多周期 K 线、EMA/ATR/BB/ADX、点差、交易时段、新闻倒计时。",acc:"切换品种小于 300 ms；指标与后端计算一致。",dep:"T9A.3",est:5,p:"P0",impl:"partial"},
+      {id:"T9A.5",title:"行情、图表与指标",desc:"四品种自选、多周期 K 线、EMA/ATR/BB/ADX、点差、交易时段、新闻倒计时、十字光标/缩放。",acc:"切换品种小于 300 ms；指标与后端计算一致。",dep:"T9A.3",est:5,p:"P0",impl:"done"},
       {id:"T9A.6",title:"账户、持仓与风险视图",desc:"余额/权益/保证金/杠杆、持仓明细、净敞口、相关性热力图、风险预算。",acc:"与 MT5/后端对账一致；风险桶可视化准确。",dep:"T9A.4",est:3,p:"P0",impl:"done"},
       {id:"T9A.7",title:"策略状态面板",desc:"运行/暂停/降级/停止、最近信号、策略持仓、PnL、参数版本、日志。",acc:"状态 2 秒内刷新；启停/平仓操作经风控与审计。",dep:"T9A.4",est:4,p:"P0",impl:"done"},
       {id:"T9A.8",title:"通讯与执行质量监控",desc:"网关心跳、Tick 年龄、下单延迟 P50/P99、拒单率、滑点、重连次数。",acc:"异常 5 秒内高亮并告警；历史曲线可查。",dep:"T9A.3",est:3,p:"P0",impl:"done"},
