@@ -12,9 +12,11 @@ Design notes
   stale deltas are dropped and replaced with a fresh snapshot, so a slow client
   resynchronises instead of falling further behind.
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from collections import deque
@@ -40,7 +42,9 @@ DELTA_SECTIONS = (
 _META_KEYS = ("server_time", "revision", "version", "mode", "uptime_s", "source")
 
 
-def diff_snapshots(previous: dict[str, Any] | None, current: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+def diff_snapshots(
+    previous: dict[str, Any] | None, current: dict[str, Any]
+) -> tuple[list[str], dict[str, Any]]:
     """Return the changed sections and a delta payload between two snapshots."""
     if previous is None:
         return list(DELTA_SECTIONS), dict(current)
@@ -106,10 +110,8 @@ class RealtimeHub:
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
-            except (asyncio.CancelledError, Exception):
-                pass
         for queue in list(self.subscribers):
             self._offer(queue, self.snapshot_frame())
         self.subscribers.clear()
@@ -178,7 +180,9 @@ class RealtimeHub:
                 return pending
         return [self.snapshot_frame()]
 
-    def subscribe(self, since: int | None = None) -> tuple[list[dict[str, Any]], asyncio.Queue[dict[str, Any]]]:
+    def subscribe(
+        self, since: int | None = None
+    ) -> tuple[list[dict[str, Any]], asyncio.Queue[dict[str, Any]]]:
         initial = self.frames_since(since)
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self.queue_size)
         self.subscribers.add(queue)
@@ -200,10 +204,8 @@ class RealtimeHub:
                     queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
-            try:
+            with contextlib.suppress(asyncio.QueueFull):
                 queue.put_nowait(self.snapshot_frame())
-            except asyncio.QueueFull:
-                pass
             self.stats["backpressure"] += 1
 
     def _broadcast(self, frame: dict[str, Any]) -> None:

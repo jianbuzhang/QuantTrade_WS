@@ -5,6 +5,7 @@ order, audit chain/replay, idempotency, modify, partial close, flatten, reset.
 
 Run: python scripts/smoke_test.py
 """
+
 from __future__ import annotations
 
 import json
@@ -24,7 +25,13 @@ BASE = f"http://127.0.0.1:{PORT}"
 SMOKE_DB = ROOT / "data" / "smoke_test.sqlite3"
 
 
-def call(path: str, method: str = "GET", payload: dict | None = None, token: str | None = None, timeout: float = 5.0):
+def call(
+    path: str,
+    method: str = "GET",
+    payload: dict | None = None,
+    token: str | None = None,
+    timeout: float = 5.0,
+):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"}
     if token:
@@ -68,7 +75,18 @@ def main() -> int:
     env = os.environ.copy()
     env["QT_DB_PATH"] = str(SMOKE_DB)
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(PORT), "--log-level", "warning"],
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "server.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(PORT),
+            "--log-level",
+            "warning",
+        ],
         cwd=str(ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -85,10 +103,20 @@ def main() -> int:
         assert status == 200 and audit["total"] >= 1
         status, verify = call("/api/v1/audit/verify")
         assert status == 200 and verify["ok"] is True and verify["checked"] == verify["total"]
-        print("02. snapshot/audit .....", len(snap["positions"]), "positions,", len(snap["strategies"]), "strategies,", audit["total"], "audit events, chain ok")
+        print(
+            "02. snapshot/audit .....",
+            len(snap["positions"]),
+            "positions,",
+            len(snap["strategies"]),
+            "strategies,",
+            audit["total"],
+            "audit events, chain ok",
+        )
 
         status, realtime = call("/api/v1/realtime")
-        assert status == 200 and realtime["interval_ms"] <= 1000 and realtime["transport"] == "ws+sse"
+        assert (
+            status == 200 and realtime["interval_ms"] <= 1000 and realtime["transport"] == "ws+sse"
+        )
         sse_first = read_sse_frame("/api/v1/stream")
         assert sse_first["type"] == "snapshot" and sse_first["seq"] >= 0
         with ws_connect(f"ws://127.0.0.1:{PORT}/ws", open_timeout=5) as ws:
@@ -102,22 +130,47 @@ def main() -> int:
                     pong = message
                     break
             assert pong is not None and pong["echo"] == 123456
-        print("03. realtime ..........", "WS snapshot + ping,", "SSE snapshot seq #" + str(sse_first["seq"]))
+        print(
+            "03. realtime ..........",
+            "WS snapshot + ping,",
+            "SSE snapshot seq #" + str(sse_first["seq"]),
+        )
 
-        status, challenge = call("/api/v1/auth/login", "POST", {"username": "trader", "password": "demo1234"})
+        status, challenge = call(
+            "/api/v1/auth/login", "POST", {"username": "trader", "password": "demo1234"}
+        )
         assert status == 200 and challenge["stage"] == "totp"
         status, demo = call("/api/v1/auth/totp-preview?username=trader")
         assert status == 200 and len(demo["code"]) == 6
-        status, login = call("/api/v1/auth/totp", "POST", {"pre_token": challenge["pre_token"], "code": demo["code"]})
+        status, login = call(
+            "/api/v1/auth/totp", "POST", {"pre_token": challenge["pre_token"], "code": demo["code"]}
+        )
         assert status == 200 and login["role"] == "trader"
         token = login["token"]
         status, demo2 = call("/api/v1/auth/totp-preview?username=trader")
         status, unlocked = call("/api/v1/auth/unlock", "POST", {"code": demo2["code"]}, token)
         assert status == 200 and unlocked["trading_unlocked"] is True
-        print("04. auth ..............", login["username"], login["role"], "TOTP + unlocked=", unlocked["trading_unlocked"])
+        print(
+            "04. auth ..............",
+            login["username"],
+            login["role"],
+            "TOTP + unlocked=",
+            unlocked["trading_unlocked"],
+        )
 
         try:
-            call("/api/v1/orders", "POST", {"symbol": "XAUUSD", "side": "buy", "qty": 0.1, "type": "market", "sl": 2638, "tp": 2660})
+            call(
+                "/api/v1/orders",
+                "POST",
+                {
+                    "symbol": "XAUUSD",
+                    "side": "buy",
+                    "qty": 0.1,
+                    "type": "market",
+                    "sl": 2638,
+                    "tp": 2660,
+                },
+            )
             raise AssertionError("unauthorized write unexpectedly succeeded")
         except urllib.error.HTTPError as exc:
             assert exc.code == 401, exc.code
@@ -134,7 +187,11 @@ def main() -> int:
         }
         status, preview = call("/api/v1/orders/preview", "POST", preview_payload)
         assert status == 200 and preview["ok"] is True
-        print("06. preview ...........", f"risk={preview['risk_pct']}%", f"margin=${preview['margin']}")
+        print(
+            "06. preview ...........",
+            f"risk={preview['risk_pct']}%",
+            f"margin=${preview['margin']}",
+        )
 
         order_payload = dict(preview_payload, client_order_id="SMOKE-1", reason="smoke test")
         status, order = call("/api/v1/orders", "POST", order_payload, token)
@@ -150,17 +207,32 @@ def main() -> int:
         assert status == 200 and any(e["id"] == order["audit_id"] for e in replay["items"])
         status, verify2 = call("/api/v1/audit/verify")
         assert verify2["ok"] is True and verify2["checked"] >= verify["checked"]
-        print("08. audit chain .......", detail["actor"] + "@" + detail["ip"], "seq=" + str(detail["seq"]), "replay=" + str(len(replay["items"])))
+        print(
+            "08. audit chain .......",
+            detail["actor"] + "@" + detail["ip"],
+            "seq=" + str(detail["seq"]),
+            "replay=" + str(len(replay["items"])),
+        )
 
         status, ledger = call("/api/v1/ledger/summary")
         assert status == 200 and ledger["orders"]["total"] >= 4 and ledger["fills"]["total"] >= 1
         status, ledger_check = call("/api/v1/ledger/verify")
         assert status == 200 and ledger_check["ok"] is True
-        print("09. trade ledger ......", "orders=" + str(ledger["orders"]["total"]), "fills=" + str(ledger["fills"]["total"]), "open=" + str(ledger["positions"]["open"]), "reconciled")
+        print(
+            "09. trade ledger ......",
+            "orders=" + str(ledger["orders"]["total"]),
+            "fills=" + str(ledger["fills"]["total"]),
+            "open=" + str(ledger["positions"]["open"]),
+            "reconciled",
+        )
 
         status, duplicate = call("/api/v1/orders", "POST", order_payload, token)
         assert status == 201 and duplicate["duplicate"] is True
-        print("10. idempotency .......", "same order =", duplicate["order"]["id"] == order["order"]["id"])
+        print(
+            "10. idempotency .......",
+            "same order =",
+            duplicate["order"]["id"] == order["order"]["id"],
+        )
 
         # modify the seeded NEW limit order
         seeded = next(o for o in snap["orders"] if o["status"] == "NEW")
@@ -168,24 +240,64 @@ def main() -> int:
         status, modified = call(
             f"/api/v1/orders/{seeded['id']}/modify",
             "POST",
-            {"price": new_price, "sl": round(new_price - 9, 2), "tp": round(new_price + 20, 2), "qty": 0.25, "reason": "smoke modify"},
+            {
+                "price": new_price,
+                "sl": round(new_price - 9, 2),
+                "tp": round(new_price + 20, 2),
+                "qty": 0.25,
+                "reason": "smoke modify",
+            },
             token,
         )
-        assert status == 200 and modified["order"]["price"] == new_price and modified["order"]["qty"] == 0.25
-        print("11. modify order .....", modified["order"]["id"], "price=", modified["order"]["price"], "qty=", modified["order"]["qty"])
+        assert (
+            status == 200
+            and modified["order"]["price"] == new_price
+            and modified["order"]["qty"] == 0.25
+        )
+        print(
+            "11. modify order .....",
+            modified["order"]["id"],
+            "price=",
+            modified["order"]["price"],
+            "qty=",
+            modified["order"]["qty"],
+        )
 
         pos = order["position"]["id"]
-        status, partial = call(f"/api/v1/positions/{pos}/close", "POST", {"qty": 0.05, "reason": "smoke partial"}, token)
-        assert status == 200 and partial["partial"] is True and abs(partial["remaining_qty"] - 0.05) < 1e-9
-        print("12. partial close ....", "remaining=", partial["remaining_qty"], "realized=", partial["realized"])
+        status, partial = call(
+            f"/api/v1/positions/{pos}/close",
+            "POST",
+            {"qty": 0.05, "reason": "smoke partial"},
+            token,
+        )
+        assert (
+            status == 200
+            and partial["partial"] is True
+            and abs(partial["remaining_qty"] - 0.05) < 1e-9
+        )
+        print(
+            "12. partial close ....",
+            "remaining=",
+            partial["remaining_qty"],
+            "realized=",
+            partial["realized"],
+        )
 
-        status, flatten = call("/api/v1/positions/flatten-all", "POST", {"reason": "smoke test"}, token)
+        status, flatten = call(
+            "/api/v1/positions/flatten-all", "POST", {"reason": "smoke test"}, token
+        )
         assert status == 200 and flatten["count"] == 4
         print("13. flatten all ......", flatten["count"], "positions closed")
 
-        status, risk_challenge = call("/api/v1/auth/login", "POST", {"username": "risk", "password": "demo1234"})
+        status, risk_challenge = call(
+            "/api/v1/auth/login", "POST", {"username": "risk", "password": "demo1234"}
+        )
         status, risk_demo = call("/api/v1/auth/totp-preview?username=risk")
-        status, risk_login = call("/api/v1/auth/totp", "POST", {"pre_token": risk_challenge["pre_token"], "code": risk_demo["code"]})
+        status, risk_login = call(
+            "/api/v1/auth/totp",
+            "POST",
+            {"pre_token": risk_challenge["pre_token"], "code": risk_demo["code"]},
+        )
         risk_token = risk_login["token"]
         status, risk_demo2 = call("/api/v1/auth/totp-preview?username=risk")
         call("/api/v1/auth/unlock", "POST", {"code": risk_demo2["code"]}, risk_token)

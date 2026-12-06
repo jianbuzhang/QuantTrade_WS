@@ -67,7 +67,9 @@ def test_before_after_replay_and_export(tmp_path) -> None:
     store = StateStore(str(tmp_path / "replay.sqlite3"))
     append(store, 1)
     append(store, 2)
-    append(store, 3, entity="ORD-2", action="POSITION_CLOSED", before={"qty": 0.2}, after={"qty": 0.0})
+    append(
+        store, 3, entity="ORD-2", action="POSITION_CLOSED", before={"qty": 0.2}, after={"qty": 0.0}
+    )
 
     page = store.query_audit(limit=10)
     newest = page["items"][0]

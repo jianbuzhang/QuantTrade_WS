@@ -5,13 +5,14 @@ timeframe / bucket so the UI can be refreshed without the chart jumping around
 on every poll. It is **not** a price predictor and must never be presented as
 real market data.
 """
+
 from __future__ import annotations
 
 import hashlib
 import math
 import random
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from statistics import pstdev
 from typing import Any
 
@@ -44,7 +45,9 @@ def _ema(values: list[float], period: int, digits: int) -> list[float | None]:
     return out
 
 
-def _bollinger(values: list[float], period: int, mult: float, digits: int) -> dict[str, list[float | None]]:
+def _bollinger(
+    values: list[float], period: int, mult: float, digits: int
+) -> dict[str, list[float | None]]:
     mid: list[float | None] = [None] * len(values)
     upper: list[float | None] = [None] * len(values)
     lower: list[float | None] = [None] * len(values)
@@ -102,7 +105,7 @@ class MarketSimulator:
             "digits": digits,
             "contract_size": inst["contract_size"],
             "pip_value": inst["pip_value"],
-            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "ts": datetime.now(UTC).isoformat(timespec="seconds"),
         }
 
     def quotes(self) -> dict[str, dict[str, Any]]:
@@ -127,7 +130,7 @@ class MarketSimulator:
         # Generate a path then shift it so the last close tracks the live quote.
         price = base * (1 + rng.uniform(-0.008, 0.008))
         rows: list[dict[str, Any]] = []
-        start = datetime.now(timezone.utc) - timedelta(seconds=step * (limit - 1))
+        start = datetime.now(UTC) - timedelta(seconds=step * (limit - 1))
         for i in range(limit):
             open_ = price
             move = rng.gauss(0, vol * base * 0.85)
@@ -178,7 +181,7 @@ class MarketSimulator:
             },
             "meta": {
                 "source": "simulator",
-                "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "digits": digits,
             },
         }

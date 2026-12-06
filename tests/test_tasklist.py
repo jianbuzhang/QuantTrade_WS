@@ -37,16 +37,16 @@ def test_static_impl_counts_match_task_badges() -> None:
     ):
         match = re.search(rf'<b id="{element_id}">(\d+)</b>', source)
         assert match, f"missing static counter {element_id}"
-        assert int(match.group(1)) == expected, (
-            f"{element_id} shows {match.group(1)}, task badges say {expected}"
-        )
+        assert (
+            int(match.group(1)) == expected
+        ), f"{element_id} shows {match.group(1)}, task badges say {expected}"
 
 
 def test_tasklist_banner_matches_app_version() -> None:
     source = text(TASKLIST)
-    assert f"当前实现进度（v{APP_VERSION}" in source, (
-        "task list banner version is stale; update it after each iteration"
-    )
+    assert (
+        f"当前实现进度（v{APP_VERSION}" in source
+    ), "task list banner version is stale; update it after each iteration"
 
 
 def test_release_documents_match_app_version() -> None:

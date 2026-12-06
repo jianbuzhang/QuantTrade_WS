@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.11.0 · Iteration 11）
+## 当前版本（v0.12.0 · Iteration 12）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -19,7 +19,9 @@
 - SQLite 状态/审计持久化，重启恢复；设置页查看存储状态
 - 审计生产化：actor/IP/before/after、HMAC 哈希链、完整性校验、实体回放、CSV 导出
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
-- 自动化验收：5 个 Vitest 单元测试 + 15 个 Playwright e2e（权限/交易/账本/审计/实时/移动端/性能）
+- 自动化验收：5 个 Vitest + 15 个 Playwright e2e
+- 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI
+- 容器化：Docker Compose（BFF + SQLite 卷 + Prometheus + Grafana）+ `/metrics`
 - 系统业务流：4 阶段 12 节点、实时状态、点击节点跳转
 - 生产级认证：PBKDF2 密码哈希、JWT、TOTP、限流、会话过期、RBAC
 - 实时通道：WebSocket 优先 + SSE 兜底，snapshot/delta/seq、断线补帧、背压保护
@@ -59,6 +61,9 @@ docs/                     软件说明书、开发进度、ADR、API
 # 后端
 pytest -q
 python scripts/smoke_test.py
+
+# 质量门禁
+scripts/quality.ps1
 
 # 前端 + UI（需 Node.js 20+）
 npm install

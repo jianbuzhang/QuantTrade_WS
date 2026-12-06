@@ -7,6 +7,7 @@ Production-shaped but demo-configurable:
 - trading unlock requires a fresh TOTP and is role-gated
 - demo-only TOTP preview can be disabled with demo_mode/allow_totp_preview
 """
+
 from __future__ import annotations
 
 import os
@@ -20,7 +21,6 @@ from .config import AUTH
 from .security import (
     SecurityError,
     create_jwt,
-    generate_totp_secret,
     totp_code,
     totp_uri,
     verify_jwt,

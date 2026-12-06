@@ -4,6 +4,7 @@ Everything in this module is simulation-only. It is deliberately strict about
 the order path so the console cannot bypass risk checks: preview -> validate ->
 idempotent submit -> position / audit.
 """
+
 from __future__ import annotations
 
 import json
@@ -11,7 +12,7 @@ import math
 import threading
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import fastapi
@@ -19,8 +20,8 @@ import pydantic
 import uvicorn
 import yaml
 
-from .config import ACCOUNT, APP_VERSION, COSTS, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID
+from .config import ACCOUNT, APP_VERSION, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
 from .market import MarketSimulator
 from .models import OrderCreateRequest, OrderPreviewRequest
 from .store import StateStore
@@ -36,7 +37,7 @@ class OrderRejected(Exception):
 
 
 def _utc() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _round(value: float, digits: int = 2) -> float:
@@ -134,7 +135,7 @@ class TradingState:
             self._seq = 1100
             self._audit_seq = 1
             self.quotes = self.market.quotes()
-            self.positions: list[dict[str, Any]] = [
+            self.positions = [
                 {
                     "id": "POS-1001",
                     "symbol": "XAUUSD",
@@ -169,7 +170,7 @@ class TradingState:
                     "opened_at": _utc(),
                 },
             ]
-            self.orders: list[dict[str, Any]] = [
+            self.orders = [
                 {
                     "id": "ORD-1001",
                     "client_order_id": "SEED-1001",
@@ -222,7 +223,7 @@ class TradingState:
                     "filled_at": None,
                 },
             ]
-            self.strategies: list[dict[str, Any]] = [
+            self.strategies = [
                 {
                     "id": "S1",
                     "name": "趋势突破",
@@ -263,7 +264,7 @@ class TradingState:
                     "note": "亚盘区间 / 布林 + RSI，低波动 regime",
                 },
             ]
-            self.alerts: list[dict[str, Any]] = [
+            self.alerts = [
                 {
                     "id": "AL-1001",
                     "level": "P1",
@@ -289,8 +290,8 @@ class TradingState:
                     "acknowledged": False,
                 },
             ]
-            self.audit: list[dict[str, Any]] = []
-            self.risk_events: list[dict[str, Any]] = [
+            self.audit = []
+            self.risk_events = [
                 {
                     "id": "RE-1001",
                     "ts": _utc(),
@@ -313,10 +314,18 @@ class TradingState:
                     "detail": "距下一个高影响事件 42 分钟",
                 },
             ]
-            self.connectivity_events: list[dict[str, Any]] = [
+            self.connectivity_events = [
                 {"ts": _utc(), "level": "ok", "message": "MT5 gateway heartbeat OK (12 ms)"},
-                {"ts": _utc(), "level": "ok", "message": "WebSocket snapshot #88421 delivered (8 ms)"},
-                {"ts": _utc(), "level": "warn", "message": "Tick age spiked to 1.2 s for 3 seconds"},
+                {
+                    "ts": _utc(),
+                    "level": "ok",
+                    "message": "WebSocket snapshot #88421 delivered (8 ms)",
+                },
+                {
+                    "ts": _utc(),
+                    "level": "warn",
+                    "message": "Tick age spiked to 1.2 s for 3 seconds",
+                },
             ]
             self._audit("SESSION_START", "system", "控制台演示会话启动，SIM 模式")
             self._audit("SNAPSHOT", "system", "初始快照已生成")
@@ -445,7 +454,23 @@ class TradingState:
         rows = self.audit_query(limit=min(int(limit), 500), offset=0, action=action, q=q)["items"]
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(["seq", "id", "ts", "actor", "ip", "action", "entity", "detail", "request_id", "before", "after", "prev_hash", "hash"])
+        writer.writerow(
+            [
+                "seq",
+                "id",
+                "ts",
+                "actor",
+                "ip",
+                "action",
+                "entity",
+                "detail",
+                "request_id",
+                "before",
+                "after",
+                "prev_hash",
+                "hash",
+            ]
+        )
         for item in rows:
             writer.writerow(
                 [
@@ -458,8 +483,16 @@ class TradingState:
                     item.get("entity", ""),
                     item.get("detail", ""),
                     item.get("request_id", ""),
-                    json.dumps(item.get("before"), ensure_ascii=False) if item.get("before") is not None else "",
-                    json.dumps(item.get("after"), ensure_ascii=False) if item.get("after") is not None else "",
+                    (
+                        json.dumps(item.get("before"), ensure_ascii=False)
+                        if item.get("before") is not None
+                        else ""
+                    ),
+                    (
+                        json.dumps(item.get("after"), ensure_ascii=False)
+                        if item.get("after") is not None
+                        else ""
+                    ),
                     item.get("prev_hash", ""),
                     item.get("hash", ""),
                 ]
@@ -489,7 +522,12 @@ class TradingState:
                 "closed": 0,
                 "by_status": {"OPEN": len(self.positions)},
             },
-            "counts": {"orders": len(self.orders), "fills": 0, "positions": len(self.positions), "order_events": 0},
+            "counts": {
+                "orders": len(self.orders),
+                "fills": 0,
+                "positions": len(self.positions),
+                "order_events": 0,
+            },
         }
 
     def ledger_verify(self) -> dict[str, Any]:
@@ -502,7 +540,12 @@ class TradingState:
             "orders_checked": len(self.orders),
             "positions_checked": len(self.positions),
             "diffs": [],
-            "counts": {"orders": len(self.orders), "fills": 0, "positions": len(self.positions), "order_events": 0},
+            "counts": {
+                "orders": len(self.orders),
+                "fills": 0,
+                "positions": len(self.positions),
+                "order_events": 0,
+            },
         }
 
     def ledger_orders(
@@ -519,7 +562,12 @@ class TradingState:
             rows = [o for o in rows if o.get("status") == status]
         if symbol:
             rows = [o for o in rows if o.get("symbol") == symbol.upper()]
-        return {"items": rows[offset : offset + limit], "total": len(rows), "limit": limit, "offset": offset}
+        return {
+            "items": rows[offset : offset + limit],
+            "total": len(rows),
+            "limit": limit,
+            "offset": offset,
+        }
 
     def ledger_fills(
         self,
@@ -546,7 +594,12 @@ class TradingState:
             rows = [p for p in rows if (p.get("status") or "OPEN") == status]
         if symbol:
             rows = [p for p in rows if p.get("symbol") == symbol.upper()]
-        return {"items": rows[offset : offset + limit], "total": len(rows), "limit": limit, "offset": offset}
+        return {
+            "items": rows[offset : offset + limit],
+            "total": len(rows),
+            "limit": limit,
+            "offset": offset,
+        }
 
     def _refresh_quotes(self) -> None:
         self.quotes = self.market.quotes()
@@ -613,14 +666,22 @@ class TradingState:
             "peak_equity": _round(self.peak_equity),
         }
 
-    def _risk_view(self, account: dict[str, Any], position_views: list[dict[str, Any]]) -> dict[str, Any]:
+    def _risk_view(
+        self, account: dict[str, Any], position_views: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         equity = account["equity"]
         risk_bucket_pct = (
             sum(p["risk_amount"] for p in position_views) / equity * 100 if equity else 0.0
         )
         bucket_limit = float(LIMITS["correlation_bucket_pct"])
         margin_pct = account["margin_used"] / equity * 100 if equity else 0.0
-        daily_used = max(0.0, -account["day_pnl"]) / (equity * float(LIMITS["max_daily_loss_pct"]) / 100) * 100 if equity else 0.0
+        daily_used = (
+            max(0.0, -account["day_pnl"])
+            / (equity * float(LIMITS["max_daily_loss_pct"]) / 100)
+            * 100
+            if equity
+            else 0.0
+        )
         weekly_used = (
             max(0.0, self.week_start_equity - equity)
             / (equity * float(LIMITS["max_weekly_loss_pct"]) / 100)
@@ -642,11 +703,15 @@ class TradingState:
         )
         buckets = []
         for bucket in RISK_BUCKETS:
-            used = sum(
-                p["risk_amount"]
-                for p in position_views
-                if p["symbol"] in bucket["instruments"]
-            ) / equity * 100 if equity else 0.0
+            used = (
+                sum(
+                    p["risk_amount"] for p in position_views if p["symbol"] in bucket["instruments"]
+                )
+                / equity
+                * 100
+                if equity
+                else 0.0
+            )
             buckets.append(
                 {
                     "name": bucket["name"],
@@ -711,34 +776,115 @@ class TradingState:
             "env": ACCOUNT["mode"],
             "storage": self.store.stats() if self.store else {"mode": "memory", "persisted": False},
             "modules": [
-                {"name": "FastAPI", "role": "BFF / REST", "version": fastapi.__version__, "status": "online"},
-                {"name": "Pydantic", "role": "请求校验", "version": pydantic.__version__, "status": "online"},
-                {"name": "Uvicorn", "role": "ASGI Server", "version": uvicorn.__version__, "status": "online"},
-                {"name": "PyYAML", "role": "配置加载", "version": yaml.__version__, "status": "online"},
-                {"name": "Auth / RBAC", "role": "登录 / 角色 / 交易解锁", "version": "0.2", "status": "online"},
-                {"name": "Realtime Hub", "role": "WS / SSE 增量推送", "version": "0.8", "status": "online"},
-                {"name": "SQLite Store", "role": "状态 / 审计 / 哈希链", "version": "0.9", "status": "online"},
+                {
+                    "name": "FastAPI",
+                    "role": "BFF / REST",
+                    "version": fastapi.__version__,
+                    "status": "online",
+                },
+                {
+                    "name": "Pydantic",
+                    "role": "请求校验",
+                    "version": pydantic.__version__,
+                    "status": "online",
+                },
+                {
+                    "name": "Uvicorn",
+                    "role": "ASGI Server",
+                    "version": uvicorn.__version__,
+                    "status": "online",
+                },
+                {
+                    "name": "PyYAML",
+                    "role": "配置加载",
+                    "version": yaml.__version__,
+                    "status": "online",
+                },
+                {
+                    "name": "Auth / RBAC",
+                    "role": "登录 / 角色 / 交易解锁",
+                    "version": "0.2",
+                    "status": "online",
+                },
+                {
+                    "name": "Realtime Hub",
+                    "role": "WS / SSE 增量推送",
+                    "version": "0.8",
+                    "status": "online",
+                },
+                {
+                    "name": "SQLite Store",
+                    "role": "状态 / 审计 / 哈希链",
+                    "version": "0.9",
+                    "status": "online",
+                },
                 {"name": "Mock Market", "role": "行情模拟器", "version": "1.0", "status": "online"},
                 {"name": "Risk Engine", "role": "预交易风控", "version": "1.0", "status": "online"},
-                {"name": "Mock OMS", "role": "订单 / 持仓 / 审计", "version": "1.0", "status": "online"},
-                {"name": "Console UI", "role": "可视化交易控制台", "version": APP_VERSION, "status": "online"},
+                {
+                    "name": "Mock OMS",
+                    "role": "订单 / 持仓 / 审计",
+                    "version": "1.0",
+                    "status": "online",
+                },
+                {
+                    "name": "Console UI",
+                    "role": "可视化交易控制台",
+                    "version": APP_VERSION,
+                    "status": "online",
+                },
             ],
             "features": [
-                {"name": "登录与角色", "status": "ready", "detail": "trader / risk / viewer + 交易解锁"},
+                {
+                    "name": "登录与角色",
+                    "status": "ready",
+                    "detail": "trader / risk / viewer + 交易解锁",
+                },
                 {"name": "手动下单", "status": "ready", "detail": "预览 → 确认 → 幂等提交 → 持仓"},
                 {"name": "策略启停", "status": "ready", "detail": "运行 / 暂停 / 停止 / 平仓"},
                 {"name": "一键全平", "status": "ready", "detail": "二次确认 + 审计"},
                 {"name": "Kill Switch", "status": "ready", "detail": "停止策略 + 清仓 + P0 告警"},
-                {"name": "改单 / 部分平仓", "status": "ready", "detail": "限价单改价改量 + 持仓部分平仓"},
-                {"name": "SSE 实时推送", "status": "ready", "detail": "WS 优先 + SSE 兜底；snapshot/delta/seq；断线补帧"},
-                {"name": "审计追踪", "status": "ready", "detail": "actor / IP / request_id / before / after"},
+                {
+                    "name": "改单 / 部分平仓",
+                    "status": "ready",
+                    "detail": "限价单改价改量 + 持仓部分平仓",
+                },
+                {
+                    "name": "SSE 实时推送",
+                    "status": "ready",
+                    "detail": "WS 优先 + SSE 兜底；snapshot/delta/seq；断线补帧",
+                },
+                {
+                    "name": "审计追踪",
+                    "status": "ready",
+                    "detail": "actor / IP / request_id / before / after",
+                },
                 {"name": "审计持久化", "status": "ready", "detail": "SQLite 追加式审计，重启保留"},
-                {"name": "审计完整性", "status": "ready", "detail": "HMAC-SHA256 哈希链 + 断点校验"},
-                {"name": "审计回放", "status": "ready", "detail": "按实体回放 before → after + CSV 导出"},
-                {"name": "规范化交易表", "status": "ready", "detail": "orders / order_events / fills / positions + 对账"},
-                {"name": "系统业务流", "status": "ready", "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转"},
+                {
+                    "name": "审计完整性",
+                    "status": "ready",
+                    "detail": "HMAC-SHA256 哈希链 + 断点校验",
+                },
+                {
+                    "name": "审计回放",
+                    "status": "ready",
+                    "detail": "按实体回放 before → after + CSV 导出",
+                },
+                {
+                    "name": "规范化交易表",
+                    "status": "ready",
+                    "detail": "orders / order_events / fills / positions + 对账",
+                },
+                {
+                    "name": "系统业务流",
+                    "status": "ready",
+                    "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转",
+                },
                 {"name": "离线演示", "status": "ready", "detail": "file:// 打开自动降级"},
-                {"name": "WebSocket 推送", "status": "ready", "detail": "双向 ping/resync + 增量广播"},
+                {
+                    "name": "WebSocket 推送",
+                    "status": "ready",
+                    "detail": "双向 ping/resync + 增量广播",
+                },
                 {"name": "实盘接入", "status": "locked", "detail": "需完成 G4/G5 关卡"},
             ],
             "endpoints": [
@@ -747,12 +893,20 @@ class TradingState:
                 {"method": "POST", "path": "/api/v1/orders/preview", "desc": "下单预览 / 风控检查"},
                 {"method": "POST", "path": "/api/v1/orders", "desc": "幂等提交订单"},
                 {"method": "POST", "path": "/api/v1/orders/{id}/modify", "desc": "修改限价单"},
-                {"method": "POST", "path": "/api/v1/positions/{id}/close", "desc": "平仓 / 部分平仓"},
+                {
+                    "method": "POST",
+                    "path": "/api/v1/positions/{id}/close",
+                    "desc": "平仓 / 部分平仓",
+                },
                 {"method": "GET", "path": "/api/v1/stream", "desc": "SSE 实时快照 / 增量 + 补帧"},
                 {"method": "WS", "path": "/ws", "desc": "WebSocket 实时双向通道"},
                 {"method": "GET", "path": "/api/v1/audit", "desc": "审计分页 / 搜索 / 详情"},
                 {"method": "GET", "path": "/api/v1/audit/verify", "desc": "审计哈希链完整性校验"},
-                {"method": "GET", "path": "/api/v1/audit/replay", "desc": "按实体/动作回放 before → after"},
+                {
+                    "method": "GET",
+                    "path": "/api/v1/audit/replay",
+                    "desc": "按实体/动作回放 before → after",
+                },
                 {"method": "GET", "path": "/api/v1/audit/export", "desc": "CSV 导出（含哈希）"},
                 {"method": "GET", "path": "/api/v1/ledger/summary", "desc": "规范化账本汇总"},
                 {"method": "GET", "path": "/api/v1/ledger/verify", "desc": "账本与快照对账"},
@@ -767,7 +921,7 @@ class TradingState:
     def _equity_curve(self, equity: float) -> list[dict[str, Any]]:
         points = []
         base = self.day_start_equity
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for i in range(48):
             ratio = i / 47
             wave = math.sin(i / 3.2) * 90 + math.cos(i / 7.5) * 55
@@ -852,8 +1006,10 @@ class TradingState:
             quote = self.quotes[symbol]
             digits = int(inst["digits"])
             price = data.get("price")
-            sl = data.get("sl")
-            tp = data.get("tp")
+            sl_raw = data.get("sl")
+            tp_raw = data.get("tp")
+            sl = float(sl_raw) if sl_raw is not None else None
+            tp = float(tp_raw) if tp_raw is not None else None
             if order_type == "limit" and price:
                 entry = float(price)
             else:
@@ -885,28 +1041,28 @@ class TradingState:
                 f"持仓数 {len(self.positions)} / {LIMITS['max_open_positions']}",
             )
 
-            sl_ok = sl is not None and float(sl) > 0
+            sl_ok = sl is not None and sl > 0
             check("stop_loss", sl_ok, "必须设置止损")
-            if sl_ok:
-                sl = float(sl)
+            if sl_ok and sl is not None:
                 sl_side_ok = (side == "buy" and sl < entry) or (side == "sell" and sl > entry)
                 check("sl_side", sl_side_ok, "止损方向错误")
             else:
                 sl_side_ok = False
 
-            tp_ok = tp is not None and float(tp) > 0
-            if tp_ok:
-                tp = float(tp)
+            tp_ok = tp is not None and tp > 0
+            if tp_ok and tp is not None:
                 tp_side_ok = (side == "buy" and tp > entry) or (side == "sell" and tp < entry)
                 check("tp_side", tp_side_ok, "止盈方向错误")
             else:
                 tp_side_ok = True
 
             # news window (demo: 15:30 UTC +/- 15 min)
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             nfp_hour, nfp_minute = [int(x) for x in str(NEWS.get("nfp_utc", "15:30")).split(":")]
             event = now.replace(hour=nfp_hour, minute=nfp_minute, second=0, microsecond=0)
-            in_news = abs((now - event).total_seconds()) <= float(LIMITS["news_window_minutes"]) * 60
+            in_news = (
+                abs((now - event).total_seconds()) <= float(LIMITS["news_window_minutes"]) * 60
+            )
             check("news_window", not in_news, "距高影响事件 15 分钟内", "warn")
             check("market_open", True, "市场开放（模拟）")
             check("environment", ACCOUNT["mode"] == "SIM", "当前为 SIM 模拟环境", "warn")
@@ -914,18 +1070,16 @@ class TradingState:
             pip_size = float(inst["pip_size"])
             pip_value = float(inst["pip_value"])
             contract = float(inst["contract_size"])
-            sl_distance = abs(entry - sl) if sl_ok else 0.0
+            sl_distance = abs(entry - sl) if sl_ok and sl is not None else 0.0
             pip_distance = sl_distance / pip_size if pip_size else 0.0
             risk_amount = pip_distance * pip_value * qty
             equity = self._account_view([self._position_view(p) for p in self.positions])["equity"]
             risk_pct = risk_amount / equity * 100 if equity else 0.0
             margin = entry * contract * qty / float(ACCOUNT["leverage"])
-            free_margin = equity - sum(
-                self._position_view(p)["margin"] for p in self.positions
-            )
+            free_margin = equity - sum(self._position_view(p)["margin"] for p in self.positions)
             rr = (
                 abs(tp - entry) / sl_distance
-                if tp_ok and sl_distance > 0
+                if tp_ok and tp is not None and sl_distance > 0
                 else 0.0
             )
 
@@ -958,8 +1112,8 @@ class TradingState:
                 "qty": qty,
                 "type": order_type,
                 "entry": entry,
-                "sl": round(sl, digits) if sl_ok else None,
-                "tp": round(tp, digits) if tp_ok else None,
+                "sl": round(sl, digits) if sl_ok and sl is not None else None,
+                "tp": round(tp, digits) if tp_ok and tp is not None else None,
                 "risk_amount": _round(risk_amount),
                 "risk_pct": _round(risk_pct, 2),
                 "margin": _round(margin),
@@ -969,7 +1123,9 @@ class TradingState:
                 "notional": _round(entry * contract * qty),
                 "checks": checks,
                 "quote": quote,
-                "message": "风控预检通过" if ok else (fail["message"] if fail else "存在警告，请确认"),
+                "message": (
+                    "风控预检通过" if ok else (fail["message"] if fail else "存在警告，请确认")
+                ),
             }
 
     # ---------------------------------------------------------------- orders
@@ -979,7 +1135,13 @@ class TradingState:
             client_order_id = data.get("client_order_id") or f"WEB-{uuid.uuid4().hex[:10].upper()}"
             for order in self.orders:
                 if order["client_order_id"] == client_order_id:
-                    return {"order": dict(order), "position": None, "preview": None, "duplicate": True, "audit_id": None}
+                    return {
+                        "order": dict(order),
+                        "position": None,
+                        "preview": None,
+                        "duplicate": True,
+                        "audit_id": None,
+                    }
 
             preview = self.preview(data)
             if not preview["ok"]:
@@ -1119,12 +1281,14 @@ class TradingState:
             qty = float(data["qty"]) if data.get("qty") is not None else float(order["qty"])
             if qty <= 0 or qty > float(inst.get("max_lot", 20)):
                 raise ValueError("手数超出允许范围")
-            if sl is not None:
-                if (side == "buy" and sl >= price) or (side == "sell" and sl <= price):
-                    raise ValueError("止损方向错误")
-            if tp is not None:
-                if (side == "buy" and tp <= price) or (side == "sell" and tp >= price):
-                    raise ValueError("止盈方向错误")
+            if sl is not None and (
+                (side == "buy" and sl >= price) or (side == "sell" and sl <= price)
+            ):
+                raise ValueError("止损方向错误")
+            if tp is not None and (
+                (side == "buy" and tp <= price) or (side == "sell" and tp >= price)
+            ):
+                raise ValueError("止盈方向错误")
             order["price"] = round(price, digits)
             order["sl"] = round(sl, digits) if sl is not None else None
             order["tp"] = round(tp, digits) if tp is not None else None
@@ -1276,7 +1440,11 @@ class TradingState:
                 "portfolio",
                 f"一键全平 {len(views)} 笔，实现盈亏 ${realized:,.2f}（{reason}）",
                 before={"positions": closed_ids, "count": len(views)},
-                after={"closed": len(views), "realized": _round(realized), "balance": _round(self.balance)},
+                after={
+                    "closed": len(views),
+                    "realized": _round(realized),
+                    "balance": _round(self.balance),
+                },
             )
             self._persist()
             if self.store:
@@ -1304,7 +1472,12 @@ class TradingState:
                             "audit_id": audit_id,
                         }
                     )
-            return {"closed": views, "count": len(views), "realized": _round(realized), "audit_id": audit_id}
+            return {
+                "closed": views,
+                "count": len(views),
+                "realized": _round(realized),
+                "audit_id": audit_id,
+            }
 
     def strategy_action(self, strategy_id: str, action: str) -> dict[str, Any]:
         with self.lock:
@@ -1326,7 +1499,9 @@ class TradingState:
                         closed_rows.append((dict(pos), view))
                         closed += 1
             elif action in {"start", "pause", "stop"}:
-                strategy["status"] = {"start": "running", "pause": "paused", "stop": "stopped"}[action]
+                strategy["status"] = {"start": "running", "pause": "paused", "stop": "stopped"}[
+                    action
+                ]
             else:
                 raise ValueError(f"unknown action: {action}")
             audit_id = self._audit(
@@ -1363,7 +1538,12 @@ class TradingState:
                             "audit_id": audit_id,
                         }
                     )
-            return {"strategy": dict(strategy), "closed": closed, "realized": _round(realized), "audit_id": audit_id}
+            return {
+                "strategy": dict(strategy),
+                "closed": closed,
+                "realized": _round(realized),
+                "audit_id": audit_id,
+            }
 
     def kill_switch(self, confirm: str, reason: str = "") -> dict[str, Any]:
         with self.lock:

@@ -52,7 +52,9 @@ def test_store_ledger_roundtrip(tmp_path) -> None:
         "strategy": "MANUAL",
         "opened_at": "2026-12-06T00:00:01+00:00",
     }
-    store.upsert_order(order, event={"from": None, "to": "FILLED", "detail": "test"}, audit_id="AUD-1")
+    store.upsert_order(
+        order, event={"from": None, "to": "FILLED", "detail": "test"}, audit_id="AUD-1"
+    )
     store.upsert_position(position)
     store.append_fill(
         {
@@ -86,7 +88,9 @@ def test_store_ledger_roundtrip(tmp_path) -> None:
         events = conn.execute("SELECT from_status, to_status FROM order_events").fetchall()
     assert events == [(None, "FILLED")]
 
-    store.upsert_position(position, status="CLOSED", closed_at="2026-12-06T01:00:00+00:00", realized=12.5)
+    store.upsert_position(
+        position, status="CLOSED", closed_at="2026-12-06T01:00:00+00:00", realized=12.5
+    )
     store.append_fill(
         {
             "id": "FIL-2",

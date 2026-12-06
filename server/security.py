@@ -5,6 +5,7 @@ Demo-friendly but production-shaped:
 - HS256 JWT access / pre-auth tokens
 - RFC 6238 TOTP (HMAC-SHA1, 30s, 6 digits, +/-1 step)
 """
+
 from __future__ import annotations
 
 import base64
@@ -35,7 +36,9 @@ def _b64d(value: str) -> bytes:
 
 def hash_password(password: str, salt: str | None = None, iterations: int = 260_000) -> str:
     salt = salt or secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), iterations)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt), iterations
+    )
     return f"pbkdf2_sha256${iterations}${salt}${digest.hex()}"
 
 

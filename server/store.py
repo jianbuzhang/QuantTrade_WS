@@ -12,6 +12,7 @@ previous row's hash plus all mutable fields. ``verify_audit`` walks the chain
 and reports the first broken link. This is tamper-evident, not a replacement
 for WORM storage or external notarization.
 """
+
 from __future__ import annotations
 
 import csv
@@ -23,7 +24,7 @@ import os
 import secrets
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +55,7 @@ SELECT_AUDIT = (
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _round(value: float, digits: int = 2) -> float:
@@ -235,10 +236,14 @@ class StateStore:
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_status ON trade_orders(status)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_symbol ON trade_orders(symbol)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id)")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id)"
+            )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_fills_order ON trade_fills(order_id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_fills_ts ON trade_fills(ts DESC)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_positions_status ON trade_positions(status)")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_positions_status ON trade_positions(status)"
+            )
             self._audit_key(conn)
         self._backfill_chain()
 
@@ -713,7 +718,9 @@ class StateStore:
                 ),
             )
 
-    def sync_ledger(self, orders: list[dict[str, Any]], positions: list[dict[str, Any]]) -> dict[str, Any]:
+    def sync_ledger(
+        self, orders: list[dict[str, Any]], positions: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         """Backfill normalized tables from the state snapshot when they are empty."""
         counts = self.ledger_counts()
         if counts["orders"] == 0:
@@ -775,7 +782,9 @@ class StateStore:
             }
             position_status = {
                 row[0]: int(row[1])
-                for row in conn.execute("SELECT status, COUNT(*) FROM trade_positions GROUP BY status")
+                for row in conn.execute(
+                    "SELECT status, COUNT(*) FROM trade_positions GROUP BY status"
+                )
             }
             fill_kind = {
                 row[0]: int(row[1])
@@ -822,10 +831,15 @@ class StateStore:
         with self.lock, self._connect() as conn:
             total = conn.execute("SELECT COUNT(*) FROM trade_orders" + clause, params).fetchone()[0]
             cursor = conn.execute(
-                "SELECT * FROM trade_orders" + clause + " ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                "SELECT * FROM trade_orders"
+                + clause
+                + " ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
                 params + [limit, offset],
             )
-            rows = [dict(zip([d[0] for d in cursor.description], row)) for row in cursor.fetchall()]
+            rows = [
+                dict(zip([d[0] for d in cursor.description], row, strict=False))
+                for row in cursor.fetchall()
+            ]
         return {"items": rows, "total": int(total), "limit": limit, "offset": offset}
 
     def query_fills(
@@ -849,10 +863,15 @@ class StateStore:
         with self.lock, self._connect() as conn:
             total = conn.execute("SELECT COUNT(*) FROM trade_fills" + clause, params).fetchone()[0]
             cursor = conn.execute(
-                "SELECT * FROM trade_fills" + clause + " ORDER BY ts DESC, rowid DESC LIMIT ? OFFSET ?",
+                "SELECT * FROM trade_fills"
+                + clause
+                + " ORDER BY ts DESC, rowid DESC LIMIT ? OFFSET ?",
                 params + [limit, offset],
             )
-            rows = [dict(zip([d[0] for d in cursor.description], row)) for row in cursor.fetchall()]
+            rows = [
+                dict(zip([d[0] for d in cursor.description], row, strict=False))
+                for row in cursor.fetchall()
+            ]
         return {"items": rows, "total": int(total), "limit": limit, "offset": offset}
 
     def query_ledger_positions(
@@ -874,12 +893,19 @@ class StateStore:
             params.append(symbol.upper())
         clause = (" WHERE " + " AND ".join(where)) if where else ""
         with self.lock, self._connect() as conn:
-            total = conn.execute("SELECT COUNT(*) FROM trade_positions" + clause, params).fetchone()[0]
+            total = conn.execute(
+                "SELECT COUNT(*) FROM trade_positions" + clause, params
+            ).fetchone()[0]
             cursor = conn.execute(
-                "SELECT * FROM trade_positions" + clause + " ORDER BY opened_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                "SELECT * FROM trade_positions"
+                + clause
+                + " ORDER BY opened_at DESC, rowid DESC LIMIT ? OFFSET ?",
                 params + [limit, offset],
             )
-            rows = [dict(zip([d[0] for d in cursor.description], row)) for row in cursor.fetchall()]
+            rows = [
+                dict(zip([d[0] for d in cursor.description], row, strict=False))
+                for row in cursor.fetchall()
+            ]
         return {"items": rows, "total": int(total), "limit": limit, "offset": offset}
 
     def reconcile_ledger(
@@ -902,16 +928,31 @@ class StateStore:
             row = db_orders.get(order["id"])
             if row is None:
                 diffs.append({"type": "order_missing", "id": order["id"]})
-            elif row["status"] != order.get("status") or abs(float(row["qty"]) - float(order.get("qty", 0))) > 1e-9:
-                diffs.append({"type": "order_mismatch", "id": order["id"], "db": row, "snapshot": order})
+            elif (
+                row["status"] != order.get("status")
+                or abs(float(row["qty"]) - float(order.get("qty", 0))) > 1e-9
+            ):
+                diffs.append(
+                    {"type": "order_mismatch", "id": order["id"], "db": row, "snapshot": order}
+                )
         for order_id in set(db_orders) - {o["id"] for o in orders}:
             diffs.append({"type": "order_extra", "id": order_id})
         for position in positions:
             row = db_positions.get(position["id"])
             if row is None:
                 diffs.append({"type": "position_missing", "id": position["id"]})
-            elif row["status"] != "OPEN" or abs(float(row["qty"]) - float(position.get("qty", 0))) > 1e-9:
-                diffs.append({"type": "position_mismatch", "id": position["id"], "db": row, "snapshot": position})
+            elif (
+                row["status"] != "OPEN"
+                or abs(float(row["qty"]) - float(position.get("qty", 0))) > 1e-9
+            ):
+                diffs.append(
+                    {
+                        "type": "position_mismatch",
+                        "id": position["id"],
+                        "db": row,
+                        "snapshot": position,
+                    }
+                )
         for position_id in set(db_positions) - {p["id"] for p in positions}:
             if db_positions[position_id]["status"] == "OPEN":
                 diffs.append({"type": "position_extra_open", "id": position_id})

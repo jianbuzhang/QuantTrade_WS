@@ -5,6 +5,7 @@ FastAPI endpoints run in a copied context, so trading state can enrich audit
 events with the real request id, client IP and authenticated actor without
 threading those values through every function signature.
 """
+
 from __future__ import annotations
 
 from contextvars import ContextVar

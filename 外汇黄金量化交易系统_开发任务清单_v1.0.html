@@ -396,20 +396,19 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">14</b> 已实现</span>
+    <span><b id="implDone">15</b> 已实现</span>
     <span><b id="implPartial">7</b> 部分</span>
-    <span><b id="implTodo">103</b> 待开发</span>
+    <span><b id="implTodo">102</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.11.0 · Iteration 11）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.12.0 · Iteration 12）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
-    <b>T9A.2 认证</b>、<b>T9A.3 实时通道</b>（WS/SSE + seq 补帧 + 背压）、
-    <b>T9A.12 审计</b>（HMAC 哈希链 + 回放/导出）、
-    <b>T7.1 规范化交易表</b> 与 <b>T9A.14 UI 测试/性能验收</b>
-    （5 Vitest + 15 Playwright e2e + 性能/可访问性）已完成。
-    双人复核、多实例实时通道待后续迭代。
+    <b>T9A.2 认证</b>、<b>T9A.3 实时通道</b>、<b>T9A.12 审计</b>、<b>T7.1 规范化交易表</b>、
+    <b>T9A.14 自动化验收</b> 与 <b>T0.3 质量门禁</b>（ruff/black/mypy/pre-commit/CI）已完成。
+    <b>T0.4 容器化</b>（BFF + SQLite 卷 + Prometheus/Grafana）配置完成，
+    本机无 Docker，运行时验证待 CI；双人复核与多实例实时通道待后续迭代。
     详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
   </div>
 </header>
@@ -601,8 +600,8 @@ const EPICS = [
     tasks:[
       {id:"T0.1",title:"项目章程与边界确认",desc:"明确账户规模、经纪商、品种、风险偏好、资金与时间约束，并书面化“不做什么”。",acc:"产出一页纸章程，含目标、约束、成功标准与退出条件。",dep:"—",est:1,p:"P0",impl:"done"},
       {id:"T0.2",title:"Git 仓库与工程骨架",desc:"按设计文档第 13 章建立目录、分支规范、README 与忽略规则。",acc:"仓库可克隆，目录齐全，main/dev 分支保护生效。",dep:"T0.1",est:1,p:"P0",impl:"done"},
-      {id:"T0.3",title:"Python 环境与质量基线",desc:"Python 3.12 + uv 锁定依赖，接入 ruff、black、mypy、pytest、pre-commit。",acc:"一条命令完成安装；提交自动检查；CI 通过。",dep:"T0.2",est:1,p:"P0",impl:"partial"},
-      {id:"T0.4",title:"容器化开发环境",desc:"docker-compose 编排 core、PostgreSQL、Prometheus、Grafana。",acc:"一键启动全部服务，端口与凭据有文档。",dep:"T0.3",est:2,p:"P0"},
+      {id:"T0.3",title:"Python 环境与质量基线",desc:"Python 3.12 + uv 锁定依赖，接入 ruff、black、mypy、pytest、pre-commit。",acc:"一条命令完成安装；提交自动检查；CI 通过。",dep:"T0.2",est:1,p:"P0",impl:"done"},
+      {id:"T0.4",title:"容器化开发环境",desc:"docker-compose 编排 BFF、SQLite 持久卷、Prometheus、Grafana；PostgreSQL 待账户/策略规范化后接入。",acc:"一键启动 BFF 与监控，端口/凭据有文档；本机无 Docker 时由 CI 构建验证。",dep:"T0.3",est:2,p:"P0",impl:"partial"},
       {id:"T0.5",title:"MT5 模拟账户与条款确认",desc:"开通模拟账户，确认自动化许可、API 限制与成本数据获取方式。",acc:"能读取账户与行情；完成至少 2 家经纪商成本对比。",dep:"T0.1",est:1,p:"P0"},
       {id:"T0.6",title:"配置体系与密钥管理",desc:"instruments、risk、costs、strategies 配置 + schema 校验 + 环境变量密钥。",acc:"配置错误启动即失败；仓库无明文密钥。",dep:"T0.2",est:1,p:"P0",impl:"partial"},
       {id:"T0.7",title:"迭代机制与看板",desc:"导入本清单，确定周节奏、风险登记册与变更记录。",acc:"看板可用，第一次周会完成，风险登记册建立。",dep:"T0.2",est:1,p:"P0",impl:"partial"}

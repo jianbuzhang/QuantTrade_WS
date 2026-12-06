@@ -1,0 +1,21 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff
+        entry: ruff check --fix
+        language: system
+        types: [python]
+        require_serial: true
+      - id: black
+        name: black
+        entry: black
+        language: system
+        types: [python]
+        require_serial: true
+      - id: tasklist-consistency
+        name: task-list consistency
+        entry: python -m pytest -q tests/test_tasklist.py
+        language: system
+        pass_filenames: false
+        require_serial: true

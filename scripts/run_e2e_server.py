@@ -1,4 +1,5 @@
 """Start an isolated BFF instance for Playwright e2e tests."""
+
 from __future__ import annotations
 
 import os

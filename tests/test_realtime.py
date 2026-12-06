@@ -85,7 +85,9 @@ def test_hub_backpressure_resyncs_slow_client() -> None:
     initial, queue = hub.subscribe(None)
     assert initial and initial[0]["type"] == "snapshot"
     for _ in range(6):
-        hub._broadcast({"type": "delta", "seq": 99, "revision": 1, "ts": 0, "changed": [], "data": {}})
+        hub._broadcast(
+            {"type": "delta", "seq": 99, "revision": 1, "ts": 0, "changed": [], "data": {}}
+        )
     dropped = [queue.get_nowait() for _ in range(queue.qsize())]
     assert dropped[0]["type"] == "snapshot"
     assert queue.qsize() == 0
@@ -102,7 +104,9 @@ def test_state_revision_increments_on_mutation() -> None:
 
 
 def test_sse_frame_format_contains_id_and_data() -> None:
-    message = sse_message({"type": "delta", "seq": 7, "revision": 3, "ts": 0, "changed": [], "data": {}})
+    message = sse_message(
+        {"type": "delta", "seq": 7, "revision": 3, "ts": 0, "changed": [], "data": {}}
+    )
     assert message.startswith("id: 7\n")
     payload = json.loads(message.split("data: ", 1)[1].strip())
     assert payload["type"] == "delta" and payload["seq"] == 7

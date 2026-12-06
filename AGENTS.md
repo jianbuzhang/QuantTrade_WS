@@ -54,7 +54,7 @@
 10. **每次迭代必须**：通过测试 → 更新任务清单实现状态 → 更新软件说明书 → 更新开发进度 → Git 提交。
 11. **任务清单零遗漏**：每轮迭代结束，未完成任务必须留在清单中并说明阻塞原因；不得用“下一轮再说”掩盖。
 
-## 4. 当前架构（Iteration 11）
+## 4. 当前架构（Iteration 12）
 
 ```
 浏览器（原生 ES5/ES2020 控制台，零构建）
@@ -65,6 +65,7 @@ FastAPI BFF（server/main.py）
         ├─ Auth / RBAC（登录/交易解锁/401/403）
         ├─ Realtime Hub（0.5s 采样 / delta / seq / 补帧 / 背压）
         ├─ SQLite Store（状态快照 + 规范化交易表 + 哈希链审计）
+        ├─ /metrics（Prometheus：请求量 / 延迟 / 实时通道）
         ├─ Risk Engine（预览/限额/熔断）
         ├─ Mock OMS（订单/持仓/对账/审计）
         ├─ Market Simulator（确定性行情/K线）
@@ -76,6 +77,7 @@ FastAPI BFF（server/main.py）
 - 实时：WebSocket `/ws` 优先，SSE `/api/v1/stream` 兜底，最后轮询；帧含 seq/revision，可断线补帧。
 - 数据：SQLite 状态快照 + `trade_orders/order_events/trade_fills/trade_positions` 规范表 + `audit_events` 哈希链。
 - 文档：`docs/`；设计稿与任务清单保留在根目录。
+- 运维：`Dockerfile` + `docker-compose.yml`（BFF + SQLite 卷 + Prometheus + Grafana）；CI 见 `.github/workflows/ci.yml`。
 
 ### 目录约定
 
@@ -99,6 +101,8 @@ python -m pip install -r requirements.txt
 python -m server.main
 # 或
 uvicorn server.main:app --host 127.0.0.1 --port 8000 --reload
+# 或容器（需 Docker）
+docker compose up --build
 
 # 打开
 http://127.0.0.1:8000/
@@ -160,9 +164,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 11）
+## 10. 当前迭代状态（Iteration 12）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收 + 质量门禁/CI + 容器化监控。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -177,10 +181,13 @@ python scripts/smoke_test.py
 - 追加式审计：actor / IP / request_id / before / after、HMAC 哈希链、完整性校验、实体回放、CSV 导出
 - 规范化交易表：orders / order_events / fills / positions 逐笔落库、查询与快照对账
 - 自动化验收：5 Vitest + 15 Playwright e2e（权限/交易/账本/审计/实时/移动端/性能/可访问性）
+- 质量门禁：ruff / black / mypy / pre-commit 通过；GitHub Actions 三 Job
+- 容器化：Dockerfile + compose（BFF + SQLite 卷 + Prometheus + Grafana）+ `/metrics`
 - 系统业务流页面：4 阶段 12 节点、实时状态、点击跳转
 - 生产级认证：PBKDF2 密码哈希、HS256 JWT、TOTP、限流、会话过期/撤销、RBAC
 
 **未完成（下一迭代）**：
+- T0.4 Docker/CI 运行时验证（开发机无 Docker、无 remote）
 - 多实例实时广播（Redis Pub/Sub）、账本迁移版本管理、审计归档/外部 WORM
 - K 线缩放/十字光标、更多指标、移动端手势防误触
 - 并发压测、浏览器矩阵、审计归档签名
@@ -198,4 +205,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-06 · Iteration 11（T9A.14 已完成）
+**最后更新**：2026-12-06 · Iteration 12（T0.3 完成 / T0.4 部分）

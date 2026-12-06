@@ -1,24 +1,34 @@
 """FastAPI BFF for the trading console (simulation only)."""
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
-from .market import MarketSimulator
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
-from .realtime import RealtimeHub, encode_frame, sse_message
+from .config import ACCOUNT, APP_NAME, APP_VERSION, CONSOLE_DIR, COSTS, INSTRUMENTS, LIMITS, ROOT
+from .market import MarketSimulator
+from .metrics import HTTP_LATENCY, HTTP_REQUESTS, metrics_payload
 from .models import (
     ClosePositionRequest,
     KillSwitchRequest,
@@ -30,6 +40,7 @@ from .models import (
     TotpRequest,
     UnlockRequest,
 )
+from .realtime import RealtimeHub, encode_frame, sse_message
 from .state import STATE, OrderRejected
 
 market = MarketSimulator()
@@ -76,11 +87,16 @@ async def request_id_middleware(request: Request, call_next):
         session = AUTH_SERVICE.get(authorization[7:].strip())
         if session:
             ACTOR.set(session.username)
+    started = time.perf_counter()
     try:
         response = await call_next(request)
     finally:
         for variable, token in reversed(tokens):
             variable.reset(token)
+    route = request.scope.get("route")
+    route_path = getattr(route, "path", None) or "unmatched"
+    HTTP_REQUESTS.labels(request.method, route_path, str(response.status_code)).inc()
+    HTTP_LATENCY.labels(request.method, route_path).observe(time.perf_counter() - started)
     response.headers["X-Request-ID"] = request_id
     response.headers["X-App-Version"] = APP_VERSION
     return response
@@ -212,6 +228,12 @@ def logout(session: Session = Depends(get_session)):
 
 
 # ------------------------------------------------------------------ read APIs
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    payload, content_type = metrics_payload(HUB)
+    return Response(content=payload, media_type=content_type)
+
+
 @app.get("/api/v1/health", tags=["system"])
 def health():
     return {
@@ -349,7 +371,7 @@ async def stream(
             while True:
                 try:
                     frame = await asyncio.wait_for(queue.get(), timeout=15)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield ": keep-alive\n\n"
                     continue
                 yield sse_message(frame)
@@ -449,10 +471,8 @@ async def realtime_socket(
         pass
     finally:
         reader_task.cancel()
-        try:
+        with contextlib.suppress(asyncio.CancelledError, Exception):
             await reader_task
-        except (asyncio.CancelledError, Exception):
-            pass
         HUB.unsubscribe(queue)
 
 
@@ -515,7 +535,11 @@ def modify_order(
 
 
 @app.post("/api/v1/positions/{position_id}/close", tags=["positions"])
-def close_position(position_id: str, payload: ClosePositionRequest | None = None, _: Session = Depends(require_trader)):
+def close_position(
+    position_id: str,
+    payload: ClosePositionRequest | None = None,
+    _: Session = Depends(require_trader),
+):
     reason = payload.reason if payload else "manual close"
     qty = payload.qty if payload else None
     try:
@@ -531,7 +555,9 @@ def flatten_all(payload: ClosePositionRequest | None = None, _: Session = Depend
 
 
 @app.post("/api/v1/strategies/{strategy_id}/action", tags=["strategies"])
-def strategy_action(strategy_id: str, payload: StrategyActionRequest, _: Session = Depends(require_trader)):
+def strategy_action(
+    strategy_id: str, payload: StrategyActionRequest, _: Session = Depends(require_trader)
+):
     try:
         return STATE.strategy_action(strategy_id.upper(), payload.action)
     except KeyError as exc:
