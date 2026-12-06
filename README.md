@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.18.0 · Iteration 18）
+## 当前版本（v0.19.0 · Iteration 19）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -22,6 +22,7 @@
 - 配置门禁：启动期 schema 校验、明文密钥扫描、生产强制外部 JWT/AUDIT 密钥
 - 行情图表：ATR/ADX、十字光标、滚轮缩放/拖拽平移、新闻倒计时
 - 部分成交：限价单分片成交、部分成交后撤改、账本与持仓同步
+- 启动/重连对账：快照/账本/审计链/schema 差异告警，差异时暂停下单
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI

@@ -268,6 +268,7 @@ def health():
         "mode": ACCOUNT["mode"],
         "uptime_s": int(time.time() - STATE.started_at),
         "kill_switch": STATE.kill_active,
+        "reconcile_ok": STATE.reconcile_ok,
         "disclaimer": "SIM 模拟环境，不构成投资建议",
     }
 
@@ -366,6 +367,18 @@ def audit_detail(audit_id: str):
     if not item:
         raise HTTPException(status_code=404, detail="审计事件不存在")
     return item
+
+
+# ------------------------------------------------------------------ reconciliation
+@app.get("/api/v1/reconcile", tags=["ledger"])
+def reconcile_status():
+    """Last startup/manual reconciliation result (snapshot vs ledger vs audit chain)."""
+    return STATE.last_reconcile or STATE.reconcile_all("startup")
+
+
+@app.post("/api/v1/reconcile/run", tags=["ledger"])
+def reconcile_run(_: Session = Depends(require_risk)):
+    return STATE.run_reconcile("manual")
 
 
 # ------------------------------------------------------------------ ledger

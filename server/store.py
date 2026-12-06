@@ -283,6 +283,14 @@ class StateStore:
                 conn.execute("ALTER TABLE trade_orders ADD COLUMN filled_qty REAL DEFAULT 0")
             if "avg_fill_price" not in order_columns:
                 conn.execute("ALTER TABLE trade_orders ADD COLUMN avg_fill_price REAL")
+            conn.execute(
+                "UPDATE trade_orders SET filled_qty = qty "
+                "WHERE status = 'FILLED' AND (filled_qty IS NULL OR filled_qty = 0)"
+            )
+            conn.execute(
+                "UPDATE trade_orders SET avg_fill_price = price "
+                "WHERE status = 'FILLED' AND avg_fill_price IS NULL"
+            )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_status ON trade_orders(status)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_symbol ON trade_orders(symbol)")
             conn.execute(
@@ -984,8 +992,22 @@ class StateStore:
         """Compare normalized tables with the in-memory snapshot."""
         with self.lock, self._connect() as conn:
             db_orders = {
-                row[0]: {"status": row[1], "qty": row[2], "symbol": row[3]}
-                for row in conn.execute("SELECT id, status, qty, symbol FROM trade_orders")
+                row[0]: {
+                    "status": row[1],
+                    "qty": row[2],
+                    "symbol": row[3],
+                    "filled_qty": row[4],
+                }
+                for row in conn.execute(
+                    "SELECT id, status, qty, symbol, filled_qty FROM trade_orders"
+                )
+            }
+            db_fills = {
+                row[0]: float(row[1] or 0)
+                for row in conn.execute(
+                    "SELECT order_id, SUM(qty) FROM trade_fills "
+                    "WHERE kind IN ('OPEN', 'OPEN_BACKFILL') GROUP BY order_id"
+                )
             }
             db_positions = {
                 row[0]: {"status": row[1], "qty": row[2], "symbol": row[3]}
@@ -996,13 +1018,37 @@ class StateStore:
             row = db_orders.get(order["id"])
             if row is None:
                 diffs.append({"type": "order_missing", "id": order["id"]})
-            elif (
-                row["status"] != order.get("status")
-                or abs(float(row["qty"]) - float(order.get("qty", 0))) > 1e-9
-            ):
-                diffs.append(
-                    {"type": "order_mismatch", "id": order["id"], "db": row, "snapshot": order}
+            else:
+                expected_filled = float(
+                    order.get(
+                        "filled_qty",
+                        order.get("qty") if order.get("status") == "FILLED" else 0,
+                    )
+                    or 0
                 )
+                if (
+                    row["status"] != order.get("status")
+                    or abs(float(row["qty"]) - float(order.get("qty", 0))) > 1e-9
+                    or abs(float(row["filled_qty"] or 0) - expected_filled) > 1e-9
+                ):
+                    diffs.append(
+                        {
+                            "type": "order_mismatch",
+                            "id": order["id"],
+                            "db": row,
+                            "snapshot": order,
+                        }
+                    )
+                fill_qty = db_fills.get(order["id"], 0.0)
+                if abs(fill_qty - expected_filled) > 1e-9:
+                    diffs.append(
+                        {
+                            "type": "fill_qty_mismatch",
+                            "id": order["id"],
+                            "db_fill_qty": fill_qty,
+                            "expected": expected_filled,
+                        }
+                    )
         for order_id in set(db_orders) - {o["id"] for o in orders}:
             diffs.append({"type": "order_extra", "id": order_id})
         for position in positions:

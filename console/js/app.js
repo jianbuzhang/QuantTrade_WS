@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.18.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.19.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -315,6 +315,30 @@
       if (QT.state.page === "market") render();
     } catch (e) {
       QT.ui.toast("K 线加载失败：" + e.message, "error");
+    }
+  }
+
+  async function checkReconcile() {
+    try {
+      const r = await QTApi.reconcile();
+      if (!r.ok) {
+        const count = (r.diffs || []).length;
+        QT.ui.toast("对账差异 " + count + " 项，已暂停新订单；请在设置页核对或重置", "error");
+      }
+      return r;
+    } catch (e) {
+      return null;
+    }
+  }
+  QT.checkReconcile = checkReconcile;
+
+  async function runReconcile() {
+    try {
+      const r = await QTApi.runReconcile();
+      QT.ui.toast(r.ok ? "对账通过" : "对账差异 " + (r.diffs || []).length + " 项", r.ok ? "success" : "error");
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("对账失败：" + e.message, "error");
     }
   }
 
@@ -721,6 +745,7 @@
       startPing();
       updateTopbar();
       if (QT.state.page !== "market") render();
+      checkReconcile();
     };
     ws.onmessage = (ev) => {
       if (gen !== liveGeneration) return;
@@ -763,6 +788,7 @@
         stopPolling();
         updateTopbar();
         if (QT.state.page !== "market") render();
+        checkReconcile();
       };
       eventSource.onmessage = (ev) => {
         if (gen !== liveGeneration) return;
@@ -1223,6 +1249,7 @@
         render();
         return;
       }
+      if (action === "reconcile-run") { runReconcile(); return; }
       if (action === "reconnect-live") { QT.realtime.restart(); QT.ui.toast("正在重新连接实时通道", "info"); return; }
       if (action === "logout") { logoutSession(); return; }
       if (action === "show-auth") {

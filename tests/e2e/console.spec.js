@@ -11,6 +11,8 @@ test.describe("控制台 UI 与可访问性", () => {
     await page.goto("/#/settings");
     await expect(page.locator(".card", { hasText: "实时通道" })).toContainText("WebSocket");
     await expect(page.locator('[data-action="reconnect-live"]')).toBeVisible();
+    await expect(page.locator(".card", { hasText: "启动与重连对账" })).toContainText("一致");
+    await expect(page.locator(".card", { hasText: "启动与重连对账" })).toContainText("Schema");
   });
 
   test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {

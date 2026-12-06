@@ -172,6 +172,14 @@
       () => request("/ledger/daily" + (date ? "?date=" + encodeURIComponent(date) : "")),
       () => ({ date: date || "", schema_version: 0, orders_created: 0, orders_filled: 0, fills: 0, closed_qty: 0, realized: 0, positions_opened: 0, positions_closed: 0 })
     ),
+    reconcile: () => withFallback(
+      () => request("/reconcile"),
+      () => ({ ok: true, source: "offline", checked_at: null, orders_checked: 0, positions_checked: 0, audit_ok: true, schema_version: 0, diffs: [] })
+    ),
+    runReconcile: () => withFallback(
+      () => request("/reconcile/run", { method: "POST" }),
+      () => ({ ok: true, source: "offline", diffs: [] })
+    ),
     ledgerSummary: () => withFallback(
       () => request("/ledger/summary"),
       () => {

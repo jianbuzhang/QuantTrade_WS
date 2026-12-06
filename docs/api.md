@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.18.0）
+# QT Console BFF API（v0.19.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -170,7 +170,7 @@ Header 带 token，返回当前会话。
 
 ```json
 {
-  "meta": { "server_time": "...", "mode": "SIM", "version": "0.18.0", "revision": 12, "seq": 42, "source": "simulator" },
+  "meta": { "server_time": "...", "mode": "SIM", "version": "0.19.0", "revision": 12, "seq": 42, "source": "simulator" },
   "account": {
     "id": "1029384", "broker": "IC Markets", "currency": "USD", "mode": "SIM",
     "balance": 100000, "equity": 100493.9, "floating_pnl": 493.9,
@@ -259,6 +259,29 @@ WebSocket 实时通道。查询参数 `since` 可选；连接后先发 `snapshot
 ### GET `/audit/archives/{date}/download`
 
 需要登录，下载 JSONL 归档。
+
+### GET `/reconcile`
+
+返回最近一次启动/重连对账结果：
+
+```json
+{
+  "ok": true,
+  "source": "startup",
+  "checked_at": "2026-12-07T08:00:00+00:00",
+  "orders_checked": 4,
+  "positions_checked": 4,
+  "audit_ok": true,
+  "schema_version": 2,
+  "diffs": []
+}
+```
+
+差异类型：`order_missing` / `order_mismatch` / `order_extra` / `fill_qty_mismatch` / `position_missing` / `position_mismatch` / `position_extra_open` / `audit_chain` / `schema_version`。对账不自动修复；差异存在时新订单会被拒绝。
+
+### POST `/reconcile/run`
+
+需要 risk 角色 + 交易解锁，手动重新对账。
 
 ### GET `/ledger/schema`
 

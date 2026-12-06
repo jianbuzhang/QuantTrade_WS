@@ -396,17 +396,17 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">20</b> 已实现</span>
+    <span><b id="implDone">21</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">101</b> 待开发</span>
+    <span><b id="implTodo">100</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.18.0 · Iteration 18）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.19.0 · Iteration 19）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
-    <b>T7.4 部分成交与撤改</b>（限价分片成交/剩余撤改/止损同步）、
-    <b>T9A.10 订单/持仓操作</b>（一键全平双人复核）、<b>T9A.5 行情图表</b>、
+    <b>T7.5 启动/重连对账</b>（快照/账本/审计链/schema 差异告警 + 暂停下单）、
+    <b>T7.4 部分成交与撤改</b>、<b>T9A.10 订单/持仓操作</b>、<b>T9A.5 行情图表</b>、
     <b>T0.6 配置校验</b>、<b>T9A.2 认证</b>、<b>T9A.3 实时通道</b>、
     <b>T9A.11 双人复核</b>、<b>T9A.12 审计归档</b>、<b>T7.1 规范化账本</b>、
     <b>T9A.14 自动化验收</b> 与 <b>T0.3 质量门禁</b>已完成。
@@ -697,7 +697,7 @@ const EPICS = [
       {id:"T7.2",title:"幂等与去重",desc:"确定性 client_order_id 与重复检测。",acc:"网络重试不产生重复仓位。",dep:"T7.1",est:2,p:"P0"},
       {id:"T7.3",title:"订单路由",desc:"限价、市价、止损限价；价格保护。",acc:"路由策略可配置；偏离阈值生效。",dep:"T7.2",est:2,p:"P0"},
       {id:"T7.4",title:"部分成交与撤改",desc:"限价单分片成交、剩余数量处理、止损同步、部分成交后撤改单。",acc:"部分成交场景测试通过；撤改后账本一致。",dep:"T7.3",est:2,p:"P0",impl:"done"},
-      {id:"T7.5",title:"启动与重连对账",desc:"拉取真实持仓与挂单，与本地比对。",acc:"差异必告警；禁止盲目补单。",dep:"T7.4",est:3,p:"P0"},
+      {id:"T7.5",title:"启动与重连对账",desc:"启动/重连时比对快照、账本、审计链与 schema。",acc:"差异必告警；禁止盲目补单；暂停下单直至核对。",dep:"T7.4",est:3,p:"P0",impl:"done"},
       {id:"T7.6",title:"持仓与保证金同步",desc:"净值、保证金、可用资金定期刷新。",acc:"与经纪商误差小于 1%。",dep:"T7.5",est:1,p:"P0"},
       {id:"T7.7",title:"执行质量统计",desc:"滑点、延迟、拒单率、成交率。",acc:"每日自动汇总；异常触发告警。",dep:"T7.5",est:2,p:"P0"},
       {id:"T7.8",title:"价格保护",desc:"信号价与最新价偏离校验。",acc:"超过 0.3 ATR 放弃下单。",dep:"T7.3",est:1,p:"P1"},

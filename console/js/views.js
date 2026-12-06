@@ -713,7 +713,7 @@
     const archiveCard = card("审计归档（每日 JSONL）",
       '<div class="filterbar"><span class="hint">JSONL + SHA-256 + HMAC manifest；归档后可按日期校验并下载。</span>' +
         '<button class="btn tiny ghost" data-action="archive-refresh">刷新</button>' +
-        '<button class="btn tiny ghost" data-action="archive-audit" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "归档昨日审计" : "需要 risk 角色") + '>归档昨日</button>' +
+        '<button class="btn tiny ghost" data-action="archive-audit" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "归档昨日审计" : "需要 risk 角色") + '">归档昨日</button>' +
       "</div>" +
       '<div class="table-wrap"><table class="table"><thead><tr><th>日期</th><th>事件数</th><th>seq 范围</th><th>SHA-256</th><th>归档人</th><th></th></tr></thead><tbody>' + archiveRows + "</tbody></table></div>",
       '<span class="badge ok">不可变文件</span>');
@@ -764,6 +764,26 @@
         "</div>" +
         '<div class="hint">订单、成交、持仓与订单事件分别写入 SQLite 规范表，并与状态快照对账；审计为追加式 HMAC 哈希链。重启后自动恢复。</div>',
         storage.persisted ? '<span class="badge ok">SQLite</span>' : '<span class="badge muted">MEMORY</span>') +
+      '<div class="grid-12">' +
+      (function () {
+        const rec = s.reconciliation || { ok: true, source: "pending", checked_at: null, orders_checked: 0, positions_checked: 0, audit_ok: true, schema_version: 0, diffs: [] };
+        const diffs = rec.diffs || [];
+        const diffRows = diffs.length
+          ? diffs.map(d => '<div class="check-row fail"><span class="check-icon">×</span><span>' + F.esc(d.type) + " · " + F.esc(d.id || d.expected || "") + (d.reason ? " · " + F.esc(d.reason) : "") + "</span></div>").join("")
+          : '<div class="check-row pass"><span class="check-icon">✓</span><span>快照 / 账本 / 审计链一致</span></div>';
+        return card("启动与重连对账",
+          '<div class="info-list two">' +
+            '<div><span>结果</span><b class="' + (rec.ok ? "pos" : "neg") + '">' + (rec.ok ? "一致" : "差异 " + diffs.length + " 项") + "</b></div>" +
+            '<div><span>来源</span><b>' + F.esc(rec.source || "—") + "</b></div>" +
+            '<div><span>最近校验</span><b>' + (rec.checked_at ? F.ts(rec.checked_at) : "—") + "</b></div>" +
+            '<div><span>订单 / 持仓</span><b>' + F.esc(rec.orders_checked) + " / " + F.esc(rec.positions_checked) + "</b></div>" +
+            '<div><span>审计链</span><b class="' + (rec.audit_ok ? "pos" : "neg") + '">' + (rec.audit_ok ? "完整" : "异常") + "</b></div>" +
+            '<div><span>账本 Schema</span><b class="mono">v' + F.esc(rec.schema_version == null ? "—" : rec.schema_version) + "</b></div>" +
+          "</div>" + diffRows +
+          '<div class="security-actions"><button class="btn tiny ghost" data-action="reconcile-run" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "重新对账" : "需要 risk 角色") + '">重新对账</button></div>',
+          '<span class="badge ' + (rec.ok ? "ok" : "danger") + '">' + (rec.ok ? "一致" : "需处理") + "</span>",
+          "col-6");
+      })() +
       card("实时通道",
         '<div class="storage-grid">' +
           '<div class="storage-item"><span>传输</span><b>' + (QT.realtime ? QT.realtime.transport() : "—") + "</b></div>" +
@@ -775,7 +795,9 @@
         "</div>" +
         '<div class="hint">WS 优先 → SSE 兜底 → 轮询；增量帧带 seq，缺口自动补帧；慢客户端由服务端以快照重新同步。</div>' +
         '<div class="security-actions"><button class="btn tiny ghost" data-action="reconnect-live">重连实时通道</button></div>',
-        badge(QT.state.stream === "live" ? "实时" : "降级", QT.state.stream === "live" ? "ok" : "warn")) +
+        badge(QT.state.stream === "live" ? "实时" : "降级", QT.state.stream === "live" ? "ok" : "warn"),
+        "col-6") +
+      "</div>" +
       card("会话与安全",
         '<div class="info-list two">' +
           '<div><span>登录状态</span><b>' + (QT.state.auth.user ? "已登录" : "未登录 · 只读") + "</b></div>" +

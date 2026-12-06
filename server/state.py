@@ -51,6 +51,8 @@ class TradingState:
         self.started_at = time.time()
         self.revision = 0
         self._approvals: list[dict[str, Any]] = []
+        self.reconcile_ok = True
+        self.last_reconcile: dict[str, Any] | None = None
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -58,6 +60,7 @@ class TradingState:
                 self.store.sync_ledger(self.orders, self.positions)
         else:
             self.reset()
+        self._run_reconcile("startup")
 
     def _backfill_audit(self) -> None:
         if not self.store:
@@ -802,6 +805,99 @@ class TradingState:
             "offset": offset,
         }
 
+    # ---------------------------------------------------------------- reconciliation
+    def reconcile_all(self, source: str = "manual") -> dict[str, Any]:
+        """Compare snapshot, normalized ledger, audit chain and schema; never repair."""
+        with self.lock:
+            diffs: list[dict[str, Any]] = []
+            orders_checked = len(self.orders)
+            positions_checked = len(self.positions)
+            audit_ok = True
+            schema_version = 0
+            if self.store:
+                ledger = self.store.reconcile_ledger(self.orders, self.positions)
+                diffs.extend(ledger.get("diffs", []))
+                audit = self.store.verify_audit()
+                audit_ok = bool(audit.get("ok"))
+                if not audit_ok:
+                    diffs.append(
+                        {
+                            "type": "audit_chain",
+                            "id": audit.get("broken_at"),
+                            "reason": audit.get("reason"),
+                        }
+                    )
+                schema_version = self.store.schema_version()
+                if schema_version < 2:
+                    diffs.append(
+                        {
+                            "type": "schema_version",
+                            "expected": 2,
+                            "actual": schema_version,
+                        }
+                    )
+            result: dict[str, Any] = {
+                "ok": not diffs,
+                "source": source,
+                "checked_at": _utc(),
+                "orders_checked": orders_checked,
+                "positions_checked": positions_checked,
+                "audit_ok": audit_ok,
+                "schema_version": schema_version,
+                "diffs": diffs[:50],
+            }
+            self.last_reconcile = result
+            self.reconcile_ok = bool(result["ok"])
+            return result
+
+    def run_reconcile(self, source: str = "manual") -> dict[str, Any]:
+        with self.lock:
+            result = self.reconcile_all(source)
+            if not result["ok"]:
+                self._record_reconcile_alert(result)
+            return result
+
+    def _run_reconcile(self, source: str) -> dict[str, Any]:
+        return self.run_reconcile(source)
+
+    def _record_reconcile_alert(self, result: dict[str, Any]) -> None:
+        if any(
+            alert.get("title", "").startswith("对账差异")
+            for alert in self.alerts
+            if not alert.get("acknowledged")
+        ):
+            return
+        summary = f"{len(result['diffs'])} 项差异"
+        self.alerts.insert(
+            0,
+            {
+                "id": self._next_id("AL"),
+                "level": "P1",
+                "title": f"对账差异：{summary}",
+                "detail": "启动/重连对账发现账本与快照不一致，已暂停新订单；请核对或重置演示数据。",
+                "ts": _utc(),
+                "acknowledged": False,
+            },
+        )
+        self.risk_events.insert(
+            0,
+            {
+                "id": self._next_id("RE"),
+                "ts": _utc(),
+                "rule": "reconciliation",
+                "decision": "block",
+                "detail": f"对账差异 {summary}，禁止盲目补单",
+            },
+        )
+        self._audit(
+            "RECONCILE_MISMATCH",
+            "portfolio",
+            f"对账差异 {summary}，已暂停下单",
+            before={"reconcile_ok": True},
+            after={"reconcile_ok": False, "diffs": result["diffs"][:10]},
+        )
+        self._persist()
+
     def _refresh_quotes(self) -> None:
         self.quotes = self.market.quotes()
 
@@ -1101,6 +1197,11 @@ class TradingState:
                     "detail": "启动期 schema/密钥检查；生产强制环境变量密钥",
                 },
                 {
+                    "name": "启动/重连对账",
+                    "status": "ready",
+                    "detail": "快照/账本/审计链/schema 差异告警，禁止盲目补单",
+                },
+                {
                     "name": "系统业务流",
                     "status": "ready",
                     "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转",
@@ -1148,6 +1249,8 @@ class TradingState:
                 {"method": "POST", "path": "/api/v1/audit/archive", "desc": "生成每日审计归档"},
                 {"method": "GET", "path": "/api/v1/audit/archives", "desc": "归档列表/校验/下载"},
                 {"method": "GET", "path": "/api/v1/ledger/daily", "desc": "账本每日汇总"},
+                {"method": "GET", "path": "/api/v1/reconcile", "desc": "启动/重连对账结果"},
+                {"method": "POST", "path": "/api/v1/reconcile/run", "desc": "手动重新对账"},
                 {
                     "method": "POST",
                     "path": "/api/v1/positions/flatten-all",
@@ -1206,6 +1309,13 @@ class TradingState:
                 "audit": [dict(a) for a in self.audit[:60]],
                 "risk_events": [dict(r) for r in self.risk_events[:30]],
                 "system": self._system(),
+                "reconciliation": self.last_reconcile
+                or {
+                    "ok": self.reconcile_ok,
+                    "checked_at": None,
+                    "diffs": [],
+                    "source": "pending",
+                },
                 "approvals": self._approval_list(20),
                 "equity_curve": self._equity_curve(account["equity"]),
             }
@@ -1264,6 +1374,11 @@ class TradingState:
             max_lot = float(inst.get("max_lot", 20))
             check("qty", 0.01 <= qty <= max_lot, f"手数需在 0.01–{max_lot:g} 之间")
             check("kill_switch", not self.kill_active, "Kill Switch 未触发")
+            check(
+                "reconciliation",
+                self.reconcile_ok,
+                "账本对账存在差异，已暂停下单，请先核对/重置",
+            )
             tick_age = 0.2
             check(
                 "stale_tick",
@@ -2016,6 +2131,7 @@ class TradingState:
                 },
             )
             self._persist()
+            self._run_reconcile("reset")
             return self.snapshot()
 
 

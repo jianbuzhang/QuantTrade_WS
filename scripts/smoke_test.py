@@ -109,6 +109,8 @@ def main() -> int:
         assert status == 200 and audit["total"] >= 1
         status, verify = call("/api/v1/audit/verify")
         assert status == 200 and verify["ok"] is True and verify["checked"] == verify["total"]
+        status, reconcile = call("/api/v1/reconcile")
+        assert status == 200 and reconcile["ok"] is True and reconcile["audit_ok"] is True
         print(
             "02. snapshot/audit .....",
             len(snap["positions"]),
@@ -116,7 +118,7 @@ def main() -> int:
             len(snap["strategies"]),
             "strategies,",
             audit["total"],
-            "audit events, chain ok",
+            "audit events, chain ok, reconcile ok",
         )
 
         status, realtime = call("/api/v1/realtime")
