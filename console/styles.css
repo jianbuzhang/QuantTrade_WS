@@ -725,3 +725,37 @@ body.light .table tbody tr:hover td { background: rgba(20, 50, 90, .03); }
   .flow-updated { margin-left: 0; width: 100%; }
   .flow-stage { padding: 11px; }
 }
+
+
+/* graph business flow */
+.flow-canvas-wrap {
+  overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(160deg, var(--panel-2), var(--panel)); padding: 4px;
+}
+.flow-canvas {
+  position: relative; width: 100%; min-width: 1000px; aspect-ratio: 1100 / 660;
+  background-image: radial-gradient(circle, rgba(120, 155, 190, .13) 1px, transparent 1px);
+  background-size: 22px 22px; border-radius: 10px; overflow: hidden;
+}
+.flow-edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.graph-node { position: absolute; z-index: 2; padding: 10px 11px; gap: 5px; overflow: hidden; }
+.graph-node p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.graph-node .node-head b { font-size: 11.5px; }
+.graph-node .node-metrics span { font-size: 8px; }
+.graph-node .node-foot { font-size: 8.5px; }
+.flow-zone {
+  position: absolute; z-index: 1; font-family: var(--mono); font-size: 8.5px;
+  letter-spacing: .12em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.zone-data { left: 2.8%; top: 3.3%; color: var(--blue); border-color: rgba(90, 169, 255, .25); }
+.zone-research { left: 60.9%; top: 3.3%; color: var(--violet); border-color: rgba(167, 139, 250, .25); }
+.zone-exec { left: 60.9%; top: 32.4%; color: var(--orange); border-color: rgba(255, 169, 77, .25); }
+.zone-account { left: 2.8%; top: 71%; color: var(--green); border-color: rgba(65, 211, 146, .25); }
+.flow-line { display: inline-block; width: 18px; height: 0; border-top: 1.5px solid #4a5f75; margin: 0 5px 3px 8px; vertical-align: middle; }
+.flow-line.dashed { border-top-style: dashed; border-color: var(--violet); }
+.flow-canvas-hint { display: none; text-align: center; font-size: 9px; color: var(--dim); padding: 6px 0 2px; }
+.flow-note { font-size: 9.5px; color: var(--dim); line-height: 1.65; padding: 8px 4px 2px; }
+@media (max-width: 1080px) {
+  .flow-canvas-hint { display: block; }
+}

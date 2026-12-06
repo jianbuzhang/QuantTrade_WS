@@ -156,10 +156,13 @@
     }[level] || ["未启用", "b-gray"];
   }
 
-  function flowNode(opts) {
+  function graphNode(opts) {
     const st = flowStatus(opts.level);
     const dot = opts.level === "ok" ? "ok" : opts.level === "warn" ? "warn" : opts.level === "down" ? "danger" : "muted";
-    return '<a class="flow-node status-' + opts.level + '" href="' + opts.href + '" title="' + F.esc(opts.desc) + '">' +
+    const w = opts.w || 170;
+    const h = opts.h || 104;
+    return '<a class="flow-node graph-node status-' + opts.level + '" href="' + opts.href + '" title="' + F.esc(opts.desc) + '" ' +
+      'style="left:' + (opts.x / 11).toFixed(2) + '%;top:' + (opts.y / 6.6).toFixed(2) + '%;width:' + (w / 11).toFixed(2) + '%;height:' + (h / 6.6).toFixed(2) + '%">' +
       '<div class="node-head"><span class="dot ' + dot + '"></span><b>' + F.esc(opts.title) + '</b><span class="badge ' + st[1] + '">' + st[0] + '</span></div>' +
       '<p>' + F.esc(opts.desc) + '</p>' +
       '<div class="node-metrics">' + opts.metrics.map(x => '<span>' + x + '</span>').join('') + '</div>' +
@@ -190,12 +193,114 @@
     const sizeKb = (Number(st.size_bytes || 0) / 1024).toFixed(1);
     const auditCount = st.audit_events != null ? st.audit_events : s.audit.length;
 
-    function stage(no, title, sub, nodes, arrow) {
-      return '<div class="flow-stage">' +
-        '<div class="stage-head"><span class="stage-no">' + no + '</span><div><b>' + title + '</b><small>' + sub + '</small></div></div>' +
-        '<div class="stage-nodes">' + nodes.join('') + '</div>' +
-      '</div>' +
-      (arrow ? '<div class="stage-arrow"><span>↓</span>' + arrow + '</div>' : '');
+    const nodes = [
+      graphNode({
+        x: 40, y: 66, title: '数据源', href: '#/market', level: dataLevel,
+        desc: 'MT5 / Dukascopy / 宏观日历',
+        metrics: ['4 品种', 'XAU ' + F.price(q.XAUUSD.bid, 2)],
+        action: '进入行情'
+      }),
+      graphNode({
+        x: 250, y: 66, title: '采集与治理', href: '#/connectivity', level: dataLevel,
+        desc: 'Tick/Bar 采集、清洗、时区校准',
+        metrics: ['WS ' + c.ws_latency_ms + 'ms', '心跳 ' + c.heartbeat_ms + 'ms'],
+        action: '查看通讯'
+      }),
+      graphNode({
+        x: 460, y: 66, title: '存储 / 特征', href: '#/settings', level: storeLevel,
+        desc: 'SQLite 快照 + Feature Store（规划）',
+        metrics: [st.mode || 'memory', sizeKb + ' KB'],
+        action: '存储设置'
+      }),
+      graphNode({
+        x: 670, y: 66, title: '因子研究', href: '#/strategies', level: 'sim',
+        desc: '因子挖掘、IC 检验、回测验证',
+        metrics: ['12 因子', '模拟研究'],
+        action: '查看策略'
+      }),
+      graphNode({
+        x: 880, y: 66, title: '策略 / 组合', href: '#/strategies', level: strategyLevel,
+        desc: '趋势 / 突破 / 均值回归 / 组合',
+        metrics: [running + ' 运行', F.money(pnl, true)],
+        action: '策略中心'
+      }),
+      graphNode({
+        x: 880, y: 286, title: '风控', href: '#/risk', level: riskLevel,
+        desc: '预交易检查、风险桶、熔断',
+        metrics: [F.pct(u.risk_used_pct, 0), 'Kill ' + (r.kill_switch ? 'ON' : 'OFF')],
+        action: '风险中心'
+      }),
+      graphNode({
+        x: 670, y: 286, title: '执行 / OMS', href: '#/trade', level: execLevel,
+        desc: '订单状态机、幂等、价格保护',
+        metrics: [s.orders.length + ' 订单', c.order_latency_p50 + 'ms'],
+        action: '订单与交易'
+      }),
+      graphNode({
+        x: 460, y: 286, title: 'MT5 经纪商', href: '#/connectivity', level: execLevel,
+        desc: 'MT5 网关、成交回报、重连',
+        metrics: [c.gateway === 'online' ? '在线' : '降级', c.heartbeat_ms + 'ms'],
+        action: '通讯监控'
+      }),
+      graphNode({
+        x: 250, y: 286, title: '成交回报', href: '#/logs', level: dataLevel,
+        desc: '成交、滑点、对账与审计',
+        metrics: [fills + ' 成交', c.slippage_pips + ' pips'],
+        action: '审计日志'
+      }),
+      graphNode({
+        x: 40, y: 286, title: '账户 / 持仓', href: '#/account', level: accountLevel,
+        desc: '净值、保证金、敞口、相关性',
+        metrics: [s.positions.length + ' 持仓', F.pct(a.margin_level, 0)],
+        action: '账户与持仓'
+      }),
+      graphNode({
+        x: 40, y: 500, title: '审计 / 监控', href: '#/logs', level: storeLevel,
+        desc: '追加式审计、告警、执行质量',
+        metrics: [auditCount + ' 条', 'P0 ' + p0],
+        action: '监控与审计'
+      }),
+      graphNode({
+        x: 250, y: 500, w: 220, h: 112, title: '控制台', href: '#/settings', level: consoleLevel,
+        desc: '10 页可视化、登录解锁、人工干预',
+        metrics: ['10 页', streamLabel, QT.auth.canTrade() ? '交易中' : '只读'],
+        action: '控制台设置'
+      })
+    ];
+
+    const edges = [
+      { d: 'M 210 118 L 246 118', label: 'Tick / Bar', lx: 228, ly: 110 },
+      { d: 'M 420 118 L 456 118', label: '清洗 / 对齐', lx: 438, ly: 110 },
+      { d: 'M 630 118 L 666 118', label: '特征', lx: 648, ly: 110 },
+      { d: 'M 840 118 L 876 118', label: '因子 / 信号', lx: 858, ly: 110 },
+      { d: 'M 965 170 L 965 282', label: '目标仓位', lx: 978, ly: 230 },
+      { d: 'M 880 338 L 844 338', label: '审批 / 限额', lx: 862, ly: 330 },
+      { d: 'M 670 338 L 634 338', label: '订单', lx: 652, ly: 330 },
+      { d: 'M 460 338 L 424 338', label: '成交', lx: 442, ly: 330 },
+      { d: 'M 250 338 L 214 338', label: '持仓', lx: 232, ly: 330 },
+      { d: 'M 125 390 L 125 492', label: '盈亏 / 审计', lx: 138, ly: 446 },
+      { d: 'M 210 550 L 246 550', label: '监控', lx: 228, ly: 542 }
+    ];
+    const feedback = [
+      { d: 'M 350 496 C 430 466, 570 424, 686 394', label: '手动下单 / 平仓', lx: 520, ly: 432 },
+      { d: 'M 420 496 C 570 460, 760 424, 900 394', label: 'Kill Switch', lx: 742, ly: 440 },
+      { d: 'M 470 520 C 720 566, 1080 540, 1080 400 L 1080 140 L 1052 140', label: '配置 / 策略', lx: 1006, ly: 468 }
+    ];
+
+    function edgeSvg() {
+      const main = edges.map(e =>
+        '<path d="' + e.d + '" fill="none" stroke="#5a7592" stroke-width="1.8" marker-end="url(#fe-arrow)"/>' +
+        (e.label ? '<text x="' + e.lx + '" y="' + e.ly + '" font-size="8.4" fill="#8fa5ba" text-anchor="middle">' + e.label + '</text>' : '')
+      ).join('');
+      const loop = feedback.map(e =>
+        '<path d="' + e.d + '" fill="none" stroke="#b9a3ff" stroke-width="1.45" stroke-dasharray="5 4" marker-end="url(#fe-dash)"/>' +
+        (e.label ? '<text x="' + e.lx + '" y="' + e.ly + '" font-size="8.2" fill="#b9a3ff" text-anchor="middle">' + e.label + '</text>' : '')
+      ).join('');
+      return '<svg class="flow-edge" viewBox="0 0 1100 660" preserveAspectRatio="none" aria-hidden="true">' +
+        '<defs>' +
+          '<marker id="fe-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#5a7592"/></marker>' +
+          '<marker id="fe-dash" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#a78bfa"/></marker>' +
+        '</defs>' + main + loop + '</svg>';
     }
 
     return '<div class="flow-summary">' +
@@ -211,94 +316,24 @@
         '<span><i class="dot warn"></i>注意</span>' +
         '<span><i class="dot danger"></i>异常</span>' +
         '<span><i class="dot muted"></i>模拟 / 未启用</span>' +
-        '<span class="flow-hint">点击任意节点跳转到对应板块；节点状态随 SSE/轮询更新</span>' +
+        '<span class="flow-line solid"></span>自动业务流' +
+        '<span class="flow-line dashed"></span>人工干预 / 反馈' +
+        '<span class="flow-hint">点击节点跳转对应板块；状态随 SSE/轮询更新</span>' +
       '</div>' +
-      stage('01', '数据接入', '数据源 → 采集治理 → 存储 / 特征', [
-        flowNode({
-          title: '数据源', href: '#/market', level: dataLevel,
-          desc: 'MT5 / Dukascopy / 宏观日历 / 关联资产',
-          metrics: ['4 品种', 'XAU ' + F.price(q.XAUUSD.bid, 2), 'Tick ' + c.tick_age_s + 's'],
-          action: '进入行情'
-        }),
-        flowNode({
-          title: '采集与治理', href: '#/connectivity', level: dataLevel,
-          desc: 'Tick / Bar 采集、清洗、时区与 DST 校准',
-          metrics: ['WS ' + c.ws_latency_ms + 'ms', '心跳 ' + c.heartbeat_ms + 'ms', 'UTC'],
-          action: '查看通讯'
-        }),
-        flowNode({
-          title: '存储 / 特征', href: '#/settings', level: storeLevel,
-          desc: 'SQLite 状态快照 + Feature Store（规划）',
-          metrics: [st.mode || 'memory', sizeKb + ' KB', auditCount + ' 审计'],
-          action: '存储设置'
-        })
-      ], '标准化 / 特征快照') +
-      stage('02', '研究决策', '因子研究 → 策略 / 组合 → 风控', [
-        flowNode({
-          title: '因子研究', href: '#/strategies', level: 'sim',
-          desc: '因子挖掘、IC 检验、回测与验证（研究流水线规划中）',
-          metrics: ['12 因子', s.strategies.length + ' 策略', '模拟研究'],
-          action: '查看策略'
-        }),
-        flowNode({
-          title: '策略 / 组合', href: '#/strategies', level: strategyLevel,
-          desc: 'S1 趋势突破 / S2 伦敦 ORB / S3 均值回归',
-          metrics: [running + ' 运行', F.money(pnl, true), '风险预算'],
-          action: '策略中心'
-        }),
-        flowNode({
-          title: '风控', href: '#/risk', level: riskLevel,
-          desc: '预交易检查、相关性风险桶、熔断与 Kill Switch',
-          metrics: [F.pct(u.risk_used_pct, 0), 'Kill ' + (r.kill_switch ? 'ON' : 'OFF'), F.pct(u.risk_bucket_pct)],
-          action: '风险中心'
-        })
-      ], '信号 / 目标仓位 / 风控审批') +
-      stage('03', '交易执行', 'OMS → MT5 经纪商 → 成交回报', [
-        flowNode({
-          title: '执行 / OMS', href: '#/trade', level: execLevel,
-          desc: '订单状态机、幂等、部分成交、价格保护',
-          metrics: [s.orders.length + ' 订单', c.order_latency_p50 + 'ms', '幂等 ON'],
-          action: '订单与交易'
-        }),
-        flowNode({
-          title: 'MT5 经纪商', href: '#/connectivity', level: execLevel,
-          desc: 'MT5 网关、心跳、成交回报与重连',
-          metrics: [c.gateway === 'online' ? '在线' : '降级', c.heartbeat_ms + 'ms', c.reject_rate_pct + '% 拒单'],
-          action: '通讯监控'
-        }),
-        flowNode({
-          title: '成交回报', href: '#/logs', level: dataLevel,
-          desc: '成交、滑点、对账与审计事件',
-          metrics: [fills + ' 成交', c.slippage_pips + ' pips', '对账 OK'],
-          action: '审计日志'
-        })
-      ], '订单 / 成交 / 对账') +
-      stage('04', '账户与反馈', '账户 / 持仓 → 审计 / 监控 → 控制台', [
-        flowNode({
-          title: '账户 / 持仓', href: '#/account', level: accountLevel,
-          desc: '净值、保证金、敞口、相关性矩阵',
-          metrics: [F.money(a.equity), s.positions.length + ' 持仓', F.pct(a.margin_level, 0)],
-          action: '账户与持仓'
-        }),
-        flowNode({
-          title: '审计 / 监控', href: '#/logs', level: storeLevel,
-          desc: '追加式审计、告警、执行质量与回放',
-          metrics: [auditCount + ' 条', 'P0 ' + p0, '持久化'],
-          action: '监控与审计'
-        }),
-        flowNode({
-          title: '控制台', href: '#/settings', level: consoleLevel,
-          desc: '10 页可视化、登录解锁、人工干预与设置',
-          metrics: ['10 页', streamLabel, QT.auth.canTrade() ? '交易中' : '只读'],
-          action: '控制台设置'
-        })
-      ]) +
-      '<div class="flow-feedback">' +
-        '<div class="fb-head">人工干预闭环</div>' +
-        '<div class="fb-flow">控制台 → 登录解锁 → 手动下单 / 平仓 / 策略启停 / Kill Switch → 风控审批 → 审计</div>' +
-        '<div class="fb-note">控制台不是交易后门：所有人工操作与策略订单走同一条风控、OMS、幂等与审计链路。</div>' +
-      '</div>';
+      '<div class="flow-canvas-wrap">' +
+        '<div class="flow-canvas">' +
+          edgeSvg() +
+          '<span class="flow-zone zone-data">数据接入</span>' +
+          '<span class="flow-zone zone-research">研究决策</span>' +
+          '<span class="flow-zone zone-exec">交易执行</span>' +
+          '<span class="flow-zone zone-account">账户与反馈</span>' +
+          nodes.join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="flow-canvas-hint">← 左右滑动查看完整业务流 →</div>' +
+      '<div class="flow-note">实线为自动业务流：数据 → 研究 → 策略 → 风控 → 执行 → 经纪商 → 账户 → 审计 → 控制台；虚线为人工干预与配置反馈。控制台不是交易后门，人工操作与策略订单走同一条风控、OMS、幂等与审计链路。</div>';
   }
+
 
   // ------------------------------------------------------------------ market
   function market(s) {
