@@ -70,6 +70,21 @@ def test_calendar_and_costs(tmp_path, monkeypatch) -> None:
     assert xau["commission_per_lot_round_trip"] > 0
 
 
+def test_cross_source_validation(tmp_path, monkeypatch) -> None:
+    patch_data_root(monkeypatch, tmp_path)
+    start = datetime(2026, 12, 7, tzinfo=UTC)
+    data_platform.generate_and_store("XAUUSD", "M15", start, start + timedelta(days=1))
+    report = data_platform.cross_source_audit("XAUUSD", "M15")
+    assert report["ok"] is True
+    assert report["matched"] > 10
+    primary = data_platform.load_frame("XAUUSD", "M15")
+    bad = data_platform.simulate_secondary(primary)
+    bad["close"] = bad["close"] * 1.01
+    failed = data_platform.cross_validate(primary, bad)
+    assert failed["ok"] is False
+    assert "price_deviation" in failed["issues"]
+
+
 def test_data_api_permissions(tmp_path, monkeypatch) -> None:
     patch_data_root(monkeypatch, tmp_path)
     with TestClient(app) as client:

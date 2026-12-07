@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from .config import COSTS, INSTRUMENTS, ROOT
@@ -327,7 +328,102 @@ def quality_audit(symbol: str, timeframe: str = "M1") -> dict[str, Any]:
     return result
 
 
-def write_cost_table() -> dict[str, Any]:
+def simulate_secondary(frame: pd.DataFrame) -> pd.DataFrame:
+    """Deterministic second source: tiny price noise and 10% wider spread."""
+    secondary = frame.copy()
+    rows = np.arange(len(secondary))
+    factor = 1 + np.sin(rows / 17.0) * 0.00015
+    for col in ("open", "high", "low", "close", "bid", "ask"):
+        secondary[col] = (secondary[col].astype(float) * factor).round(8)
+    secondary["spread"] = (secondary["spread"].astype(float) * 1.10).round(8)
+    secondary["bid"] = (secondary["close"] - secondary["spread"] / 2).round(8)
+    secondary["ask"] = (secondary["close"] + secondary["spread"] / 2).round(8)
+    return secondary
+
+
+def cross_validate(primary: pd.DataFrame, secondary: pd.DataFrame) -> dict[str, Any]:
+    left = primary[["ts", "close", "bid", "ask", "spread"]].rename(
+        columns={"close": "close_a", "bid": "bid_a", "ask": "ask_a", "spread": "spread_a"}
+    )
+    right = secondary[["ts", "close", "bid", "ask", "spread"]].rename(
+        columns={"close": "close_b", "bid": "bid_b", "ask": "ask_b", "spread": "spread_b"}
+    )
+    merged = left.merge(right, on="ts", how="inner")
+    missing_primary = len(secondary) - len(merged)
+    missing_secondary = len(primary) - len(merged)
+    if merged.empty:
+        return {
+            "ok": False,
+            "matched": 0,
+            "missing_primary": max(0, missing_primary),
+            "missing_secondary": max(0, missing_secondary),
+            "price_deviation_pct": {"max": None, "mean": None},
+            "spread_error_pct": {"max": None, "mean": None},
+            "checks": [],
+            "issues": ["no matched timestamps"],
+        }
+    price_dev = (
+        ((merged["close_a"] - merged["close_b"]).abs() / merged["close_a"].abs() * 100)
+        .replace([np.inf, -np.inf], np.nan)
+        .dropna()
+    )
+    spread_err = (
+        (
+            (merged["spread_a"] - merged["spread_b"]).abs()
+            / merged["spread_a"].abs().replace(0, np.nan)
+            * 100
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .dropna()
+    )
+    max_price = float(price_dev.max()) if len(price_dev) else 0.0
+    max_spread = float(spread_err.max()) if len(spread_err) else 0.0
+    checks = [
+        {
+            "id": "price_deviation",
+            "ok": max_price <= 0.1,
+            "detail": f"max={max_price:.4f}% / 0.1%",
+        },
+        {
+            "id": "spread_error",
+            "ok": max_spread <= 20,
+            "detail": f"max={max_spread:.2f}% / 20%",
+        },
+        {
+            "id": "timestamps",
+            "ok": missing_primary == 0 and missing_secondary == 0,
+            "detail": f"missing_a={max(0, missing_secondary)} missing_b={max(0, missing_primary)}",
+        },
+    ]
+    issues = [item["id"] for item in checks if not item["ok"]]
+    return {
+        "ok": not issues,
+        "matched": len(merged),
+        "missing_primary": max(0, missing_secondary),
+        "missing_secondary": max(0, missing_primary),
+        "price_deviation_pct": {
+            "max": round(max_price, 4),
+            "mean": round(float(price_dev.mean()), 4) if len(price_dev) else 0.0,
+        },
+        "spread_error_pct": {
+            "max": round(max_spread, 2),
+            "mean": round(float(spread_err.mean()), 2) if len(spread_err) else 0.0,
+        },
+        "checks": checks,
+        "issues": issues,
+    }
+
+
+def cross_source_audit(symbol: str, timeframe: str = "M1") -> dict[str, Any]:
+    primary = load_frame(symbol, timeframe)
+    secondary = simulate_secondary(primary)
+    result = cross_validate(primary, secondary)
+    result["symbol"] = symbol.upper()
+    result["timeframe"] = timeframe
+    result["source_a"] = "curated"
+    result["source_b"] = "sim-secondary"
+    return result
+
     COSTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for symbol, inst in INSTRUMENTS.items():
@@ -360,6 +456,42 @@ def write_cost_table() -> dict[str, Any]:
     manifest = _manifest()
     manifest["costs"] = entry
     _save_manifest(manifest)
+    return entry
+
+
+def write_cost_table() -> dict[str, Any]:
+    COSTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for symbol, inst in INSTRUMENTS.items():
+        swap = COSTS.get("swaps", {}).get(symbol, {})
+        rows.append(
+            {
+                "symbol": symbol,
+                "commission_per_lot_round_trip": float(
+                    COSTS.get("commission_per_lot_round_trip", 0)
+                ),
+                "swap_long": float(swap.get("long", 0)),
+                "swap_short": float(swap.get("short", 0)),
+                "pip_size": float(inst["pip_size"]),
+                "pip_value": float(inst["pip_value"]),
+                "contract_size": float(inst["contract_size"]),
+                "typical_spread": float(inst["typical_spread"]),
+                "updated_at": _now(),
+            }
+        )
+    frame = pd.DataFrame(rows)
+    frame.to_parquet(COSTS_PATH, compression="zstd", index=False)
+    entry = {
+        "kind": "costs",
+        "path": _rel(COSTS_PATH),
+        "rows": len(frame),
+        "sha256": _sha256(COSTS_PATH),
+        "created_at": _now(),
+        "source": "configs/costs.yaml",
+    }
+    manifest_data = _manifest()
+    manifest_data["costs"] = entry
+    _save_manifest(manifest_data)
     return entry
 
 

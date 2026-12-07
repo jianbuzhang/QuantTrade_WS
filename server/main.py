@@ -1036,6 +1036,17 @@ def data_quality(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/data/cross-source", tags=["data"])
+def data_cross_source(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M1"),
+):
+    try:
+        return data_platform.cross_source_audit(symbol, timeframe)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/data/calendar", tags=["data"])
 def data_calendar(
     start: str | None = Query(default=None),
