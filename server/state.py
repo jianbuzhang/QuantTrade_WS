@@ -147,6 +147,7 @@ class TradingState:
             self.positions = [
                 {
                     "id": "POS-1001",
+                    "order_id": "ORD-1001",
                     "symbol": "XAUUSD",
                     "side": "buy",
                     "qty": 0.50,
@@ -158,6 +159,7 @@ class TradingState:
                 },
                 {
                     "id": "POS-1002",
+                    "order_id": "ORD-1002",
                     "symbol": "EURUSD",
                     "side": "sell",
                     "qty": 1.00,
@@ -339,6 +341,14 @@ class TradingState:
             self._audit("SESSION_START", "system", "控制台演示会话启动，SIM 模式")
             self._audit("SNAPSHOT", "system", "初始快照已生成")
             self._audit("STRATEGY_PAUSE", "S3", "均值回归进入观察，自动降权 50%")
+            for order in self.orders:
+                self._audit(
+                    "ORDER_IMPORTED",
+                    str(order["id"]),
+                    f"启动导入 {order['symbol']} {order['side'].upper()} {order['qty']} · {order['status']}",
+                    before=None,
+                    after={"order": dict(order), "source": "seed"},
+                )
             if self.store:
                 self.store.reset_ledger(self.orders, self.positions)
                 self.store.clear_approvals()
@@ -808,6 +818,158 @@ class TradingState:
             "total": len(rows),
             "limit": limit,
             "offset": offset,
+        }
+
+    # ---------------------------------------------------------------- OMS audit replay
+    def order_replay(self, order_id: str) -> dict[str, Any]:
+        """Full OMS decision timeline for one order (SQLite) or a memory fallback."""
+        if self.store:
+            result = self.store.order_timeline(order_id)
+            if not result:
+                raise KeyError(f"order not found: {order_id}")
+            result["generated_at"] = _utc()
+            return result
+
+        with self.lock:
+            order = next((dict(o) for o in self.orders if o.get("id") == order_id), None)
+            if not order:
+                raise KeyError(f"order not found: {order_id}")
+            positions = [dict(p) for p in self.positions if str(p.get("order_id")) == order_id]
+            position_ids = {str(p.get("id")) for p in positions}
+            related = [
+                dict(item)
+                for item in reversed(self.audit)
+                if item.get("entity") == order_id or item.get("entity") in position_ids
+            ]
+        for index, item in enumerate(related, start=1):
+            item.setdefault("seq", index)
+            item.setdefault("before", None)
+            item.setdefault("after", None)
+            item.setdefault("hash", None)
+            item.setdefault("prev_hash", None)
+            item.setdefault("ip", None)
+            item.setdefault("request_id", None)
+        events = [
+            {
+                "id": 1,
+                "from": None,
+                "to": order.get("status"),
+                "ts": order.get("created_at"),
+                "detail": "memory order",
+                "audit_id": related[0]["id"] if related else None,
+            }
+        ]
+        timeline = [
+            {
+                "kind": "audit",
+                "ts": item.get("ts"),
+                "action": item.get("action"),
+                "detail": item.get("detail"),
+                "actor": item.get("actor"),
+                "audit_id": item.get("id"),
+                "seq": item.get("seq"),
+                "before": item.get("before"),
+                "after": item.get("after"),
+            }
+            for item in related
+        ]
+        checks = [
+            {"id": "order", "label": "订单主记录", "ok": True, "detail": order_id},
+            {"id": "events", "label": "状态迁移事件", "ok": bool(events), "detail": "1 条"},
+            {
+                "id": "audits",
+                "label": "决策审计记录",
+                "ok": bool(related),
+                "detail": f"{len(related)} 条",
+            },
+            {
+                "id": "link",
+                "label": "事件与审计关联",
+                "ok": True,
+                "detail": "内存模式",
+            },
+        ]
+        if float(order.get("qty") or 0) > 0 and order.get("status") in {
+            "FILLED",
+            "PARTIALLY_FILLED",
+        }:
+            checks.append(
+                {
+                    "id": "positions",
+                    "label": "持仓映射",
+                    "ok": bool(positions),
+                    "detail": f"{len(positions)} 个持仓",
+                }
+            )
+        missing = [item["label"] for item in checks if not item["ok"]]
+        return {
+            "order": order,
+            "events": events,
+            "fills": [],
+            "positions": positions,
+            "audits": related,
+            "timeline": timeline,
+            "checks": checks,
+            "complete": not missing,
+            "missing": missing,
+            "chain": {"ok": True, "checked": len(related), "total": len(related)},
+            "counts": {
+                "events": len(events),
+                "audits": len(related),
+                "fills": 0,
+                "positions": len(positions),
+                "timeline": len(timeline),
+            },
+            "generated_at": _utc(),
+        }
+
+    def oms_audit_summary(self, limit: int = 200) -> dict[str, Any]:
+        if self.store:
+            result = self.store.oms_audit_summary(limit)
+            result["generated_at"] = _utc()
+            return result
+        with self.lock:
+            orders = [dict(o) for o in self.orders[: max(1, min(int(limit), 500))]]
+            audit_entities = {str(a.get("entity")) for a in self.audit}
+            items = []
+            for order in orders:
+                filled = float(order.get("filled_qty") or 0) > 0 or order.get("status") in {
+                    "FILLED",
+                    "PARTIALLY_FILLED",
+                }
+                has_position = any(
+                    str(p.get("order_id")) == str(order.get("id")) for p in self.positions
+                )
+                missing = []
+                if str(order.get("id")) not in audit_entities:
+                    missing.append("决策审计")
+                if filled and not has_position:
+                    missing.append("持仓映射")
+                items.append(
+                    {
+                        "id": order.get("id"),
+                        "symbol": order.get("symbol"),
+                        "side": order.get("side"),
+                        "status": order.get("status"),
+                        "source": order.get("source"),
+                        "created_at": order.get("created_at"),
+                        "events": 1,
+                        "audits": 1 if str(order.get("id")) in audit_entities else 0,
+                        "fills": 0,
+                        "positions": 1 if has_position else 0,
+                        "complete": not missing,
+                        "missing": missing,
+                    }
+                )
+        replayable = sum(1 for item in items if item["complete"])
+        return {
+            "total": len(items),
+            "replayable": replayable,
+            "incomplete": len(items) - replayable,
+            "coverage_pct": round(replayable / len(items) * 100, 2) if items else 0.0,
+            "chain": {"ok": True, "checked": len(self.audit), "total": len(self.audit)},
+            "items": items,
+            "generated_at": _utc(),
         }
 
     # ---------------------------------------------------------------- execution quality
@@ -1310,6 +1472,11 @@ class TradingState:
                     "detail": "滑点 / P50/P95 延迟 / 拒单率 / 成交率，每日汇总与异常告警",
                 },
                 {
+                    "name": "OMS 审计回放",
+                    "status": "ready",
+                    "detail": "逐单拼接状态迁移 / 成交 / 持仓 / 审计，校验事件关联与哈希链",
+                },
+                {
                     "name": "系统业务流",
                     "status": "ready",
                     "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转",
@@ -1359,6 +1526,16 @@ class TradingState:
                 {"method": "GET", "path": "/api/v1/ledger/daily", "desc": "账本每日汇总"},
                 {"method": "GET", "path": "/api/v1/reconcile", "desc": "启动/重连对账结果"},
                 {"method": "POST", "path": "/api/v1/reconcile/run", "desc": "手动重新对账"},
+                {
+                    "method": "GET",
+                    "path": "/api/v1/oms/audit/summary",
+                    "desc": "OMS 回放覆盖率",
+                },
+                {
+                    "method": "GET",
+                    "path": "/api/v1/oms/orders/{id}/replay",
+                    "desc": "单笔订单全链路回放",
+                },
                 {
                     "method": "POST",
                     "path": "/api/v1/positions/flatten-all",

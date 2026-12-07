@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.21.0）
+# QT Console BFF API（v0.22.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -286,6 +286,48 @@ WebSocket 实时通道。查询参数 `since` 可选；连接后先发 `snapshot
 ### POST `/execution/recompute?date=YYYY-MM-DD`
 
 需要 risk 角色 + 交易解锁，强制重算当日执行质量。
+
+### GET `/oms/audit/summary?limit=200`
+
+OMS 回放覆盖率。按订单返回事件、成交、持仓、审计计数与缺口：
+
+```json
+{
+  "total": 3,
+  "replayable": 3,
+  "incomplete": 0,
+  "coverage_pct": 100.0,
+  "chain": { "ok": true, "checked": 763, "total": 763, "head_seq": 763 },
+  "items": [
+    {
+      "id": "ORD-1001",
+      "symbol": "XAUUSD",
+      "status": "FILLED",
+      "events": 1,
+      "audits": 2,
+      "fills": 1,
+      "positions": 1,
+      "complete": true,
+      "missing": []
+    }
+  ]
+}
+```
+
+### GET `/oms/orders/{order_id}/replay`
+
+单笔订单全链路回放：
+
+- `order`：订单主记录；
+- `events`：`order_events` 状态迁移；
+- `fills` / `positions`：成交与持仓映射；
+- `audits`：关联审计（实体、audit_id、持仓 id）；
+- `timeline`：按时间排序的统一时间线（audit / state / fill）；
+- `checks`：订单、状态迁移、审计、关联、成交、持仓、哈希链检查；
+- `complete` / `missing`：是否完整回放及缺口；
+- `chain`：审计哈希链状态。
+
+订单存在但存在缺口时返回 200 与 `complete=false`；订单不存在返回 404。
 
 ### GET `/reconcile`
 

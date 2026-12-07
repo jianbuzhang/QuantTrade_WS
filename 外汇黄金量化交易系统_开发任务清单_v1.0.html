@@ -396,15 +396,16 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">23</b> 已实现</span>
+    <span><b id="implDone">24</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">98</b> 待开发</span>
+    <span><b id="implTodo">97</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.21.0 · Iteration 21）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.22.0 · Iteration 22）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
+    <b>T7.10 OMS 审计回放</b>（逐单时间线 / 覆盖率 / 事件-审计关联 / 哈希链校验）、
     <b>T7.7 执行质量统计</b>（滑点/延迟/拒单率/成交率/每日告警）、
     <b>T7.9 故障注入</b>、<b>T7.5 启动/重连对账</b>、<b>T7.4 部分成交与撤改</b>、
     <b>T9A.10 订单/持仓操作</b>、<b>T9A.5 行情图表</b>、<b>T0.6 配置校验</b>、
@@ -703,7 +704,7 @@ const EPICS = [
       {id:"T7.7",title:"执行质量统计",desc:"滑点、延迟、拒单率、成交率；每日汇总。",acc:"每日自动汇总；异常触发告警。",dep:"T7.5",est:2,p:"P0",impl:"done"},
       {id:"T7.8",title:"价格保护",desc:"信号价与最新价偏离校验。",acc:"超过 0.3 ATR 放弃下单。",dep:"T7.3",est:1,p:"P1"},
       {id:"T7.9",title:"故障注入测试",desc:"断网、重复回报、乱序、重启、部分成交。",acc:"全部场景通过；状态一致。",dep:"T7.5",est:3,p:"P0",impl:"done"},
-      {id:"T7.10",title:"OMS 审计日志",desc:"全链路事件与决策记录。",acc:"单笔订单可完整回放。",dep:"T7.9",est:1,p:"P0"}
+      {id:"T7.10",title:"OMS 审计日志",desc:"全链路事件与决策记录；逐单拼接状态迁移、成交、持仓与审计。",acc:"单笔订单可完整回放。",dep:"T7.9",est:1,p:"P0",impl:"done"}
     ]
   },
   {

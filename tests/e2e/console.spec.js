@@ -26,6 +26,30 @@ test.describe("控制台 UI 与可访问性", () => {
     await expect(card).toContainText("延迟 P50 / P95");
   });
 
+  test("订单台账可打开 OMS 全链路回放", async ({ page }) => {
+    await page.goto("/#/trade");
+    await waitForSnapshot(page);
+    await page.locator('[data-action="order-replay"]').first().click();
+    await expect(page.locator(".modal-head h3")).toContainText("OMS 全链路回放");
+    await expect(page.locator(".modal-body")).toContainText("回放结果");
+    await expect(page.locator(".modal-body")).toContainText("决策时间线");
+    await expect(page.locator(".modal-body")).toContainText("哈希链");
+    await expect(page.locator(".modal-body")).toContainText("完整");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".modal")).toHaveCount(0);
+  });
+
+  test("日志页显示 OMS 回放覆盖率", async ({ page }) => {
+    await page.goto("/#/logs");
+    await waitForSnapshot(page);
+    await page.waitForFunction(() => window.QT.state.omsAudit && window.QT.state.omsAudit.loaded);
+    const card = page.locator(".card", { hasText: "OMS 审计回放" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("可完整回放");
+    await expect(card).toContainText("覆盖 100.00%");
+    await expect(card.locator('[data-action="order-replay"]').first()).toBeVisible();
+  });
+
   test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));

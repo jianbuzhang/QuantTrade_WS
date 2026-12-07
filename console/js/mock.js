@@ -56,8 +56,8 @@
     state.balance = 100000; state.dayStart = 99500; state.weekStart = 100100; state.monthStart = 98700;
     state.peak = 101800; state.kill = false; state.seq = 1200; state.auditSeq = 1;
     state.positions = [
-      { id: "POS-1001", symbol: "XAUUSD", side: "buy", qty: 0.5, entry: 2641.20, sl: 2632.00, tp: 2665.00, strategy: "S1", opened_at: nowIso() },
-      { id: "POS-1002", symbol: "EURUSD", side: "sell", qty: 1.0, entry: 1.08650, sl: 1.09050, tp: 1.07850, strategy: "S2", opened_at: nowIso() },
+      { id: "POS-1001", order_id: "ORD-1001", symbol: "XAUUSD", side: "buy", qty: 0.5, entry: 2641.20, sl: 2632.00, tp: 2665.00, strategy: "S1", opened_at: nowIso() },
+      { id: "POS-1002", order_id: "ORD-1002", symbol: "EURUSD", side: "sell", qty: 1.0, entry: 1.08650, sl: 1.09050, tp: 1.07850, strategy: "S2", opened_at: nowIso() },
       { id: "POS-1003", symbol: "GBPUSD", side: "buy", qty: 0.3, entry: 1.27100, sl: 1.26700, tp: 1.27900, strategy: "S3", opened_at: nowIso() }
     ];
     state.orders = [
@@ -84,6 +84,7 @@
     audit("SESSION_START", "system", "离线演示会话启动，SIM 模式");
     audit("SNAPSHOT", "system", "初始快照已生成（offline mock）");
     audit("STRATEGY_PAUSE", "S3", "均值回归进入观察，自动降权 50%");
+    state.orders.forEach(o => audit("ORDER_IMPORTED", o.id, "启动导入 " + o.symbol + " " + String(o.side).toUpperCase() + " " + o.qty + " · " + o.status));
     state.quotes = {};
     SYMBOLS.forEach(s => { state.quotes[s] = quote(s); });
   }
@@ -196,7 +197,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.21.0", env: "SIM",
+      app: "QT Console", version: "0.22.0", env: "SIM",
       storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
@@ -208,7 +209,7 @@
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
         { name: "Realtime Hub", role: "WS / SSE 增量推送", version: "0.8", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.21.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.22.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -247,7 +248,7 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.21.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.22.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),
@@ -418,6 +419,62 @@
     return { alert: deep(a), audit_id: audit("ALERT_ACK", id, a.title) };
   }
 
+  function orderReplay(id) {
+    const order = state.orders.find(o => o.id === id);
+    if (!order) throw new Error("order not found");
+    const positions = state.positions.filter(p => p.order_id === id).map(deep);
+    const positionIds = positions.map(p => p.id);
+    const audits = state.audit
+      .filter(a => a.entity === id || positionIds.indexOf(a.entity) >= 0)
+      .slice().reverse()
+      .map((a, i) => Object.assign(deep(a), { seq: i + 1, before: null, after: null, prev_hash: null, hash: "OFFLINE-" + (i + 1) }));
+    const timeline = audits.map(a => ({
+      kind: "audit", ts: a.ts, action: a.action, detail: a.detail, actor: a.actor,
+      audit_id: a.id, seq: a.seq, before: a.before, after: a.after
+    }));
+    const filled = Number(order.filled_qty || 0) > 0 || order.status === "FILLED" || order.status === "PARTIALLY_FILLED";
+    const checks = [
+      { id: "order", label: "订单主记录", ok: true, detail: order.id },
+      { id: "events", label: "状态迁移事件", ok: true, detail: "离线模拟" },
+      { id: "audits", label: "决策审计记录", ok: audits.length > 0, detail: audits.length + " 条" },
+      { id: "link", label: "事件与审计关联", ok: true, detail: "离线模拟" }
+    ];
+    if (filled) checks.push({ id: "positions", label: "持仓映射", ok: positions.length > 0, detail: positions.length + " 个持仓" });
+    const missing = checks.filter(c => !c.ok).map(c => c.label);
+    return {
+      order: deep(order), events: [{ id: 1, from: null, to: order.status, ts: order.created_at, detail: "offline", audit_id: audits[0] ? audits[0].id : null }],
+      fills: [], positions: positions, audits: audits, timeline: timeline, checks: checks,
+      complete: missing.length === 0, missing: missing,
+      chain: { ok: true, checked: audits.length, total: audits.length, head_seq: audits.length, key_source: "offline" },
+      counts: { events: 1, audits: audits.length, fills: 0, positions: positions.length, timeline: timeline.length },
+      generated_at: nowIso()
+    };
+  }
+
+  function omsAuditSummary() {
+    const auditEntities = state.audit.reduce((m, a) => { m[a.entity] = (m[a.entity] || 0) + 1; return m; }, {});
+    const items = state.orders.map(o => {
+      const positions = state.positions.filter(p => p.order_id === o.id).length;
+      const audits = auditEntities[o.id] || 0;
+      const filled = Number(o.filled_qty || 0) > 0 || o.status === "FILLED" || o.status === "PARTIALLY_FILLED";
+      const missing = [];
+      if (!audits) missing.push("决策审计");
+      if (filled && !positions) missing.push("持仓映射");
+      return {
+        id: o.id, client_order_id: o.client_order_id, symbol: o.symbol, side: o.side, status: o.status,
+        source: o.source, created_at: o.created_at, events: 1, audits: audits, fills: 0, positions: positions,
+        complete: missing.length === 0, missing: missing
+      };
+    });
+    const replayable = items.filter(i => i.complete).length;
+    return {
+      total: items.length, replayable: replayable, incomplete: items.length - replayable,
+      coverage_pct: items.length ? round(replayable / items.length * 100, 2) : 0,
+      chain: { ok: true, checked: state.audit.length, total: state.audit.length, head_seq: state.audit.length, key_source: "offline" },
+      items: items, generated_at: nowIso()
+    };
+  }
+
   function auditQuery(params) {
     const limit = Math.max(1, Math.min(Number(params.limit) || 25, 500));
     const offset = Math.max(0, Number(params.offset) || 0);
@@ -464,6 +521,7 @@
   window.QTMock = {
     INST, SYMBOLS, LIMITS, state, reset, snapshot, preview, place, cancelOrder,
     closePosition, modifyOrder, flattenAll, strategyAction, killSwitch, ackAlert, candles, auditQuery,
+    orderReplay, omsAuditSummary,
     resetDemo() { reset(); return snapshot(); }
   };
   reset();

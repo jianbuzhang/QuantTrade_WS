@@ -118,7 +118,7 @@
         '<td class="num">' + F.price(o.price, F.priceDigits(o.symbol)) + "</td>" +
         '<td>' + badge(o.status, statusTone) + "</td>" +
         '<td class="small">' + F.esc(o.source) + "</td>" +
-        '<td>' + (open ? '<button class="btn tiny ghost" data-action="modify-order" data-id="' + o.id + '">改单</button><button class="btn tiny ghost" data-action="cancel-order" data-id="' + o.id + '">撤单</button>' : "") + "</td>" +
+        '<td><button class="btn tiny ghost" data-action="order-replay" data-id="' + o.id + '">回放</button>' + (open ? '<button class="btn tiny ghost" data-action="modify-order" data-id="' + o.id + '">改单</button><button class="btn tiny ghost" data-action="cancel-order" data-id="' + o.id + '">撤单</button>' : "") + "</td>" +
       "</tr>";
     }).join("");
     return '<div class="table-wrap"><table class="table"><thead><tr><th>订单号</th><th>时间</th><th>品种</th><th>方向</th><th>手数</th><th>成交/剩余</th><th>类型</th><th>价格</th><th>状态</th><th>来源</th><th></th></tr></thead><tbody>' + body + "</tbody></table></div>";
@@ -732,7 +732,30 @@
       "</div>" +
       '<div class="table-wrap"><table class="table"><thead><tr><th>日期</th><th>事件数</th><th>seq 范围</th><th>SHA-256</th><th>归档人</th><th></th></tr></thead><tbody>' + archiveRows + "</tbody></table></div>",
       '<span class="badge ok">不可变文件</span>');
-    return ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
+    const oms = QT.state.omsAudit.summary;
+    const omsBadge = !oms
+      ? '<span class="badge muted">未加载</span>'
+      : oms.incomplete
+        ? '<span class="badge danger">覆盖 ' + F.pct(oms.coverage_pct) + "</span>"
+        : '<span class="badge ok">覆盖 ' + F.pct(oms.coverage_pct) + "</span>";
+    const omsRows = oms && oms.items && oms.items.length
+      ? oms.items.slice(0, 6).map(o =>
+          "<tr><td class=\"mono small\">" + F.esc(o.id) + "</td><td><b>" + F.esc(o.symbol) + "</b> " + F.esc(o.side) + "</td><td>" + badge(o.status, o.status === "FILLED" ? "ok" : o.status === "NEW" ? "warn" : "muted") + "</td><td class=\"num\">" + F.esc(o.events) + "</td><td class=\"num\">" + F.esc(o.fills) + "</td><td class=\"num\">" + F.esc(o.audits) + "</td><td>" + (o.complete ? badge("完整", "ok") : badge("缺口 " + (o.missing || []).length, "danger")) + "</td><td><button class=\"btn tiny ghost\" data-action=\"order-replay\" data-id=\"" + F.esc(o.id) + "\">回放</button></td></tr>"
+        ).join("")
+      : '<tr><td colspan="8" class="empty">暂无订单；下单后可按订单完整回放。</td></tr>';
+    const omsCard = card("OMS 审计回放 " + omsBadge,
+      '<div class="storage-grid">' +
+        '<div class="storage-item"><span>订单总数</span><b>' + (oms ? F.esc(oms.total) : "—") + "</b></div>" +
+        '<div class="storage-item"><span>可完整回放</span><b class="pos">' + (oms ? F.esc(oms.replayable) : "—") + "</b></div>" +
+        '<div class="storage-item"><span>存在缺口</span><b class="' + (oms && oms.incomplete ? "neg" : "pos") + '">' + (oms ? F.esc(oms.incomplete) : "—") + "</b></div>" +
+        '<div class="storage-item"><span>审计哈希链</span><b class="' + (oms && oms.chain && oms.chain.ok ? "pos" : "warn-text") + '">' + (oms && oms.chain && oms.chain.ok ? "完整" : "待校验") + "</b></div>" +
+      "</div>" +
+      '<div class="filterbar"><span class="hint">逐单拼接 order_events / trade_fills / trade_positions / audit_events，校验事件-审计关联与哈希链。</span>' +
+        '<button class="btn tiny ghost" data-action="oms-refresh">刷新 OMS</button>' +
+      "</div>" +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>订单</th><th>品种/方向</th><th>状态</th><th>事件</th><th>成交</th><th>审计</th><th>回放</th><th></th></tr></thead><tbody>' + omsRows + "</tbody></table></div>",
+      '<span class="badge ok">全链路</span>');
+    return omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
         '<div class="filterbar">' +
           '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
           '<select class="input" data-filter="logs-action">' + options + "</select>" +
@@ -872,6 +895,9 @@
     }
     if (page === "logs" && QT.loadArchives && !QT.state.archiveData.loaded && !QT.state.archiveData.loading) {
       QT.loadArchives();
+    }
+    if (page === "logs" && QT.loadOmsAudit && !QT.state.omsAudit.loaded && !QT.state.omsAudit.loading) {
+      QT.loadOmsAudit();
     }
     if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
       QT.loadAudit(true);

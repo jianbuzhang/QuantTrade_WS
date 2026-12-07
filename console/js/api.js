@@ -156,6 +156,17 @@
         () => mockAuditCsv(params || {})
       );
     },
+    omsAuditSummary: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/oms/audit/summary" + (qs ? "?" + qs : "")),
+        () => QTMock.omsAuditSummary()
+      );
+    },
+    orderReplay: (id) => withFallback(
+      () => request("/oms/orders/" + encodeURIComponent(id) + "/replay"),
+      () => QTMock.orderReplay(id)
+    ),
     auditArchives: () => withFallback(
       () => request("/audit/archives"),
       () => ({ items: [] })

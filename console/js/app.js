@@ -78,7 +78,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.21.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.22.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -244,6 +244,25 @@
     }
   }
   QT.loadArchives = loadArchives;
+
+  async function loadOmsAudit(force) {
+    const data = QT.state.omsAudit;
+    if (data.loading) return;
+    if (data.loaded && !force) return;
+    data.loading = true;
+    try {
+      data.summary = await QTApi.omsAuditSummary({ limit: 100 });
+      data.loaded = true;
+      data.loading = false;
+      if (QT.state.page === "logs") render();
+    } catch (e) {
+      data.loading = false;
+      data.loaded = true;
+      if (QT.state.page === "logs") render();
+      QT.ui.toast("OMS 审计加载失败：" + e.message, "error");
+    }
+  }
+  QT.loadOmsAudit = loadOmsAudit;
 
   async function archiveAudit() {
     const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
@@ -1170,6 +1189,53 @@
     });
   }
 
+  async function showOrderReplay(orderId) {
+    if (!orderId) return;
+    let res;
+    try {
+      res = await QTApi.orderReplay(orderId);
+    } catch (e) {
+      QT.ui.toast("OMS 回放加载失败：" + e.message, "error");
+      return;
+    }
+    const order = res.order || {};
+    const checks = (res.checks || []).map(c =>
+      '<div class="check-row ' + (c.ok ? "pass" : "fail") + '"><span class="check-icon">' + (c.ok ? "✓" : "×") + "</span><span>" + F.esc(c.label) + " · " + F.esc(c.detail) + "</span></div>"
+    ).join("");
+    const timeline = (res.timeline || []).length
+      ? res.timeline.map(t =>
+          '<div class="audit-replay-item">' +
+            '<div class="audit-replay-head"><b>' + F.esc(t.action) + '</b><span class="mono small">' +
+              (t.seq == null ? "" : "#" + F.esc(t.seq) + " · ") + F.esc(F.ts(t.ts)) + " · " + F.esc(t.kind) +
+            "</span></div>" +
+            '<div class="small">' + F.esc(t.detail || "") + (t.actor ? ' · <span class="mono tiny">' + F.esc(t.actor) + "</span>" : "") + "</div>" +
+            (t.before != null || t.after != null
+              ? '<div class="audit-replay-diff"><span>before ' + F.esc(compactJson(t.before)) + "</span><span>after " + F.esc(compactJson(t.after)) + "</span></div>"
+              : "") +
+          "</div>"
+        ).join("")
+      : '<div class="empty">暂无事件。</div>';
+    const counts = res.counts || {};
+    QT.ui.modal({
+      title: "OMS 全链路回放 · " + F.esc(orderId),
+      body:
+        '<div class="confirm-grid">' +
+          '<div><span>订单</span><b class="mono">' + F.esc(order.symbol || "—") + " · " + F.esc(order.side || "") + " " + F.esc(order.qty == null ? "" : order.qty) + "</b></div>" +
+          '<div><span>状态</span><b><span class="badge ' + (res.complete ? "ok" : "warn") + '">' + F.esc(order.status || "—") + "</span></b></div>" +
+          '<div><span>回放结果</span><b class="' + (res.complete ? "pos" : "neg") + '">' + (res.complete ? "完整" : "缺口 " + (res.missing || []).length + " 项") + "</b></div>" +
+          '<div><span>事件 / 成交</span><b>' + F.esc(counts.events == null ? "—" : counts.events) + " / " + F.esc(counts.fills == null ? "—" : counts.fills) + "</b></div>" +
+          '<div><span>持仓 / 审计</span><b>' + F.esc(counts.positions == null ? "—" : counts.positions) + " / " + F.esc(counts.audits == null ? "—" : counts.audits) + "</b></div>" +
+          '<div><span>哈希链</span><b class="' + ((res.chain && res.chain.ok) ? "pos" : "neg") + '">' + ((res.chain && res.chain.ok) ? "完整" : "异常") + "</b></div>" +
+        "</div>" +
+        (res.complete ? "" : '<div class="modal-warn">缺失：' + F.esc((res.missing || []).join("、")) + "</div>") +
+        checks +
+        '<label class="modal-label">决策时间线</label>' +
+        timeline,
+      confirmText: "关闭",
+      onConfirm: async () => {}
+    });
+  }
+
   async function verifyAudit() {
     try {
       const res = await QTApi.auditVerify();
@@ -1285,6 +1351,8 @@
       if (action === "archive-audit") { archiveAudit(); return; }
       if (action === "archive-refresh") { loadArchives(true); return; }
       if (action === "archive-verify") { verifyArchive(el.getAttribute("data-day")); return; }
+      if (action === "order-replay") { showOrderReplay(el.getAttribute("data-id")); return; }
+      if (action === "oms-refresh") { loadOmsAudit(true); return; }
       if (action === "audit-replay") { const entity = el.getAttribute("data-entity"); QT.ui.closeModal(); showAuditReplay(entity); return; }
       if (action === "audit-prev") {
         const a = QT.state.auditData;

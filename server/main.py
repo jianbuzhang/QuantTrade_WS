@@ -380,6 +380,22 @@ def execution_recompute(date: str | None = Query(default=None), _: Session = Dep
     return STATE.execution_summary(date, force=True)
 
 
+# ------------------------------------------------------------------ OMS audit replay
+@app.get("/api/v1/oms/audit/summary", tags=["oms"])
+def oms_audit_summary(limit: int = Query(default=200, ge=1, le=500)):
+    """Replay coverage across recent orders (events / audits / fills / positions)."""
+    return STATE.oms_audit_summary(limit)
+
+
+@app.get("/api/v1/oms/orders/{order_id}/replay", tags=["oms"])
+def oms_order_replay(order_id: str):
+    """Full decision timeline for one order: state transitions, fills, audits."""
+    try:
+        return STATE.order_replay(order_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="订单不存在") from exc
+
+
 # ------------------------------------------------------------------ reconciliation
 @app.get("/api/v1/reconcile", tags=["ledger"])
 def reconcile_status():

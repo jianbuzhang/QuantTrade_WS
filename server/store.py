@@ -984,6 +984,316 @@ class StateStore:
             ]
         return {"items": rows, "total": int(total), "limit": limit, "offset": offset}
 
+    def order_timeline(self, order_id: str) -> dict[str, Any] | None:
+        """Full OMS replay for one order: state transitions, fills, positions and audits.
+
+        The timeline is assembled from the normalized ledger plus the append-only
+        audit chain. Every entry keeps its source and audit link so a reviewer can
+        verify the decision path without trusting the UI.
+        """
+        with self.lock, self._connect() as conn:
+            cursor = conn.execute("SELECT * FROM trade_orders WHERE id = ?", (order_id,))
+            row = cursor.fetchone()
+            if not row:
+                return None
+            order = dict(zip([d[0] for d in cursor.description], row, strict=False))
+
+            events = [
+                {
+                    "id": item[0],
+                    "from": item[1],
+                    "to": item[2],
+                    "ts": item[3],
+                    "detail": item[4],
+                    "audit_id": item[5],
+                }
+                for item in conn.execute(
+                    "SELECT id, from_status, to_status, ts, detail, audit_id "
+                    "FROM order_events WHERE order_id = ? ORDER BY id ASC",
+                    (order_id,),
+                )
+            ]
+
+            cursor = conn.execute(
+                "SELECT * FROM trade_fills WHERE order_id = ? ORDER BY ts ASC, rowid ASC",
+                (order_id,),
+            )
+            fills = [
+                dict(zip([d[0] for d in cursor.description], item, strict=False))
+                for item in cursor.fetchall()
+            ]
+
+            cursor = conn.execute(
+                "SELECT * FROM trade_positions WHERE order_id = ? ORDER BY opened_at ASC",
+                (order_id,),
+            )
+            positions = [
+                dict(zip([d[0] for d in cursor.description], item, strict=False))
+                for item in cursor.fetchall()
+            ]
+
+            position_ids = [str(item["id"]) for item in positions if item.get("id")]
+            audit_ids = {str(item["audit_id"]) for item in events + fills if item.get("audit_id")}
+            clauses = ["entity = ?"]
+            params: list[Any] = [order_id]
+            if audit_ids:
+                clauses.append("id IN (" + ",".join("?" for _ in audit_ids) + ")")
+                params.extend(sorted(audit_ids))
+            if position_ids:
+                clauses.append("entity IN (" + ",".join("?" for _ in position_ids) + ")")
+                params.extend(position_ids)
+            where = "(" + " OR ".join(clauses) + ")"
+            if order.get("created_at"):
+                where += " AND ts >= ?"
+                params.append(order["created_at"])
+            audits = [
+                _row_to_audit(item)
+                for item in conn.execute(
+                    SELECT_AUDIT + " WHERE " + where + " ORDER BY seq ASC",
+                    params,
+                )
+            ]
+
+        chain = self.verify_audit()
+        audit_by_id = {str(item["id"]): item for item in audits}
+        timeline: list[dict[str, Any]] = []
+        for item in audits:
+            timeline.append(
+                {
+                    "kind": "audit",
+                    "ts": item.get("ts"),
+                    "action": item.get("action"),
+                    "detail": item.get("detail"),
+                    "actor": item.get("actor"),
+                    "audit_id": item.get("id"),
+                    "seq": item.get("seq"),
+                    "before": item.get("before"),
+                    "after": item.get("after"),
+                }
+            )
+        for item in events:
+            if item.get("audit_id") and str(item["audit_id"]) in audit_by_id:
+                continue
+            timeline.append(
+                {
+                    "kind": "state",
+                    "ts": item.get("ts"),
+                    "action": "STATE",
+                    "detail": item.get("detail"),
+                    "from": item.get("from"),
+                    "to": item.get("to"),
+                    "audit_id": item.get("audit_id"),
+                    "seq": None,
+                }
+            )
+        for item in fills:
+            if item.get("audit_id") and str(item["audit_id"]) in audit_by_id:
+                continue
+            timeline.append(
+                {
+                    "kind": "fill",
+                    "ts": item.get("ts"),
+                    "action": item.get("kind") or "FILL",
+                    "detail": f"{item.get('side')} {item.get('qty')} @ {item.get('price')}",
+                    "audit_id": item.get("audit_id"),
+                    "seq": None,
+                }
+            )
+        timeline.sort(
+            key=lambda item: (
+                str(item.get("ts") or ""),
+                int(item["seq"]) if item.get("seq") is not None else -1,
+                0 if item.get("kind") == "audit" else 1,
+            )
+        )
+
+        filled = float(order.get("filled_qty") or 0) > 0 or order.get("status") in {
+            "FILLED",
+            "PARTIALLY_FILLED",
+        }
+        linked = all(
+            not item.get("audit_id") or str(item["audit_id"]) in audit_by_id for item in events
+        )
+        checks = [
+            {
+                "id": "order",
+                "label": "订单主记录",
+                "ok": True,
+                "detail": f"{order.get('symbol')} {order.get('side')} {order.get('qty')}",
+            },
+            {
+                "id": "events",
+                "label": "状态迁移事件",
+                "ok": bool(events),
+                "detail": f"{len(events)} 条 order_events",
+            },
+            {
+                "id": "audits",
+                "label": "决策审计记录",
+                "ok": bool(audits),
+                "detail": f"{len(audits)} 条审计事件",
+            },
+            {
+                "id": "link",
+                "label": "事件与审计关联",
+                "ok": linked,
+                "detail": "order_events.audit_id 均可解析",
+            },
+        ]
+        if filled:
+            checks.append(
+                {
+                    "id": "fills",
+                    "label": "成交明细",
+                    "ok": bool(fills),
+                    "detail": f"{len(fills)} 条成交",
+                }
+            )
+            checks.append(
+                {
+                    "id": "positions",
+                    "label": "持仓映射",
+                    "ok": bool(positions),
+                    "detail": f"{len(positions)} 个持仓",
+                }
+            )
+        checks.append(
+            {
+                "id": "chain",
+                "label": "审计哈希链",
+                "ok": bool(chain.get("ok")),
+                "detail": f"#{chain.get('head_seq')} · {chain.get('key_source')}",
+            }
+        )
+        missing = [item["label"] for item in checks if not item["ok"]]
+        return {
+            "order": order,
+            "events": events,
+            "fills": fills,
+            "positions": positions,
+            "audits": audits,
+            "timeline": timeline,
+            "checks": checks,
+            "complete": not missing,
+            "missing": missing,
+            "chain": {
+                "ok": chain.get("ok"),
+                "checked": chain.get("checked"),
+                "total": chain.get("total"),
+                "head_seq": chain.get("head_seq"),
+                "head_hash": chain.get("head_hash"),
+                "key_source": chain.get("key_source"),
+            },
+            "counts": {
+                "events": len(events),
+                "audits": len(audits),
+                "fills": len(fills),
+                "positions": len(positions),
+                "timeline": len(timeline),
+            },
+        }
+
+    def oms_audit_summary(self, limit: int = 200) -> dict[str, Any]:
+        """Coverage of OMS replay across recent orders (events + audits + fills + positions)."""
+        limit = max(1, min(int(limit), 500))
+        with self.lock, self._connect() as conn:
+            cursor = conn.execute(
+                "SELECT id, client_order_id, symbol, side, status, qty, filled_qty, "
+                "source, created_at FROM trade_orders "
+                "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (limit,),
+            )
+            orders = [
+                dict(zip([d[0] for d in cursor.description], item, strict=False))
+                for item in cursor.fetchall()
+            ]
+            event_counts = {
+                row[0]: int(row[1])
+                for row in conn.execute(
+                    "SELECT order_id, COUNT(*) FROM order_events GROUP BY order_id"
+                )
+            }
+            fill_counts = {
+                row[0]: int(row[1])
+                for row in conn.execute(
+                    "SELECT order_id, COUNT(*) FROM trade_fills "
+                    "WHERE order_id IS NOT NULL GROUP BY order_id"
+                )
+            }
+            position_counts = {
+                row[0]: int(row[1])
+                for row in conn.execute(
+                    "SELECT order_id, COUNT(*) FROM trade_positions "
+                    "WHERE order_id IS NOT NULL GROUP BY order_id"
+                )
+            }
+            audit_rows = conn.execute(
+                "SELECT entity, ts FROM audit_events WHERE action LIKE 'ORDER%'"
+            ).fetchall()
+        chain = self.verify_audit()
+        items: list[dict[str, Any]] = []
+        for order in orders:
+            order_id = str(order.get("id"))
+            created_at = str(order.get("created_at") or "")
+            audit_count = sum(
+                1
+                for entity, ts in audit_rows
+                if str(entity) == order_id and (not created_at or str(ts) >= created_at)
+            )
+            filled = float(order.get("filled_qty") or 0) > 0 or order.get("status") in {
+                "FILLED",
+                "PARTIALLY_FILLED",
+            }
+            checks = [
+                {"id": "events", "label": "状态迁移", "ok": event_counts.get(order_id, 0) > 0},
+                {"id": "audits", "label": "决策审计", "ok": audit_count > 0},
+            ]
+            if filled:
+                checks.append(
+                    {"id": "fills", "label": "成交明细", "ok": fill_counts.get(order_id, 0) > 0}
+                )
+                checks.append(
+                    {
+                        "id": "positions",
+                        "label": "持仓映射",
+                        "ok": position_counts.get(order_id, 0) > 0,
+                    }
+                )
+            checks.append({"id": "chain", "label": "哈希链", "ok": bool(chain.get("ok"))})
+            missing = [item["label"] for item in checks if not item["ok"]]
+            items.append(
+                {
+                    "id": order_id,
+                    "client_order_id": order.get("client_order_id"),
+                    "symbol": order.get("symbol"),
+                    "side": order.get("side"),
+                    "status": order.get("status"),
+                    "source": order.get("source"),
+                    "created_at": order.get("created_at"),
+                    "events": event_counts.get(order_id, 0),
+                    "audits": audit_count,
+                    "fills": fill_counts.get(order_id, 0),
+                    "positions": position_counts.get(order_id, 0),
+                    "complete": not missing,
+                    "missing": missing,
+                }
+            )
+        replayable = sum(1 for item in items if item["complete"])
+        return {
+            "total": len(items),
+            "replayable": replayable,
+            "incomplete": len(items) - replayable,
+            "coverage_pct": _round(replayable / len(items) * 100, 2) if items else 0.0,
+            "chain": {
+                "ok": chain.get("ok"),
+                "checked": chain.get("checked"),
+                "total": chain.get("total"),
+                "head_seq": chain.get("head_seq"),
+                "key_source": chain.get("key_source"),
+            },
+            "items": items,
+        }
+
     def query_ledger_positions(
         self,
         limit: int = 50,
