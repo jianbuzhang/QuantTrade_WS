@@ -79,7 +79,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.27.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.28.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -382,8 +382,17 @@
     }
   }
 
-  async function replayRiskDecision(decisionId) {
+  async function resetRiskBreakers() {
     try {
+      await QTApi.resetBreakers();
+      QT.ui.toast("账户级熔断已复位", "success");
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("熔断复位失败：" + e.message, "error");
+    }
+  }
+
+  async function replayRiskDecision(decisionId) {    try {
       const res = await QTApi.replayRiskDecision(decisionId);
       const diffs = (res.diffs || []).map(d => '<div class="check-row fail"><span class="check-icon">×</span><span>' + F.esc(d.rule) + " · " + F.esc(d.original) + " → " + F.esc(d.replay) + "</span></div>").join("");
       QT.ui.modal({
@@ -1569,6 +1578,7 @@
       if (action === "freeze-run") { freezeDeployment(); return; }
       if (action === "risk-drill-run") { runRiskDrill(el.getAttribute("data-id")); return; }
       if (action === "risk-replay") { replayRiskDecision(el.getAttribute("data-id")); return; }
+      if (action === "risk-breaker-reset") { resetRiskBreakers(); return; }
       if (action === "alert-runbook") { showAlertRunbook(el.getAttribute("data-id")); return; }
       if (action === "runbook-drill") { QT.ui.closeModal(); drillRunbook(el.getAttribute("data-id")); return; }
       if (action === "app-logs-refresh") { loadAppLogs(true); return; }

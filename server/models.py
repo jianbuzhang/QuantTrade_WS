@@ -48,6 +48,16 @@ class ClosePositionRequest(BaseModel):
     qty: float | None = Field(default=None, gt=0, le=20)
 
 
+class PositionSizeRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    symbol: str = Field(min_length=3, max_length=12)
+    entry: float = Field(gt=0)
+    stop: float = Field(gt=0)
+    risk_pct: float | None = Field(default=None, gt=0, le=5)
+    equity: float | None = Field(default=None, gt=0)
+    atr: float | None = Field(default=None, gt=0)
+
+
 class OrderModifyRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     price: float | None = Field(default=None, gt=0)

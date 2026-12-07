@@ -265,6 +265,18 @@
       () => request("/deployment/freeze", { method: "POST" }),
       () => QTMock.freezeDeployment()
     ),
+    riskParameters: () => withFallback(
+      () => request("/risk/parameters"),
+      () => QTMock.riskParameters()
+    ),
+    positionSize: (payload) => withFallback(
+      () => request("/risk/position-size", { method: "POST", body: JSON.stringify(payload) }),
+      () => QTMock.positionSize(payload)
+    ),
+    resetBreakers: () => withFallback(
+      () => request("/risk/breakers/reset", { method: "POST" }),
+      () => QTMock.resetBreakers()
+    ),
     auditArchives: () => withFallback(
       () => request("/audit/archives"),
       () => ({ items: [] })

@@ -197,7 +197,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.27.0", env: "SIM",
+      app: "QT Console", version: "0.28.0", env: "SIM",
       storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
@@ -209,7 +209,7 @@
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
         { name: "Realtime Hub", role: "WS / SSE 增量推送", version: "0.8", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.27.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.28.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -262,7 +262,7 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.27.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.28.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, account_sync: accountSyncView(acc), quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),
@@ -272,6 +272,7 @@
       risk_events: deep(state.riskEvents.slice(0, 30)),
       risk_decisions: { total: (state.riskDecisions || []).length, passed: 0, rejected: 0, recent: [] },
       risk_drills: riskDrills(),
+      risk_breakers: state.riskBreakers || { active: false, reasons: [], checks: {}, metrics: {} },
       freeze: state.lastFreeze || null,
       system: system(), equity_curve: equityCurve(acc.equity)
     };
@@ -513,7 +514,7 @@
     const q = String(params.q || "").toLowerCase();
     const rows = state.audit.map(a => ({
       id: "LOG-" + a.id, ts: a.ts, level: "info", event: "audit", message: a.detail,
-      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.27.0",
+      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.28.0",
       actor: a.actor, request_id: a.request_id, action: a.action, entity: a.entity,
       path: "/api/v1/audit", ip: null
     })).filter(item =>
@@ -526,7 +527,7 @@
 
   function logsSchema() {
     return {
-      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.27.0", path: "offline-mock",
+      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.28.0", path: "offline-mock",
       fields: { ts: "时间", level: "级别", event: "事件", message: "消息", request_id: "请求 ID", actor: "操作者" },
       levels: ["debug", "info", "warn", "error"],
       redacted_keys: ["password", "token", "secret", "authorization"],
@@ -710,13 +711,32 @@
       { id: "recovery", label: "恢复检查通过", ok: true, detail: "offline" },
       { id: "runbook", label: "P0/P1 Runbook 全覆盖", ok: true, detail: "offline" }
     ];
-    return { kind: "simulation-freeze", version: "0.27.0", git_commit: "offline", env: "SIM", generated_at: nowIso(), data_version: "sim-market-v1", configs: {}, strategies: [], checks: checks, ready: true, last_freeze: state.lastFreeze || null };
+    return { kind: "simulation-freeze", version: "0.28.0", git_commit: "offline", env: "SIM", generated_at: nowIso(), data_version: "sim-market-v1", configs: {}, strategies: [], checks: checks, ready: true, last_freeze: state.lastFreeze || null };
   }
 
   function freezeDeployment() {
     const manifest = freezeStatus();
     state.lastFreeze = { version: manifest.version, git_commit: manifest.git_commit, generated_at: manifest.generated_at, path: "offline", actor: "offline", ready: true, checks: manifest.checks };
     return { manifest: manifest, freeze: state.lastFreeze, audit_id: audit("DEPLOYMENT_FROZEN", manifest.version, "冻结模拟盘部署") };
+  }
+
+  function riskParameters() {
+    return { source: "configs/risk.yaml", version: "v1.0", limits: LIMITS, rules: [], rule_count: 0 };
+  }
+
+  function positionSize(payload) {
+    const inst = INST[String(payload.symbol || "").toUpperCase()] || INST.XAUUSD;
+    const riskPct = Number(payload.risk_pct || LIMITS.perTrade);
+    const equity = Number(payload.equity || 100000);
+    const distance = Math.abs(Number(payload.entry) - Number(payload.stop));
+    const pipDistance = inst.pip ? distance / inst.pip : 0;
+    const lots = Math.min(inst.maxLot, Math.max(0, Math.floor((equity * riskPct / 100) / (pipDistance * inst.pipValue || 1) * 100) / 100));
+    return { symbol: payload.symbol, entry: payload.entry, stop: payload.stop, pip_distance: round(pipDistance, 2), risk_pct: riskPct, equity, suggested_lots: lots, actual_risk: round(lots * pipDistance * inst.pipValue, 2), actual_risk_pct: riskPct };
+  }
+
+  function resetBreakers() {
+    state.riskBreakers = { active: false, reasons: [], checks: {}, metrics: {} };
+    return { ok: true, breakers: state.riskBreakers, audit_id: audit("RISK_BREAKER_RESET", "account", "离线复位熔断") };
   }
 
   function auditQuery(params) {
@@ -769,6 +789,7 @@
     alertDispatch, testAlert, runbooks, runbookCoverage, alertRunbook, drillRunbook,
     idempotencySummary, recovery, drills, runDrill, dailyReport, sendDailyReport,
     riskDecisions, replayRiskDecision, riskDrills, runRiskDrill, freezeStatus, freezeDeployment,
+    riskParameters, positionSize, resetBreakers,
     resetDemo() { reset(); return snapshot(); }
   };
   reset();

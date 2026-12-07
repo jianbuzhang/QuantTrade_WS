@@ -24,6 +24,7 @@ import uvicorn
 import yaml
 
 from . import drills, freeze, runbooks
+from . import risk as risk_engine
 from .alerts import DISPATCHER
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID
 from .config import (
@@ -94,6 +95,11 @@ class TradingState:
         self.restore_seconds = 0.0
         self.last_report_sent: str | None = None
         self.last_freeze: dict[str, Any] | None = None
+        self.spread_history: dict[str, list[float]] = {symbol: [] for symbol in INSTRUMENTS}
+        self.breaker_active: dict[str, bool] = {}
+        self.breaker_reasons: list[str] = []
+        self.last_breaker_eval: dict[str, Any] | None = None
+        self.consecutive_losses = 0
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -144,6 +150,9 @@ class TradingState:
             self.risk_drills = list(data.get("risk_drills", []))
             self.last_report_sent = data.get("last_report_sent")
             self.last_freeze = data.get("last_freeze")
+            self.consecutive_losses = int(data.get("consecutive_losses", 0))
+            self.breaker_active = dict(data.get("breaker_active", {}))
+            self.breaker_reasons = list(data.get("breaker_reasons", []))
             self.audit = list(data.get("audit", []))
             self.risk_events = list(data.get("risk_events", []))
             self.connectivity_events = list(data.get("connectivity_events", []))
@@ -179,6 +188,9 @@ class TradingState:
                 "risk_drills": self.risk_drills[:200],
                 "last_report_sent": self.last_report_sent,
                 "last_freeze": self.last_freeze,
+                "consecutive_losses": self.consecutive_losses,
+                "breaker_active": self.breaker_active,
+                "breaker_reasons": self.breaker_reasons,
                 "audit": self.audit,
                 "risk_events": self.risk_events,
                 "connectivity_events": self.connectivity_events,
@@ -337,6 +349,11 @@ class TradingState:
             self.risk_drills = []
             self.last_report_sent = None
             self.last_freeze = None
+            self.spread_history = {symbol: [] for symbol in INSTRUMENTS}
+            self.breaker_active = {}
+            self.breaker_reasons = []
+            self.last_breaker_eval = None
+            self.consecutive_losses = 0
             self.alerts = []
             self._add_alert(
                 "P1",
@@ -418,6 +435,12 @@ class TradingState:
     def _next_id(self, prefix: str) -> str:
         self._seq += 1
         return f"{prefix}-{self._seq}"
+
+    def _record_trade_result(self, realized: float) -> None:
+        if float(realized) < 0:
+            self.consecutive_losses += 1
+        else:
+            self.consecutive_losses = 0
 
     @staticmethod
     def _order_signature(data: dict[str, Any]) -> str:
@@ -1966,6 +1989,135 @@ class TradingState:
             self._persist()
             return {"manifest": manifest, "freeze": record, "audit_id": audit_id}
 
+    def risk_parameters(self) -> dict[str, Any]:
+        return risk_engine.risk_parameters()
+
+    def position_size(self, payload: dict[str, Any]) -> dict[str, Any]:
+        symbol = str(payload.get("symbol", "")).upper()
+        if symbol not in INSTRUMENTS:
+            raise ValueError(f"未知品种：{symbol}")
+        with self.lock:
+            self._refresh_quotes()
+            views = [self._position_view(item) for item in self.positions]
+            account = self._account_view(views)
+        return risk_engine.position_size(
+            symbol,
+            float(payload.get("entry") or 0),
+            float(payload.get("stop") or 0),
+            risk_pct=float(payload.get("risk_pct") or LIMITS["per_trade_risk_pct"]),
+            equity=float(payload.get("equity") or account["equity"]),
+            atr=float(payload["atr"]) if payload.get("atr") is not None else None,
+        )
+
+    def evaluate_breakers(self) -> dict[str, Any]:
+        with self.lock:
+            self._refresh_quotes()
+            views = [self._position_view(item) for item in self.positions]
+            account = self._account_view(views)
+            daily_loss = max(0.0, -float(account["day_pnl"]))
+            daily_pct = daily_loss / self.day_start_equity * 100 if self.day_start_equity else 0
+            weekly_pct = (
+                max(0.0, self.week_start_equity - float(account["equity"]))
+                / self.week_start_equity
+                * 100
+                if self.week_start_equity
+                else 0
+            )
+            monthly_pct = (
+                max(0.0, self.month_start_equity - float(account["equity"]))
+                / self.month_start_equity
+                * 100
+                if self.month_start_equity
+                else 0
+            )
+            drawdown = float(account["drawdown_pct"])
+            checks = {
+                "daily_loss": daily_pct > float(LIMITS["max_daily_loss_pct"]),
+                "weekly_loss": weekly_pct > float(LIMITS["max_weekly_loss_pct"]),
+                "monthly_loss": monthly_pct > float(LIMITS["max_monthly_loss_pct"]),
+                "drawdown": drawdown > float(LIMITS["max_drawdown_pct"]),
+                "consecutive_losses": self.consecutive_losses
+                >= int(LIMITS.get("max_consecutive_losses", 3)),
+            }
+            labels = {
+                "daily_loss": f"日亏损 {daily_pct:.2f}%",
+                "weekly_loss": f"周亏损 {weekly_pct:.2f}%",
+                "monthly_loss": f"月亏损 {monthly_pct:.2f}%",
+                "drawdown": f"回撤 {drawdown:.2f}%",
+                "consecutive_losses": f"连续亏损 {self.consecutive_losses} 笔",
+            }
+            reasons = [labels[key] for key, active in checks.items() if active]
+            was_active = any(self.breaker_active.values())
+            self.breaker_active = checks
+            self.breaker_reasons = reasons
+            result = {
+                "active": bool(reasons),
+                "reasons": reasons,
+                "checks": checks,
+                "metrics": {
+                    "daily_loss_pct": round(daily_pct, 2),
+                    "weekly_loss_pct": round(weekly_pct, 2),
+                    "monthly_loss_pct": round(monthly_pct, 2),
+                    "drawdown_pct": round(drawdown, 2),
+                    "consecutive_losses": self.consecutive_losses,
+                },
+                "checked_at": _utc(),
+            }
+            self.last_breaker_eval = result
+            if result["active"] and not was_active:
+                detail = "账户级熔断触发：" + "；".join(reasons)
+                self._add_alert("P0", "账户级熔断", detail, source="circuit_breaker")
+                self.risk_events.insert(
+                    0,
+                    {
+                        "id": self._next_id("RE"),
+                        "ts": _utc(),
+                        "rule": "circuit_breaker",
+                        "decision": "block",
+                        "detail": detail,
+                    },
+                )
+                self._audit(
+                    "RISK_BREAKER",
+                    "account",
+                    detail,
+                    before={"active": False},
+                    after=result,
+                )
+                self._persist()
+            return result
+
+    def risk_breaker_view(self) -> dict[str, Any]:
+        return self.last_breaker_eval or {
+            "active": False,
+            "reasons": [],
+            "checks": {},
+            "metrics": {},
+            "checked_at": None,
+        }
+
+    def reset_breakers(self, actor: str, reason: str = "") -> dict[str, Any]:
+        with self.lock:
+            before = dict(self.breaker_active)
+            self.breaker_active = {}
+            self.breaker_reasons = []
+            self.last_breaker_eval = {
+                "active": False,
+                "reasons": [],
+                "checks": before,
+                "metrics": {},
+                "checked_at": _utc(),
+            }
+            audit_id = self._audit(
+                "RISK_BREAKER_RESET",
+                "account",
+                reason or "人工复位账户级熔断",
+                before=before,
+                after={"active": False, "actor": actor, "reason": reason},
+            )
+            self._persist()
+            return {"ok": True, "breakers": self.risk_breaker_view(), "audit_id": audit_id}
+
     def metrics_snapshot(self) -> dict[str, Any]:
         """Compact state used by Prometheus gauges (no UI rendering)."""
         with self.lock:
@@ -2201,6 +2353,11 @@ class TradingState:
 
     def _refresh_quotes(self) -> None:
         self.quotes = self.market.quotes()
+        for symbol, quote in self.quotes.items():
+            history = self.spread_history.setdefault(symbol, [])
+            history.append(float(quote["spread"]))
+            if len(history) > 120:
+                del history[:-120]
 
     def _position_view(self, pos: dict[str, Any]) -> dict[str, Any]:
         inst = INSTRUMENTS[pos["symbol"]]
@@ -2334,6 +2491,8 @@ class TradingState:
                 "correlation_bucket_pct": LIMITS["correlation_bucket_pct"],
                 "news_window_minutes": LIMITS["news_window_minutes"],
                 "stale_tick_seconds": LIMITS["stale_tick_seconds"],
+                "spread_z_limit": LIMITS.get("spread_z_limit", 3.0),
+                "max_consecutive_losses": LIMITS.get("max_consecutive_losses", 3),
             },
             "usage": {
                 "daily_loss_used_pct": _round(daily_used, 1),
@@ -2733,6 +2892,7 @@ class TradingState:
 
     # ---------------------------------------------------------------- snapshot
     def snapshot(self) -> dict[str, Any]:
+        self.evaluate_breakers()
         with self.lock:
             self._refresh_quotes()
             self._match_limit_orders()
@@ -2763,6 +2923,7 @@ class TradingState:
                 "orders": [dict(o) for o in self.orders[:30]],
                 "strategies": strategies,
                 "risk": risk,
+                "risk_breakers": self.risk_breaker_view(),
                 "risk_decisions": self.risk_decision_summary(),
                 "connectivity": self._connectivity(),
                 "alerts": [dict(a) for a in self.alerts],
@@ -2964,6 +3125,11 @@ class TradingState:
             check("qty", 0.01 <= qty <= max_lot, f"手数需在 0.01–{max_lot:g} 之间")
             check("kill_switch", not self.kill_active, "Kill Switch 未触发")
             check(
+                "circuit_breaker",
+                not any(self.breaker_active.values()),
+                "账户级熔断已触发，禁止开新仓",
+            )
+            check(
                 "reconciliation",
                 self.reconcile_ok,
                 "账本对账存在差异，已暂停下单，请先核对/重置",
@@ -2973,7 +3139,7 @@ class TradingState:
                 self.sync_ok,
                 "账户同步偏差超过 1%，已暂停下单，请先手动同步/核对",
             )
-            tick_age = 0.2
+            tick_age = float(self._connectivity().get("tick_age_s", 0.0))
             check(
                 "stale_tick",
                 tick_age <= float(LIMITS["stale_tick_seconds"]),
@@ -2984,6 +3150,15 @@ class TradingState:
                 "spread",
                 quote["spread"] <= spread_limit,
                 f"点差 {quote['spread']} / 阈值 {spread_limit:.5g}",
+                "warn",
+            )
+            spread_z = risk_engine.spread_zscore(
+                self.spread_history.get(symbol, []), float(quote["spread"])
+            )
+            check(
+                "spread_z",
+                spread_z <= float(LIMITS.get("spread_z_limit", 3.0)),
+                f"点差 z-score {spread_z:.2f} / 阈值 {LIMITS.get('spread_z_limit', 3.0)}",
                 "warn",
             )
             check(
@@ -3076,6 +3251,18 @@ class TradingState:
 
             ok = all(c["ok"] for c in checks if c["level"] != "warn")
             fail = next((c for c in checks if not c["ok"] and c["level"] == "fail"), None)
+            suggested_stop = (
+                float(sl)
+                if sl_ok and sl is not None
+                else entry - atr_value * 1.5 if atr_value > 0 else entry - 1
+            )
+            suggested = risk_engine.position_size(
+                symbol,
+                entry,
+                suggested_stop,
+                risk_pct=float(LIMITS["per_trade_risk_pct"]),
+                equity=equity,
+            )
             result = {
                 "ok": ok,
                 "symbol": symbol,
@@ -3101,6 +3288,8 @@ class TradingState:
                 "tp": round(tp, digits) if tp_ok and tp is not None else None,
                 "risk_amount": _round(risk_amount),
                 "risk_pct": _round(risk_pct, 2),
+                "suggested_lots": suggested["suggested_lots"],
+                "suggested_risk": suggested["actual_risk"],
                 "margin": _round(margin),
                 "free_margin": _round(free_margin),
                 "rr": _round(rr, 2),
@@ -3637,6 +3826,7 @@ class TradingState:
                 realized = view["pnl"]
                 closed_qty = float(pos["qty"])
                 self.balance += realized
+                self._record_trade_result(realized)
                 self.positions.remove(pos)
                 audit_id = self._audit(
                     "POSITION_CLOSED",
@@ -3798,6 +3988,7 @@ class TradingState:
                         view = self._position_view(pos)
                         realized += view["pnl"]
                         self.balance += view["pnl"]
+                        self._record_trade_result(view["pnl"])
                         self.positions.remove(pos)
                         closed_rows.append((dict(pos), view))
                         closed += 1

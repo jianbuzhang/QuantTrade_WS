@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.27.0）
+# QT Console BFF API（v0.28.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -482,6 +482,39 @@ Runbook 列表、P0/P1 覆盖与最近演练：
 ### POST `/deployment/freeze`
 
 需要 risk；全部检查通过后生成 `freeze-*.json` 并写 `DEPLOYMENT_FROZEN` 审计。
+
+### GET `/risk/parameters`
+
+风控参数版本、limits 与规则目录：
+
+```json
+{
+  "source": "configs/risk.yaml",
+  "version": "v1.0",
+  "limits": {"per_trade_risk_pct": 0.5, "max_daily_loss_pct": 2.0, "spread_z_limit": 3.0},
+  "rule_count": 24
+}
+```
+
+### GET `/risk/rules`
+
+预交易规则清单（rule id、标签、fail/warn 级别）。
+
+### POST `/risk/position-size`
+
+```json
+{"symbol": "EURUSD", "entry": 1.0850, "stop": 1.0800, "risk_pct": 0.5}
+```
+
+返回 `suggested_lots`、`pip_distance`、`actual_risk`、`actual_risk_pct`、`capped_by_max_lot`。
+
+### GET `/risk/breakers`
+
+账户级熔断状态：`active`、`reasons`、日/周/月亏损、回撤、连续亏损与检查结果。
+
+### POST `/risk/breakers/reset?reason=...`
+
+需要 risk；人工复位熔断并写 `RISK_BREAKER_RESET` 审计。
 
 ### GET `/reconcile`
 

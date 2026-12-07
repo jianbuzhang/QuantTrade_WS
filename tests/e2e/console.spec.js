@@ -117,6 +117,7 @@ test.describe("控制台 UI 与可访问性", () => {
     await waitForSnapshot(page);
     await expect(page.locator(".card", { hasText: "风控审计日志" })).toBeVisible();
     await expect(page.locator(".card", { hasText: "风控演练" })).toBeVisible();
+    await expect(page.locator(".card", { hasText: "账户级熔断" })).toBeVisible();
     await page.goto("/#/settings");
     await waitForSnapshot(page);
     await page.waitForFunction(() => window.QT.state.freezeData && window.QT.state.freezeData.loaded);

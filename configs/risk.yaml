@@ -20,6 +20,8 @@ limits:
   news_window_minutes: 15
   stale_tick_seconds: 5
   max_orders_per_day: 20
+  spread_z_limit: 3.0
+  max_consecutive_losses: 3
 
 risk_buckets:
   - name: "USD 空头"

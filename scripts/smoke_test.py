@@ -444,14 +444,27 @@ def main() -> int:
             "checks=" + str(len(risk_drill["drill"]["checks"])),
         )
 
+        status, sized = call(
+            "/api/v1/risk/position-size",
+            "POST",
+            {"symbol": "XAUUSD", "entry": 2650.0, "stop": 2645.0, "risk_pct": 0.5},
+        )
+        assert status == 200 and sized["suggested_lots"] > 0
+        status, breakers = call("/api/v1/risk/breakers")
+        assert status == 200 and "active" in breakers
+        print(
+            "23. risk engine ...... lots=" + str(sized["suggested_lots"]),
+            "breakers=" + str(breakers["active"]),
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("23. reset demo ........ 3 positions restored (risk role)")
+        print("24. reset demo ........ 3 positions restored (risk role)")
 
         status, freeze = call("/api/v1/deployment/freeze", "POST", token=risk_token)
         assert status == 201 and freeze["manifest"]["ready"] is True
         print(
-            "24. deployment freeze .",
+            "25. deployment freeze .",
             freeze["manifest"]["version"],
             "commit=" + freeze["manifest"]["git_commit"][:8],
         )

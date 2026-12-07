@@ -53,6 +53,7 @@ from .models import (
     OrderCreateRequest,
     OrderModifyRequest,
     OrderPreviewRequest,
+    PositionSizeRequest,
     StrategyActionRequest,
     TotpRequest,
     UnlockRequest,
@@ -331,6 +332,37 @@ def health():
         "account_sync_ok": STATE.sync_ok,
         "disclaimer": "SIM 模拟环境，不构成投资建议",
     }
+
+
+@app.get("/api/v1/risk/parameters", tags=["risk"])
+def risk_parameters():
+    return STATE.risk_parameters()
+
+
+@app.get("/api/v1/risk/rules", tags=["risk"])
+def risk_rules():
+    return {"rules": STATE.risk_parameters()["rules"]}
+
+
+@app.post("/api/v1/risk/position-size", tags=["risk"])
+def risk_position_size(payload: PositionSizeRequest):
+    try:
+        return STATE.position_size(payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/risk/breakers", tags=["risk"])
+def risk_breakers():
+    return STATE.risk_breaker_view()
+
+
+@app.post("/api/v1/risk/breakers/reset", tags=["risk"])
+def risk_breakers_reset(
+    reason: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    return STATE.reset_breakers(session.username, reason or "")
 
 
 @app.get("/api/v1/risk/decisions", tags=["risk"])

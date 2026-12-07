@@ -496,6 +496,7 @@
           '<div><span>保证金</span><b>' + F.money(p.margin) + "</b></div>" +
           '<div><span>风险金额</span><b>' + F.money(p.risk_amount) + "</b></div>" +
           '<div><span>风险占比</span><b class="' + (p.risk_pct > 0.5 ? "neg" : "pos") + '">' + F.pct(p.risk_pct) + "</b></div>" +
+          '<div><span>建议手数</span><b>' + F.num(p.suggested_lots, 2) + "</b></div>" +
           '<div><span>R : R</span><b>' + p.rr.toFixed(2) + "</b></div>" +
           '<div><span>名义敞口</span><b>' + F.money(p.notional) + "</b></div>" +
         "</div>" +
@@ -643,6 +644,24 @@
             "<tr><td><b>" + F.esc(item.title) + "</b><br><span class=\"small muted\">" + F.esc(item.runbook || "—") + "</span></td><td>" + ((s.risk_drills.recent || []).some(d => d.scenario === item.id && d.ok) ? badge("已演练", "ok") : badge("待演练", "muted")) + "</td><td><button class=\"btn tiny ghost\" data-action=\"risk-drill-run\" data-id=\"" + F.esc(item.id) + "\" " + (QT.auth.canRisk() ? "" : "disabled") + ">演练</button></td></tr>"
           ).join("") + "</tbody></table></div>", "", "col-5") +
       "</div>" +
+      card("账户级熔断",
+        (function () {
+          const b = s.risk_breakers || { active: false, reasons: [], checks: {}, metrics: {} };
+          const rows = [
+            ["日亏损", b.metrics && b.metrics.daily_loss_pct, lim.max_daily_loss_pct],
+            ["周亏损", b.metrics && b.metrics.weekly_loss_pct, lim.max_weekly_loss_pct],
+            ["月亏损", b.metrics && b.metrics.monthly_loss_pct, lim.max_monthly_loss_pct],
+            ["回撤", b.metrics && b.metrics.drawdown_pct, lim.max_drawdown_pct],
+            ["连续亏损", b.metrics && b.metrics.consecutive_losses, s.risk.limits.max_consecutive_losses]
+          ];
+          return '<div class="info-list two">' +
+            '<div><span>状态</span><b class="' + (b.active ? "neg" : "pos") + '">' + (b.active ? "已触发 · 禁止开仓" : "正常") + "</b></div>" +
+            '<div><span>原因</span><b class="small">' + F.esc((b.reasons || []).join("；") || "—") + "</b></div>" +
+            rows.map(row => '<div><span>' + F.esc(row[0]) + '</span><b class="' + (Number(row[1]) > Number(row[2]) ? "neg" : "pos") + '">' + F.esc(row[1] == null ? "—" : row[1]) + " / 上限 " + F.esc(row[2]) + "</b></div>").join("") +
+          "</div>" +
+          '<div class="security-actions"><button class="btn tiny ghost" data-action="risk-breaker-reset" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "人工复位熔断" : "需要 risk 角色") + '">复位熔断</button></div>';
+        })(),
+        s.risk_breakers && s.risk_breakers.active ? '<span class="badge danger">阻断</span>' : '<span class="badge ok">正常</span>') +
       card("复核记录（双人复核）", '<div class="table-wrap"><table class="table"><thead><tr><th>申请时间</th><th>操作 / 原因</th><th>状态</th><th>申请人</th><th>复核人</th><th>结果</th><th>操作</th></tr></thead><tbody>' + approvalRows + "</tbody></table></div>", "");
   }
 
