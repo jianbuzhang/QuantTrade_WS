@@ -39,6 +39,7 @@ from .config import (
     LIMITS,
     ROOT,
 )
+from .logs import log_event, log_file, logs_schema, query_logs
 from .market import MarketSimulator
 from .metrics import HTTP_LATENCY, HTTP_REQUESTS, metrics_payload
 from .models import (
@@ -66,9 +67,22 @@ HUB = RealtimeHub(STATE)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await HUB.start()
+
+    async def account_sync_loop() -> None:
+        while True:
+            try:
+                STATE.sync_account()
+            except Exception as exc:  # pragma: no cover - defensive background guard
+                log_event("error", "account_sync", f"后台账户同步失败：{exc}")
+            await asyncio.sleep(STATE.account_sync_interval_s)
+
+    sync_task = asyncio.create_task(account_sync_loop())
     try:
         yield
     finally:
+        sync_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sync_task
         await HUB.stop()
 
 
@@ -104,15 +118,33 @@ async def request_id_middleware(request: Request, call_next):
         if session:
             ACTOR.set(session.username)
     started = time.perf_counter()
+    response = None
     try:
         response = await call_next(request)
     finally:
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", None) or "unmatched"
+        status_code = response.status_code if response is not None else 500
+        latency_ms = (time.perf_counter() - started) * 1000
+        if request.url.path != "/metrics":
+            level = "info" if status_code < 400 else "warn" if status_code < 500 else "error"
+            log_event(
+                level,
+                "http_request",
+                f"{request.method} {route_path} {status_code}",
+                method=request.method,
+                path=route_path,
+                status=status_code,
+                latency_ms=round(latency_ms, 2),
+                actor=ACTOR.get(),
+                ip=CLIENT_IP.get(),
+                request_id=request_id,
+            )
+        HTTP_REQUESTS.labels(request.method, route_path, str(status_code)).inc()
+        HTTP_LATENCY.labels(request.method, route_path).observe(latency_ms / 1000)
         for variable, token in reversed(tokens):
             variable.reset(token)
-    route = request.scope.get("route")
-    route_path = getattr(route, "path", None) or "unmatched"
-    HTTP_REQUESTS.labels(request.method, route_path, str(response.status_code)).inc()
-    HTTP_LATENCY.labels(request.method, route_path).observe(time.perf_counter() - started)
+    assert response is not None
     response.headers["X-Request-ID"] = request_id
     response.headers["X-App-Version"] = APP_VERSION
     return response
@@ -255,7 +287,7 @@ def logout(session: Session = Depends(get_session)):
 # ------------------------------------------------------------------ read APIs
 @app.get("/metrics", include_in_schema=False)
 def metrics():
-    payload, content_type = metrics_payload(HUB)
+    payload, content_type = metrics_payload(HUB, STATE)
     return Response(content=payload, media_type=content_type)
 
 
@@ -269,8 +301,54 @@ def health():
         "uptime_s": int(time.time() - STATE.started_at),
         "kill_switch": STATE.kill_active,
         "reconcile_ok": STATE.reconcile_ok,
+        "account_sync_ok": STATE.sync_ok,
         "disclaimer": "SIM 模拟环境，不构成投资建议",
     }
+
+
+@app.get("/api/v1/account/sync", tags=["account"])
+def account_sync():
+    """Refresh and return broker/local account + margin drift."""
+    return STATE.sync_account()
+
+
+@app.post("/api/v1/account/sync", tags=["account"])
+def account_sync_now(session: Session = Depends(require_trader)):
+    result = STATE.sync_account(force=True)
+    STATE.audit_external(
+        "ACCOUNT_SYNC_MANUAL",
+        session.username,
+        f"手动同步账户，最大偏差 {result['drift_pct']:.2f}%",
+    )
+    return result
+
+
+@app.get("/api/v1/logs", tags=["logs"])
+def logs(
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    level: str | None = Query(default=None),
+    event: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    date: str | None = Query(default=None),
+):
+    """Structured JSONL logs with level/event/full-text filters."""
+    return query_logs(limit, offset, level, event, q, date)
+
+
+@app.get("/api/v1/logs/schema", tags=["logs"])
+def logs_schema_endpoint():
+    """Field dictionary, redaction rules and Loki labels."""
+    return logs_schema()
+
+
+@app.get("/api/v1/logs/download", tags=["logs"])
+def logs_download(date: str | None = Query(default=None)):
+    day = date or datetime.now(UTC).date().isoformat()
+    path = log_file(day)
+    if not path:
+        raise HTTPException(status_code=404, detail="日志文件不存在")
+    return FileResponse(path, media_type="application/x-ndjson", filename=path.name)
 
 
 @app.get("/api/v1/snapshot", tags=["console"])

@@ -6,6 +6,7 @@
   let pollTimer = null;
   let candleReq = 0;
   let logsTimer = null;
+  let appLogsTimer = null;
 
   const $ = sel => document.querySelector(sel);
   const $$ = sel => Array.prototype.slice.call(document.querySelectorAll(sel));
@@ -78,7 +79,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.22.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.23.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -263,6 +264,48 @@
     }
   }
   QT.loadOmsAudit = loadOmsAudit;
+
+  async function loadAppLogs(force) {
+    const data = QT.state.appLogs;
+    if (data.loading) return;
+    if (data.loaded && !force) return;
+    data.loading = true;
+    try {
+      if (!data.schema) {
+        try { data.schema = await QTApi.logsSchema(); } catch (e) { /* keep optional schema */ }
+      }
+      const res = await QTApi.logs({
+        limit: data.limit,
+        offset: data.offset,
+        level: data.level,
+        q: data.q
+      });
+      data.items = res.items || [];
+      data.total = res.total || 0;
+      data.loaded = true;
+      data.loading = false;
+      if (QT.state.page === "logs") render();
+    } catch (e) {
+      data.loading = false;
+      data.loaded = true;
+      if (QT.state.page === "logs") render();
+      QT.ui.toast("结构化日志加载失败：" + e.message, "error");
+    }
+  }
+  QT.loadAppLogs = loadAppLogs;
+
+  async function syncAccount() {
+    try {
+      const res = await QTApi.accountSyncNow();
+      QT.ui.toast(
+        res.ok ? "账户同步完成，偏差 " + F.pct(res.drift_pct) : "账户同步偏差 " + F.pct(res.drift_pct) + "，已暂停下单",
+        res.ok ? "success" : "error"
+      );
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("账户同步失败：" + e.message, "error");
+    }
+  }
 
   async function archiveAudit() {
     const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
@@ -1348,6 +1391,19 @@
       if (action === "audit-verify") { verifyAudit(); return; }
       if (action === "ledger-refresh") { QT.loadLedger(true); return; }
       if (action === "ledger-verify") { verifyLedger(); return; }
+      if (action === "account-sync") { syncAccount(); return; }
+      if (action === "app-logs-refresh") { loadAppLogs(true); return; }
+      if (action === "app-logs-prev") {
+        const l = QT.state.appLogs;
+        l.offset = Math.max(0, l.offset - l.limit);
+        loadAppLogs(false);
+        return;
+      }
+      if (action === "app-logs-next") {
+        const l = QT.state.appLogs;
+        if (l.offset + l.limit < l.total) { l.offset += l.limit; loadAppLogs(false); }
+        return;
+      }
       if (action === "archive-audit") { archiveAudit(); return; }
       if (action === "archive-refresh") { loadArchives(true); return; }
       if (action === "archive-verify") { verifyArchive(el.getAttribute("data-day")); return; }
@@ -1397,6 +1453,13 @@
         loadAudit(true);
         return;
       }
+      if (t.matches('[data-filter="app-log-level"]')) {
+        const l = QT.state.appLogs;
+        l.level = t.value;
+        l.offset = 0;
+        loadAppLogs(true);
+        return;
+      }
     });
 
     document.addEventListener("input", function (e) {
@@ -1411,6 +1474,14 @@
         QT.state.logsFilter.q = t.value;
         clearTimeout(logsTimer);
         logsTimer = setTimeout(() => loadAudit(true), 250);
+        return;
+      }
+      if (t.matches('[data-filter="app-log-q"]')) {
+        const l = QT.state.appLogs;
+        l.q = t.value;
+        l.offset = 0;
+        clearTimeout(appLogsTimer);
+        appLogsTimer = setTimeout(() => loadAppLogs(true), 250);
         return;
       }
       if (t.matches('[data-action="toggle-indicator"]')) {

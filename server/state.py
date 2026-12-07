@@ -22,6 +22,7 @@ import yaml
 
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID
 from .config import ACCOUNT, APP_VERSION, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
+from .logs import log_event
 from .market import MarketSimulator
 from .models import OrderCreateRequest, OrderPreviewRequest
 from .store import StateStore
@@ -56,6 +57,11 @@ class TradingState:
         self._execution_cache: dict[str, dict[str, Any]] = {}
         self._execution_cache_at = 0.0
         self._execution_day = _utc()[:10]
+        self.sync_ok = True
+        self.last_account_sync: dict[str, Any] | None = None
+        self._last_sync_epoch = 0.0
+        self.account_sync_interval_s = 5.0
+        self.account_sync_tolerance_pct = 1.0
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -65,6 +71,7 @@ class TradingState:
             self.reset()
         self._run_reconcile("startup")
         self.execution_summary(self._execution_day)
+        self.sync_account(force=True)
 
     def _backfill_audit(self) -> None:
         if not self.store:
@@ -141,6 +148,9 @@ class TradingState:
             self.month_start_equity = 98_700.0
             self.peak_equity = 101_800.0
             self.kill_active = False
+            self.sync_ok = True
+            self.last_account_sync = None
+            self._last_sync_epoch = 0.0
             self._seq = 1100
             self._audit_seq = 1
             self.quotes = self.market.quotes()
@@ -385,6 +395,19 @@ class TradingState:
         }
         self.audit.insert(0, entry)
         self.audit = self.audit[:1000]
+        log_event(
+            "info",
+            "audit",
+            detail,
+            action=action,
+            entity=entity,
+            audit_id=audit_id,
+            before=before,
+            after=after,
+            actor=entry["actor"],
+            request_id=entry["request_id"],
+            ip=entry["ip"],
+        )
         if self.store:
             enriched = self.store.append_audit(entry)
             if enriched:
@@ -972,6 +995,198 @@ class TradingState:
             "generated_at": _utc(),
         }
 
+    # ---------------------------------------------------------------- account sync
+    def _broker_snapshot(self, local: dict[str, Any]) -> dict[str, Any]:
+        """Simulated broker account snapshot.
+
+        The SIM broker mirrors the local book. Real MT5 integration replaces
+        this adapter with ``account_info`` / ``positions_get`` while keeping the
+        same drift checks and audit path.
+        """
+        return {
+            "balance": local["balance"],
+            "equity": local["equity"],
+            "margin_used": local["margin_used"],
+            "free_margin": local["free_margin"],
+            "floating_pnl": local["floating_pnl"],
+            "open_positions": local["open_positions"],
+            "source": "sim-broker",
+            "ts": _utc(),
+        }
+
+    def sync_account(
+        self,
+        force: bool = False,
+        broker: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Refresh account/margin from the broker adapter and detect drift.
+
+        Drift above 1% flips ``sync_ok`` to false, raises a P1 alert, records a
+        risk event and blocks new orders through the normal preview checks.
+        """
+        with self.lock:
+            now = time.time()
+            if (
+                not force
+                and self.last_account_sync
+                and now - self._last_sync_epoch < self.account_sync_interval_s
+            ):
+                return dict(self.last_account_sync)
+
+            self._refresh_quotes()
+            position_views = [self._position_view(p) for p in self.positions]
+            account = self._account_view(position_views)
+            local = {
+                "balance": float(account["balance"]),
+                "equity": float(account["equity"]),
+                "margin_used": float(account["margin_used"]),
+                "free_margin": float(account["free_margin"]),
+                "floating_pnl": float(account["floating_pnl"]),
+                "open_positions": len(self.positions),
+            }
+            broker_snapshot = broker or self._broker_snapshot(local)
+            fields: dict[str, dict[str, float]] = {}
+            max_drift = 0.0
+            for key in ("balance", "equity", "margin_used", "free_margin"):
+                local_value = float(local[key])
+                broker_value = float(broker_snapshot.get(key, local_value))
+                denominator = max(1.0, abs(local_value))
+                drift = abs(local_value - broker_value) / denominator * 100
+                max_drift = max(max_drift, drift)
+                fields[key] = {
+                    "local": _round(local_value, 4),
+                    "broker": _round(broker_value, 4),
+                    "drift_pct": _round(drift, 4),
+                }
+            ok = max_drift <= self.account_sync_tolerance_pct
+            previous_ok = self.sync_ok
+            self.sync_ok = ok
+            result = {
+                "ok": ok,
+                "source": str(broker_snapshot.get("source", "broker")),
+                "checked_at": _utc(),
+                "interval_s": self.account_sync_interval_s,
+                "tolerance_pct": self.account_sync_tolerance_pct,
+                "drift_pct": _round(max_drift, 4),
+                "fields": fields,
+                "broker": {
+                    "equity": _round(float(broker_snapshot.get("equity", local["equity"]))),
+                    "margin_used": _round(
+                        float(broker_snapshot.get("margin_used", local["margin_used"]))
+                    ),
+                    "free_margin": _round(
+                        float(broker_snapshot.get("free_margin", local["free_margin"]))
+                    ),
+                    "open_positions": int(broker_snapshot.get("open_positions", 0)),
+                    "ts": broker_snapshot.get("ts"),
+                },
+            }
+            self.last_account_sync = result
+            self._last_sync_epoch = now
+
+            if not ok and previous_ok:
+                detail = (
+                    f"账户同步偏差 {result['drift_pct']:.2f}% > "
+                    f"{self.account_sync_tolerance_pct:.1f}%，已暂停新订单"
+                )
+                title = "账户同步偏差"
+                if not any(
+                    alert.get("title") == title and not alert.get("acknowledged")
+                    for alert in self.alerts
+                ):
+                    self.alerts.insert(
+                        0,
+                        {
+                            "id": self._next_id("AL"),
+                            "level": "P1",
+                            "title": title,
+                            "detail": detail,
+                            "ts": _utc(),
+                            "acknowledged": False,
+                        },
+                    )
+                self.risk_events.insert(
+                    0,
+                    {
+                        "id": self._next_id("RE"),
+                        "ts": _utc(),
+                        "rule": "account_sync",
+                        "decision": "block",
+                        "detail": detail,
+                    },
+                )
+                self._audit(
+                    "ACCOUNT_SYNC_MISMATCH",
+                    "account",
+                    detail,
+                    before={"sync_ok": True},
+                    after={"sync_ok": False, "drift_pct": result["drift_pct"], "fields": fields},
+                )
+                self._persist()
+            elif ok and not previous_ok:
+                self._audit(
+                    "ACCOUNT_SYNC_RECOVERED",
+                    "account",
+                    f"账户同步恢复，最大偏差 {result['drift_pct']:.2f}%",
+                    before={"sync_ok": False},
+                    after={"sync_ok": True, "drift_pct": result["drift_pct"]},
+                )
+                self._persist()
+            return dict(result)
+
+    def account_sync_view(self) -> dict[str, Any]:
+        if self.last_account_sync:
+            return dict(self.last_account_sync)
+        return {
+            "ok": True,
+            "source": "pending",
+            "checked_at": None,
+            "interval_s": self.account_sync_interval_s,
+            "tolerance_pct": self.account_sync_tolerance_pct,
+            "drift_pct": 0.0,
+            "fields": {},
+            "broker": {},
+        }
+
+    def metrics_snapshot(self) -> dict[str, Any]:
+        """Compact state used by Prometheus gauges (no UI rendering)."""
+        with self.lock:
+            self._refresh_quotes()
+            position_views = [self._position_view(p) for p in self.positions]
+            account = self._account_view(position_views)
+            risk = self._risk_view(account, position_views)
+            connectivity = self._connectivity()
+            open_orders = sum(
+                1 for order in self.orders if order.get("status") in ("NEW", "PARTIALLY_FILLED")
+            )
+            spreads = {symbol: float(quote["spread"]) for symbol, quote in self.quotes.items()}
+            gross_exposure = sum(
+                float(p["entry"])
+                * float(INSTRUMENTS[p["symbol"]]["contract_size"])
+                * float(p["qty"])
+                for p in self.positions
+            )
+            sync = self.account_sync_view()
+        execution = self.execution_summary()
+        oms = self.oms_audit_summary(limit=200)
+        audit = self.audit_verify()
+        reconcile = self.last_reconcile or {"ok": True, "diffs": []}
+        return {
+            "account": account,
+            "risk": risk,
+            "connectivity": connectivity,
+            "open_orders": open_orders,
+            "open_positions": len(self.positions),
+            "gross_exposure": _round(gross_exposure),
+            "kill_switch": self.kill_active,
+            "spreads": spreads,
+            "account_sync": sync,
+            "execution": execution,
+            "oms": oms,
+            "audit": audit,
+            "reconcile": reconcile,
+        }
+
     # ---------------------------------------------------------------- execution quality
     def execution_summary(self, day: str | None = None, force: bool = False) -> dict[str, Any]:
         day = day or _utc()[:10]
@@ -1472,6 +1687,11 @@ class TradingState:
                     "detail": "滑点 / P50/P95 延迟 / 拒单率 / 成交率，每日汇总与异常告警",
                 },
                 {
+                    "name": "账户同步",
+                    "status": "ready",
+                    "detail": "净值 / 保证金 / 可用资金 5 秒刷新；偏差 >1% 告警并暂停下单",
+                },
+                {
                     "name": "OMS 审计回放",
                     "status": "ready",
                     "detail": "逐单拼接状态迁移 / 成交 / 持仓 / 审计，校验事件关联与哈希链",
@@ -1526,6 +1746,18 @@ class TradingState:
                 {"method": "GET", "path": "/api/v1/ledger/daily", "desc": "账本每日汇总"},
                 {"method": "GET", "path": "/api/v1/reconcile", "desc": "启动/重连对账结果"},
                 {"method": "POST", "path": "/api/v1/reconcile/run", "desc": "手动重新对账"},
+                {"method": "GET", "path": "/api/v1/account/sync", "desc": "账户/保证金同步状态"},
+                {"method": "POST", "path": "/api/v1/account/sync", "desc": "手动同步账户/保证金"},
+                {
+                    "method": "GET",
+                    "path": "/api/v1/logs",
+                    "desc": "结构化日志检索",
+                },
+                {
+                    "method": "GET",
+                    "path": "/api/v1/logs/schema",
+                    "desc": "日志字段字典 / 脱敏规则",
+                },
                 {
                     "method": "GET",
                     "path": "/api/v1/oms/audit/summary",
@@ -1584,6 +1816,7 @@ class TradingState:
                     "disclaimer": "SIM 模拟数据，不构成投资建议",
                 },
                 "account": account,
+                "account_sync": self.account_sync_view(),
                 "quotes": self.quotes,
                 "positions": position_views,
                 "orders": [dict(o) for o in self.orders[:30]],
@@ -1664,6 +1897,11 @@ class TradingState:
                 "reconciliation",
                 self.reconcile_ok,
                 "账本对账存在差异，已暂停下单，请先核对/重置",
+            )
+            check(
+                "account_sync",
+                self.sync_ok,
+                "账户同步偏差超过 1%，已暂停下单，请先手动同步/核对",
             )
             tick_age = 0.2
             check(

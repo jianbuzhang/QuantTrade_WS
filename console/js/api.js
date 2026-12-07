@@ -167,6 +167,25 @@
       () => request("/oms/orders/" + encodeURIComponent(id) + "/replay"),
       () => QTMock.orderReplay(id)
     ),
+    accountSync: () => withFallback(
+      () => request("/account/sync"),
+      () => QTMock.accountSync()
+    ),
+    accountSyncNow: () => withFallback(
+      () => request("/account/sync", { method: "POST" }),
+      () => QTMock.accountSyncNow()
+    ),
+    logs: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/logs" + (qs ? "?" + qs : "")),
+        () => QTMock.logs(params || {})
+      );
+    },
+    logsSchema: () => withFallback(
+      () => request("/logs/schema"),
+      () => QTMock.logsSchema()
+    ),
     auditArchives: () => withFallback(
       () => request("/audit/archives"),
       () => ({ items: [] })

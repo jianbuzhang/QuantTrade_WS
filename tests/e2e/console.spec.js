@@ -50,6 +50,32 @@ test.describe("控制台 UI 与可访问性", () => {
     await expect(card.locator('[data-action="order-replay"]').first()).toBeVisible();
   });
 
+  test("账户页显示保证金同步状态", async ({ page }) => {
+    await page.goto("/#/account");
+    await waitForSnapshot(page);
+    const card = page.locator(".card", { hasText: "账户与保证金同步" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("同步结果");
+    await expect(card).toContainText("最大偏差");
+    await expect(card).toContainText("立即同步");
+  });
+
+  test("日志页显示结构化 JSON 日志", async ({ page }) => {
+    await page.goto("/#/logs");
+    await waitForSnapshot(page);
+    await page.waitForFunction(() => window.QT.state.appLogs && window.QT.state.appLogs.loaded);
+    const card = page.locator(".card", { hasText: "结构化日志（JSONL）" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("已脱敏");
+    await expect(card).toContainText("Loki Ready");
+    await expect(card.locator("tbody tr").first()).toBeVisible();
+    await page.locator('[data-filter="app-log-level"]').selectOption("info");
+    await page.waitForTimeout(400);
+    const levels = await page.evaluate(() => window.QT.state.appLogs.items.map(item => item.level));
+    expect(levels.length).toBeGreaterThan(0);
+    expect(levels.every(level => level === "info")).toBeTruthy();
+  });
+
   test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));

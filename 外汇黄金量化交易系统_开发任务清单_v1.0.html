@@ -396,16 +396,19 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">24</b> 已实现</span>
+    <span><b id="implDone">27</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">97</b> 待开发</span>
+    <span><b id="implTodo">94</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.22.0 · Iteration 22）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.23.0 · Iteration 23）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
-    <b>T7.10 OMS 审计回放</b>（逐单时间线 / 覆盖率 / 事件-审计关联 / 哈希链校验）、
+    <b>T7.6 账户/保证金同步</b>（5 秒刷新 / 1% 偏差告警 / 暂停下单）、
+    <b>T9.1 日志规范</b>（JSONL / 字段字典 / 脱敏 / Loki）、
+    <b>T9.2 Prometheus 指标</b>（账户 / 风险 / 执行 / 行情 / OMS / 审计链）、
+    <b>T7.10 OMS 审计回放</b>（逐单时间线 / 覆盖率 / 哈希链校验）、
     <b>T7.7 执行质量统计</b>（滑点/延迟/拒单率/成交率/每日告警）、
     <b>T7.9 故障注入</b>、<b>T7.5 启动/重连对账</b>、<b>T7.4 部分成交与撤改</b>、
     <b>T9A.10 订单/持仓操作</b>、<b>T9A.5 行情图表</b>、<b>T0.6 配置校验</b>、
@@ -700,7 +703,7 @@ const EPICS = [
       {id:"T7.3",title:"订单路由",desc:"限价、市价、止损限价；价格保护。",acc:"路由策略可配置；偏离阈值生效。",dep:"T7.2",est:2,p:"P0"},
       {id:"T7.4",title:"部分成交与撤改",desc:"限价单分片成交、剩余数量处理、止损同步、部分成交后撤改单。",acc:"部分成交场景测试通过；撤改后账本一致。",dep:"T7.3",est:2,p:"P0",impl:"done"},
       {id:"T7.5",title:"启动与重连对账",desc:"启动/重连时比对快照、账本、审计链与 schema。",acc:"差异必告警；禁止盲目补单；暂停下单直至核对。",dep:"T7.4",est:3,p:"P0",impl:"done"},
-      {id:"T7.6",title:"持仓与保证金同步",desc:"净值、保证金、可用资金定期刷新。",acc:"与经纪商误差小于 1%。",dep:"T7.5",est:1,p:"P0"},
+      {id:"T7.6",title:"持仓与保证金同步",desc:"净值、保证金、可用资金每 5 秒刷新；偏差检测与暂停下单。",acc:"与经纪商误差小于 1%。",dep:"T7.5",est:1,p:"P0",impl:"done"},
       {id:"T7.7",title:"执行质量统计",desc:"滑点、延迟、拒单率、成交率；每日汇总。",acc:"每日自动汇总；异常触发告警。",dep:"T7.5",est:2,p:"P0",impl:"done"},
       {id:"T7.8",title:"价格保护",desc:"信号价与最新价偏离校验。",acc:"超过 0.3 ATR 放弃下单。",dep:"T7.3",est:1,p:"P1"},
       {id:"T7.9",title:"故障注入测试",desc:"断网、重复回报、乱序、重启、部分成交。",acc:"全部场景通过；状态一致。",dep:"T7.5",est:3,p:"P0",impl:"done"},
@@ -722,8 +725,8 @@ const EPICS = [
   {
     id:"E9", title:"监控、告警与运维", phase:"上线", weeks:"W11–W13", goal:"让系统会说话，人不在时也能被叫醒。",
     tasks:[
-      {id:"T9.1",title:"日志规范",desc:"JSON 结构化、字段字典、Loki 采集。",acc:"关键事件可检索；无敏感信息。",dep:"T7.10",est:1,p:"P0"},
-      {id:"T9.2",title:"Prometheus 指标",desc:"PnL、敞口、延迟、点差、心跳、拒单。",acc:"指标齐全；抓取稳定。",dep:"T9.1",est:2,p:"P0"},
+      {id:"T9.1",title:"日志规范",desc:"JSON 结构化、字段字典、Loki 采集；密钥脱敏与查询接口。",acc:"关键事件可检索；无敏感信息。",dep:"T7.10",est:1,p:"P0",impl:"done"},
+      {id:"T9.2",title:"Prometheus 指标",desc:"PnL、敞口、延迟、点差、心跳、拒单、OMS、审计链。",acc:"指标齐全；抓取稳定。",dep:"T9.1",est:2,p:"P0",impl:"done"},
       {id:"T9.3",title:"Grafana 看板",desc:"交易、风险、执行质量三块看板。",acc:"一屏看清状态；阈值可视化。",dep:"T9.2",est:3,p:"P1"},
       {id:"T9.4",title:"告警分级",desc:"P0/P1/P2 通道与升级策略。",acc:"测试告警 1 分钟内送达。",dep:"T9.2",est:1,p:"P0"},
       {id:"T9.5",title:"日报与对账",desc:"每日 PnL、成交、持仓、成本。",acc:"自动发送；三方对账一致。",dep:"T9.4",est:2,p:"P0"},

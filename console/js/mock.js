@@ -197,7 +197,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.22.0", env: "SIM",
+      app: "QT Console", version: "0.23.0", env: "SIM",
       storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
@@ -209,7 +209,7 @@
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
         { name: "Realtime Hub", role: "WS / SSE 增量推送", version: "0.8", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.22.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.23.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -242,20 +242,45 @@
     };
   }
 
+  function accountSyncView(acc) {
+    return {
+      ok: true, source: "offline-mock", checked_at: nowIso(), interval_s: 5, tolerance_pct: 1,
+      drift_pct: 0,
+      fields: {
+        balance: { local: acc.balance, broker: acc.balance, drift_pct: 0 },
+        equity: { local: acc.equity, broker: acc.equity, drift_pct: 0 },
+        margin_used: { local: acc.margin_used, broker: acc.margin_used, drift_pct: 0 },
+        free_margin: { local: acc.free_margin, broker: acc.free_margin, drift_pct: 0 }
+      },
+      broker: { equity: acc.equity, margin_used: acc.margin_used, free_margin: acc.free_margin, open_positions: state.positions.length, ts: nowIso() }
+    };
+  }
+
   function snapshot() {
     SYMBOLS.forEach(s => { state.quotes[s] = quote(s); });
     const views = state.positions.map(posView);
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.22.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
-      account: acc, quotes: deep(state.quotes), positions: views,
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.23.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      account: acc, account_sync: accountSyncView(acc), quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),
       alerts: deep(state.alerts), audit: deep(state.audit.slice(0, 60)),
       risk_events: deep(state.riskEvents.slice(0, 30)),
       system: system(), equity_curve: equityCurve(acc.equity)
     };
+  }
+
+  function accountSync() {
+    const acc = accountView(state.positions.map(posView));
+    return accountSyncView(acc);
+  }
+
+  function accountSyncNow() {
+    const result = accountSync();
+    audit("ACCOUNT_SYNC_MANUAL", "account", "手动同步账户，最大偏差 " + result.drift_pct.toFixed(2) + "%");
+    return result;
   }
 
   function preview(p) {
@@ -475,6 +500,35 @@
     };
   }
 
+  function logs(params) {
+    const limit = Math.max(1, Math.min(Number(params.limit) || 50, 500));
+    const offset = Math.max(0, Number(params.offset) || 0);
+    const level = params.level || "all";
+    const event = params.event || "all";
+    const q = String(params.q || "").toLowerCase();
+    const rows = state.audit.map(a => ({
+      id: "LOG-" + a.id, ts: a.ts, level: "info", event: "audit", message: a.detail,
+      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.23.0",
+      actor: a.actor, request_id: a.request_id, action: a.action, entity: a.entity,
+      path: "/api/v1/audit", ip: null
+    })).filter(item =>
+      (level === "all" || item.level === level) &&
+      (event === "all" || item.event.indexOf(event) === 0) &&
+      (!q || JSON.stringify(item).toLowerCase().indexOf(q) >= 0)
+    );
+    return { items: deep(rows.slice(offset, offset + limit)), total: rows.length, limit, offset, filters: { level, event, q } };
+  }
+
+  function logsSchema() {
+    return {
+      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.23.0", path: "offline-mock",
+      fields: { ts: "时间", level: "级别", event: "事件", message: "消息", request_id: "请求 ID", actor: "操作者" },
+      levels: ["debug", "info", "warn", "error"],
+      redacted_keys: ["password", "token", "secret", "authorization"],
+      retention_days: 7, rotation: "daily", loki: { labels: ["service", "env", "level", "event"] }
+    };
+  }
+
   function auditQuery(params) {
     const limit = Math.max(1, Math.min(Number(params.limit) || 25, 500));
     const offset = Math.max(0, Number(params.offset) || 0);
@@ -521,7 +575,7 @@
   window.QTMock = {
     INST, SYMBOLS, LIMITS, state, reset, snapshot, preview, place, cancelOrder,
     closePosition, modifyOrder, flattenAll, strategyAction, killSwitch, ackAlert, candles, auditQuery,
-    orderReplay, omsAuditSummary,
+    orderReplay, omsAuditSummary, accountSync, accountSyncNow, logs, logsSchema,
     resetDemo() { reset(); return snapshot(); }
   };
   reset();

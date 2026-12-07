@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.22.0）
+# QT Console BFF API（v0.23.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -328,6 +328,41 @@ OMS 回放覆盖率。按订单返回事件、成交、持仓、审计计数与�
 - `chain`：审计哈希链状态。
 
 订单存在但存在缺口时返回 200 与 `complete=false`；订单不存在返回 404。
+
+### GET `/account/sync`
+
+账户/保证金同步状态：
+
+```json
+{
+  "ok": true,
+  "source": "sim-broker",
+  "checked_at": "2026-12-07T10:00:00+00:00",
+  "interval_s": 5.0,
+  "tolerance_pct": 1.0,
+  "drift_pct": 0.0,
+  "fields": {
+    "equity": {"local": 100585.2, "broker": 100585.2, "drift_pct": 0.0}
+  },
+  "broker": {"open_positions": 3}
+}
+```
+
+### POST `/account/sync`
+
+需要 trader + 交易解锁；立即同步并写 `ACCOUNT_SYNC_MANUAL` 审计。
+
+### GET `/logs?level=&event=&q=&limit=&offset=&date=`
+
+结构化 JSONL 日志检索，返回 `items/total/limit/offset/filters`。
+
+### GET `/logs/schema`
+
+字段字典、日志级别、脱敏键、Loki 标签与保留策略。
+
+### GET `/logs/download?date=YYYY-MM-DD`
+
+下载当日 JSONL 日志文件。
 
 ### GET `/reconcile`
 

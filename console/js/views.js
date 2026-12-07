@@ -419,6 +419,12 @@
   // ------------------------------------------------------------------ account
   function account(s) {
     const a = s.account;
+    const sync = s.account_sync || {
+      ok: true, source: "pending", checked_at: null, interval_s: 5, tolerance_pct: 1,
+      drift_pct: 0, fields: {}, broker: {}
+    };
+    const syncFields = sync.fields || {};
+    const drift = key => syncFields[key] ? syncFields[key].drift_pct : 0;
     const exposure = Object.keys(s.quotes).map(sym => {
       const p = s.positions.filter(x => x.symbol === sym).reduce((sum, x) => sum + x.entry * (s.quotes[sym].contract_size || 100000) * x.qty, 0);
       const pct = a.equity ? p / a.equity * 100 : 0;
@@ -438,6 +444,19 @@
         kpi("保证金水平", F.pct(a.margin_level, 0), "强平线 100%", a.margin_level < 200 ? "warn" : "good") +
         kpi("有效杠杆", a.effective_leverage.toFixed(2) + "×", "上限 " + s.risk.limits.max_leverage + "×") +
       "</div>" +
+      card("账户与保证金同步",
+        '<div class="info-list two">' +
+          '<div><span>同步结果</span><b class="' + (sync.ok ? "pos" : "neg") + '">' + (sync.ok ? "一致" : "偏差超限") + "</b></div>" +
+          '<div><span>数据源</span><b>' + F.esc(sync.source || "—") + "</b></div>" +
+          '<div><span>最近同步</span><b>' + (sync.checked_at ? F.ts(sync.checked_at) : "—") + "</b></div>" +
+          '<div><span>刷新间隔 / 容差</span><b>' + F.esc(sync.interval_s) + " s / " + F.pct(sync.tolerance_pct, 1) + "</b></div>" +
+          '<div><span>最大偏差</span><b class="' + (sync.drift_pct > 1 ? "neg" : "pos") + '">' + F.pct(sync.drift_pct) + "</b></div>" +
+          '<div><span>经纪商持仓</span><b>' + F.esc(sync.broker && sync.broker.open_positions != null ? sync.broker.open_positions : "—") + "</b></div>" +
+          '<div><span>净值偏差</span><b>' + F.pct(drift("equity")) + "</b></div>" +
+          '<div><span>保证金偏差</span><b>' + F.pct(drift("margin_used")) + "</b></div>" +
+        "</div>" +
+        '<div class="security-actions"><button class="btn tiny ghost" data-action="account-sync" ' + (QT.auth.canTrade() ? "" : "disabled") + ' title="' + (QT.auth.canTrade() ? "立即向经纪商同步账户与保证金" : "需要登录并解锁交易") + '">立即同步</button></div>',
+        sync.ok ? '<span class="badge ok">≤ ' + F.pct(sync.tolerance_pct, 1) + "</span>" : '<span class="badge danger">暂停下单</span>') +
       card("持仓（" + s.positions.length + "）", positionsTable(s.positions, false), '<button class="btn tiny danger-ghost" data-action="flatten-all">一键全平</button>') +
       '<div class="grid-12">' +
         card("品种敞口", '<div class="exposure">' + exposure.map(x =>
@@ -732,6 +751,31 @@
       "</div>" +
       '<div class="table-wrap"><table class="table"><thead><tr><th>日期</th><th>事件数</th><th>seq 范围</th><th>SHA-256</th><th>归档人</th><th></th></tr></thead><tbody>' + archiveRows + "</tbody></table></div>",
       '<span class="badge ok">不可变文件</span>');
+    const appLogs = QT.state.appLogs;
+    const appItems = appLogs.items || [];
+    const appLoading = appLogs.loading || !appLogs.loaded;
+    const appRows = appLoading && !appItems.length
+      ? '<tr><td colspan="6" class="empty">正在加载结构化日志…</td></tr>'
+      : appItems.length
+        ? appItems.map(l => "<tr><td class=\"small mono\">" + F.ts(l.ts) + "</td><td>" + badge(l.level, l.level === "error" ? "danger" : l.level === "warn" ? "warn" : "muted") + "</td><td class=\"mono small\">" + F.esc(l.event) + "</td><td class=\"small\">" + F.esc(l.message) + "</td><td class=\"mono tiny\">" + F.esc(l.request_id || "—") + "</td><td class=\"small\">" + F.esc(l.actor || "—") + "</td></tr>").join("")
+        : '<tr><td colspan="6" class="empty">没有匹配的结构化日志。</td></tr>';
+    const appLevels = ["all", "info", "warn", "error"];
+    const appLevelOptions = appLevels.map(x => '<option value="' + x + '" ' + (appLogs.level === x ? "selected" : "") + ">" + (x === "all" ? "全部级别" : x) + "</option>").join("");
+    const appPager = '<div class="pager"><span>' + (appLoading ? "加载中…" : "共 " + appLogs.total + " 条 · 第 " + (appLogs.total ? appLogs.offset + 1 : 0) + "–" + Math.min(appLogs.offset + appLogs.limit, appLogs.total) + " 条") + "</span>" +
+      '<div class="pager-actions">' +
+        '<button class="btn tiny ghost" data-action="app-logs-prev" ' + (appLogs.offset <= 0 || appLoading ? "disabled" : "") + ">上一页</button>" +
+        '<button class="btn tiny ghost" data-action="app-logs-next" ' + (appLogs.offset + appLogs.limit >= appLogs.total || appLoading ? "disabled" : "") + ">下一页</button>" +
+      "</div></div>";
+    const schema = appLogs.schema;
+    const appCard = card("结构化日志（JSONL） " + '<span class="badge ok">已脱敏</span>',
+      '<div class="filterbar">' +
+        '<input class="input" data-filter="app-log-q" placeholder="搜索事件 / 路径 / 订单号 / 请求 ID…" value="' + F.esc(appLogs.q) + '">' +
+        '<select class="input" data-filter="app-log-level">' + appLevelOptions + "</select>" +
+        '<button class="btn tiny ghost" data-action="app-logs-refresh">刷新</button>' +
+      "</div>" +
+      '<div class="hint">' + (schema ? "路径 " + F.esc(schema.path) + " · 保留 " + F.esc(schema.retention_days) + " 天 · 标签 " + F.esc((schema.loki && schema.loki.labels || []).join(" / ")) : "字段字典加载中…") + "</div>" +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>级别</th><th>事件</th><th>消息</th><th>请求 ID</th><th>操作者</th></tr></thead><tbody>' + appRows + "</tbody></table></div>" + appPager,
+      '<span class="badge ok">Loki Ready</span>');
     const oms = QT.state.omsAudit.summary;
     const omsBadge = !oms
       ? '<span class="badge muted">未加载</span>'
@@ -755,7 +799,7 @@
       "</div>" +
       '<div class="table-wrap"><table class="table"><thead><tr><th>订单</th><th>品种/方向</th><th>状态</th><th>事件</th><th>成交</th><th>审计</th><th>回放</th><th></th></tr></thead><tbody>' + omsRows + "</tbody></table></div>",
       '<span class="badge ok">全链路</span>');
-    return omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
+    return appCard + omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
         '<div class="filterbar">' +
           '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
           '<select class="input" data-filter="logs-action">' + options + "</select>" +
@@ -860,6 +904,7 @@
           '<a href="/design" target="_blank" rel="noopener"><b>设计方案</b><span>架构 / 风控 / 控制台 / 图集</span></a>' +
           '<a href="/tasks" target="_blank" rel="noopener"><b>开发任务清单</b><span>15 Epic / 124 任务</span></a>' +
           '<a href="/api/v1/health" target="_blank" rel="noopener"><b>健康检查</b><span>JSON · 状态与版本</span></a>' +
+          '<a href="/metrics" target="_blank" rel="noopener"><b>Prometheus 指标</b><span>账户 / 风险 / 执行 / 实时</span></a>' +
           '<a href="/api/v1/config" target="_blank" rel="noopener"><b>运行配置</b><span>合约 / 风控 / 成本</span></a>' +
         "</div>", "", "col-5") +
       "</div>" +
@@ -898,6 +943,9 @@
     }
     if (page === "logs" && QT.loadOmsAudit && !QT.state.omsAudit.loaded && !QT.state.omsAudit.loading) {
       QT.loadOmsAudit();
+    }
+    if (page === "logs" && QT.loadAppLogs && !QT.state.appLogs.loaded && !QT.state.appLogs.loading) {
+      QT.loadAppLogs();
     }
     if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
       QT.loadAudit(true);
