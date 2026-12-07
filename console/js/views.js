@@ -855,7 +855,34 @@
       '<div class="table-wrap"><table class="table"><thead><tr><th>告警</th><th>级别</th><th>标题</th><th>Runbook</th><th>覆盖</th><th></th></tr></thead><tbody>' + (rbRows || '<tr><td colspan="6" class="empty">暂无 P0/P1 告警。</td></tr>') + "</tbody></table></div>" +
       '<div class="table-wrap"><table class="table"><thead><tr><th>Runbook</th><th>标题</th><th>演练人</th><th>时间</th><th>结果</th></tr></thead><tbody>' + (drillRows || '<tr><td colspan="5" class="empty">暂无演练记录。</td></tr>') + "</tbody></table></div>",
       '<span class="badge ok">可演练</span>');
-    return runbookCard + alertCard + appCard + omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
+    const report = QT.state.reportData.report || {
+      date: "—", ok: false, pnl: {}, trading: {}, costs: {}, checks: []
+    };
+    const reportChecks = (report.checks || []).map(c => '<div class="check-row ' + (c.ok ? "pass" : "fail") + '"><span class="check-icon">' + (c.ok ? "✓" : "×") + "</span><span>" + F.esc(c.label) + " · " + F.esc(c.detail) + "</span></div>").join("");
+    const reportCard = card("每日日报与对账 " + (report.ok ? '<span class="badge ok">三方一致</span>' : '<span class="badge muted">待加载</span>'),
+      '<div class="storage-grid">' +
+        '<div class="storage-item"><span>日期</span><b class="mono">' + F.esc(report.date || "—") + "</b></div>" +
+        '<div class="storage-item"><span>实现盈亏</span><b class="' + F.cls((report.pnl || {}).realized) + '">' + F.money((report.pnl || {}).realized) + "</b></div>" +
+        '<div class="storage-item"><span>订单 / 成交</span><b>' + F.esc((report.trading || {}).orders_created || 0) + " / " + F.esc((report.trading || {}).fills || 0) + "</b></div>" +
+        '<div class="storage-item"><span>佣金</span><b>' + F.money((report.costs || {}).commission) + "</b></div>" +
+      "</div>" + reportChecks +
+      '<div class="filterbar"><span class="hint">日报由账本、执行质量、审计链与对账结果合成；可手动发送到告警通道，后台每日 00:00 UTC 自动发送前一日。</span>' +
+        '<button class="btn tiny ghost" data-action="report-refresh">刷新日报</button>' +
+        '<button class="btn tiny ghost" data-action="report-send" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "发送日报" : "需要 risk 角色") + '">发送日报</button>' +
+      "</div>",
+      '<span class="badge ok">PnL / 成本 / 对账</span>');
+    const disaster = s.disaster || { items: [], recent: [], total: 0, passed: 0 };
+    const drillCards = (disaster.items || []).map(item =>
+      '<div class="check-row"><span class="check-icon">▸</span><span><b>' + F.esc(item.title) + "</b> · <span class=\"small muted\">" + F.esc(item.runbook || "—") + '</span></span><button class="btn tiny ghost" data-action="drill-run" data-id="' + F.esc(item.id) + '" ' + (QT.auth.canRisk() ? "" : "disabled") + ">演练</button></div>"
+    ).join("");
+    const disasterRows = (disaster.recent || []).slice(0, 5).map(d =>
+      "<tr><td class=\"small\">" + F.esc(d.title) + "</td><td>" + badge(d.status, d.ok ? "ok" : "danger") + "</td><td class=\"mono small\">" + F.esc(d.duration_ms) + " ms</td><td class=\"small mono\">" + F.ts(d.ts) + "</td></tr>"
+    ).join("");
+    const disasterCard = card("灾备演练 " + '<span class="badge ok">' + F.esc(disaster.passed || 0) + " / " + F.esc(disaster.total || 0) + "</span>",
+      drillCards +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>场景</th><th>结果</th><th>耗时</th><th>时间</th></tr></thead><tbody>' + (disasterRows || '<tr><td colspan="4" class="empty">暂无演练记录。</td></tr>') + "</tbody></table></div>",
+      '<span class="badge ok">四类场景</span>');
+    return reportCard + disasterCard + runbookCard + alertCard + appCard + omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
         '<div class="filterbar">' +
           '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
           '<select class="input" data-filter="logs-action">' + options + "</select>" +
@@ -936,6 +963,19 @@
         badge(QT.state.stream === "live" ? "实时" : "降级", QT.state.stream === "live" ? "ok" : "warn"),
         "col-6") +
       "</div>" +
+      card("状态快照与恢复",
+        (function () {
+          const rec = s.recovery || { ok: true, source: "pending", checks: [], within_target: true, restore_seconds: 0, target_seconds: 300, counts: {} };
+          const checks = (rec.checks || []).map(c => '<div class="check-row ' + (c.ok ? "pass" : "fail") + '"><span class="check-icon">' + (c.ok ? "✓" : "×") + "</span><span>" + F.esc(c.label) + " · " + F.esc(c.detail) + "</span></div>").join("");
+          return '<div class="info-list two">' +
+            '<div><span>恢复结果</span><b class="' + (rec.ok ? "pos" : "neg") + '">' + (rec.ok ? "通过" : "失败") + "</b></div>" +
+            '<div><span>来源</span><b>' + F.esc(rec.source || "—") + "</b></div>" +
+            '<div><span>耗时 / 目标</span><b>' + F.esc(rec.restore_seconds == null ? "—" : rec.restore_seconds) + " s / " + F.esc(rec.target_seconds || 300) + " s</b></div>" +
+            '<div><span>订单 / 持仓</span><b>' + F.esc((rec.counts || {}).orders == null ? "—" : rec.counts.orders) + " / " + F.esc((rec.counts || {}).positions == null ? "—" : rec.counts.positions) + "</b></div>" +
+          "</div>" + checks +
+          '<div class="security-actions"><button class="btn tiny ghost" data-action="recovery-check" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "执行恢复检查" : "需要 risk 角色") + '">恢复检查</button></div>';
+        })(),
+        s.recovery && s.recovery.ok ? '<span class="badge ok">≤ 5 分钟</span>' : '<span class="badge muted">待检查</span>') +
       card("会话与安全",
         '<div class="info-list two">' +
           '<div><span>登录状态</span><b>' + (QT.state.auth.user ? "已登录" : "未登录 · 只读") + "</b></div>" +
@@ -1002,6 +1042,9 @@
     }
     if (page === "logs" && QT.loadAppLogs && !QT.state.appLogs.loaded && !QT.state.appLogs.loading) {
       QT.loadAppLogs();
+    }
+    if ((page === "logs" || page === "settings") && QT.loadReport && !QT.state.reportData.loaded && !QT.state.reportData.loading) {
+      QT.loadReport();
     }
     if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
       QT.loadAudit(true);

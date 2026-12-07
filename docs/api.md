@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.25.0）
+# QT Console BFF API（v0.26.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -416,6 +416,44 @@ Runbook 列表、P0/P1 覆盖与最近演练：
 ### POST `/runbooks/{runbook_id}/drill?notes=...`
 
 需要 risk 角色 + 交易解锁；记录演练并写 `RUNBOOK_DRILL` 审计。
+
+### GET `/idempotency`
+
+幂等键、订单映射与重放次数：
+
+```json
+{"total": 3, "hits": 2, "items": [{"key": "CLI-1", "order_id": "ORD-1101", "hits": 1}]}
+```
+
+同键同参提交返回原订单（`duplicate=true`、`idempotent_replay=true`）；同键异参返回 409。
+
+### POST `/idempotency/purge?days=7`
+
+需要 risk；清理过期幂等键并写 `IDEMPOTENCY_PURGED` 审计。
+
+### GET `/recovery`
+
+状态快照与恢复检查：`ok`、`restore_seconds`、`target_seconds=300`、`within_target`、检查项与订单/持仓计数。
+
+### POST `/recovery/check`
+
+需要 risk；重新执行恢复检查并写 `RECOVERY_CHECK` 审计。
+
+### GET `/drills`
+
+灾备演练场景与最近记录（process_restart / network_partition / disk_full / mt5_crash）。
+
+### POST `/drills/{scenario}?notes=...`
+
+需要 risk；执行非破坏性自动检查，记录结果并写 `DISASTER_DRILL` 审计。
+
+### GET `/reports/daily?date=YYYY-MM-DD`
+
+每日 PnL、订单/成交、开平仓、成本、执行质量与四方对账检查。
+
+### POST `/reports/daily/send?date=YYYY-MM-DD`
+
+需要 risk；生成日报并通过告警通道发送，写 `REPORT_SENT` 审计。
 
 ### GET `/reconcile`
 

@@ -43,16 +43,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
-        {
-          "expr": "qt_realtime_seq",
-          "legendFormat": "seq",
-          "refId": "A"
-        },
-        {
-          "expr": "qt_realtime_clients",
-          "legendFormat": "clients",
-          "refId": "B"
-        }
+        { "expr": "qt_realtime_seq", "legendFormat": "seq", "refId": "A" },
+        { "expr": "qt_realtime_clients", "legendFormat": "clients", "refId": "B" }
       ],
       "fieldConfig": {
         "defaults": { "custom": { "drawStyle": "line", "lineWidth": 2 } },
@@ -74,14 +66,118 @@
         "defaults": { "unit": "short", "color": { "mode": "thresholds" } },
         "overrides": []
       }
+    },
+    {
+      "type": "stat",
+      "title": "Account equity",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "qt_account_equity_usd", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Free margin",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "qt_account_free_margin_usd", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Risk used / open positions",
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "qt_risk_used_pct", "legendFormat": "risk %", "refId": "A" },
+        { "expr": "qt_open_positions", "legendFormat": "positions", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Sync / audit / reconcile",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "qt_account_sync_ok", "legendFormat": "account sync", "refId": "A" },
+        { "expr": "qt_audit_chain_ok", "legendFormat": "audit chain", "refId": "B" },
+        { "expr": "qt_reconcile_ok", "legendFormat": "reconcile", "refId": "C" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "FAIL", "color": "red" }, "1": { "text": "OK", "color": "green" } } }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Execution quality",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 22 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "qt_execution_reject_rate_pct", "legendFormat": "reject %", "refId": "A" },
+        { "expr": "qt_execution_fill_rate_pct", "legendFormat": "fill %", "refId": "B" },
+        { "expr": "qt_execution_avg_slippage_pips", "legendFormat": "slippage pips", "refId": "C" }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "lineWidth": 2 } },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Spread & execution latency",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 22 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "qt_market_spread_pips", "legendFormat": "{{symbol}} spread", "refId": "A" },
+        { "expr": "qt_order_latency_p50_ms", "legendFormat": "order p50", "refId": "B" },
+        { "expr": "qt_execution_latency_p95_ms", "legendFormat": "exec p95", "refId": "C" }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "lineWidth": 2 } },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "OMS replay coverage",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 30 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "qt_oms_replay_coverage_pct", "legendFormat": "coverage %", "refId": "A" },
+        { "expr": "qt_oms_incomplete_orders", "legendFormat": "incomplete", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Alerts & delivery",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 30 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "qt_alerts_unacknowledged", "legendFormat": "unacknowledged", "refId": "A" },
+        { "expr": "qt_alert_delivery_failures_total", "legendFormat": "delivery failures", "refId": "B" },
+        { "expr": "qt_alert_escalations_total", "legendFormat": "escalations", "refId": "C" },
+        { "expr": "qt_runbook_coverage_pct", "legendFormat": "runbook %", "refId": "D" }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "lineWidth": 2 } },
+        "overrides": []
+      }
     }
   ],
-  "refresh": "30s",
+  "refresh": "15s",
   "schemaVersion": 39,
-  "tags": ["qt-console", "sim"],
+  "tags": ["qt-console", "sim", "trading", "risk", "execution"],
   "time": { "from": "now-1h", "to": "now" },
   "timezone": "utc",
-  "title": "QT Console BFF",
+  "title": "QT Console · Trading / Risk / Execution",
   "uid": "qt-console-bff",
-  "version": 1
+  "version": 2
 }

@@ -210,6 +210,34 @@
       () => request("/runbooks/" + encodeURIComponent(id) + "/drill", { method: "POST" }),
       () => QTMock.drillRunbook(id)
     ),
+    idempotencySummary: () => withFallback(
+      () => request("/idempotency"),
+      () => QTMock.idempotencySummary()
+    ),
+    recovery: () => withFallback(
+      () => request("/recovery"),
+      () => QTMock.recovery()
+    ),
+    recoveryCheck: () => withFallback(
+      () => request("/recovery/check", { method: "POST" }),
+      () => QTMock.recovery()
+    ),
+    drills: () => withFallback(
+      () => request("/drills"),
+      () => QTMock.drills()
+    ),
+    runDrill: (scenario) => withFallback(
+      () => request("/drills/" + encodeURIComponent(scenario), { method: "POST" }),
+      () => QTMock.runDrill(scenario)
+    ),
+    dailyReport: (date) => withFallback(
+      () => request("/reports/daily" + (date ? "?date=" + encodeURIComponent(date) : "")),
+      () => QTMock.dailyReport(date)
+    ),
+    sendDailyReport: (date) => withFallback(
+      () => request("/reports/daily/send" + (date ? "?date=" + encodeURIComponent(date) : ""), { method: "POST" }),
+      () => QTMock.sendDailyReport(date)
+    ),
     auditArchives: () => withFallback(
       () => request("/audit/archives"),
       () => ({ items: [] })

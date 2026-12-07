@@ -79,7 +79,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.25.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.26.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -293,6 +293,55 @@
     }
   }
   QT.loadAppLogs = loadAppLogs;
+
+  async function loadReport(force) {
+    const data = QT.state.reportData;
+    if (data.loading) return;
+    if (data.loaded && !force) return;
+    data.loading = true;
+    try {
+      data.report = await QTApi.dailyReport();
+      data.loaded = true;
+      data.loading = false;
+      if (QT.state.page === "logs" || QT.state.page === "settings") render();
+    } catch (e) {
+      data.loading = false;
+      data.loaded = true;
+      QT.ui.toast("日报加载失败：" + e.message, "error");
+    }
+  }
+  QT.loadReport = loadReport;
+
+  async function sendReport() {
+    try {
+      const res = await QTApi.sendDailyReport();
+      QT.ui.toast("日报已发送 · 送达 " + (res.deliveries || []).length + " 个通道", "success");
+      await loadReport(true);
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("日报发送失败：" + e.message, "error");
+    }
+  }
+
+  async function checkRecovery() {
+    try {
+      const res = await QTApi.recoveryCheck();
+      QT.ui.toast(res.ok ? "恢复检查通过 · " + res.restore_seconds + "s" : "恢复检查失败", res.ok ? "success" : "error");
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("恢复检查失败：" + e.message, "error");
+    }
+  }
+
+  async function runDisasterDrill(scenario) {
+    try {
+      const res = await QTApi.runDrill(scenario);
+      QT.ui.toast("灾备演练 " + res.drill.title + "：" + res.drill.status, res.drill.ok ? "success" : "error");
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("灾备演练失败：" + e.message, "error");
+    }
+  }
 
   async function syncAccount() {
     try {
@@ -1454,6 +1503,10 @@
       if (action === "ledger-verify") { verifyLedger(); return; }
       if (action === "account-sync") { syncAccount(); return; }
       if (action === "alert-test") { sendTestAlert(); return; }
+      if (action === "recovery-check") { checkRecovery(); return; }
+      if (action === "report-refresh") { loadReport(true); return; }
+      if (action === "report-send") { sendReport(); return; }
+      if (action === "drill-run") { runDisasterDrill(el.getAttribute("data-id")); return; }
       if (action === "alert-runbook") { showAlertRunbook(el.getAttribute("data-id")); return; }
       if (action === "runbook-drill") { QT.ui.closeModal(); drillRunbook(el.getAttribute("data-id")); return; }
       if (action === "app-logs-refresh") { loadAppLogs(true); return; }

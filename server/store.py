@@ -24,7 +24,7 @@ import os
 import secrets
 import sqlite3
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -338,6 +338,18 @@ class StateStore:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_approvals_requested "
                 "ON approval_requests(requested_at DESC)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS idempotency_keys ("
+                "key TEXT PRIMARY KEY, "
+                "payload_hash TEXT NOT NULL, "
+                "order_id TEXT, "
+                "created_at TEXT NOT NULL, "
+                "last_seen_at TEXT NOT NULL, "
+                "hits INTEGER NOT NULL DEFAULT 0)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_idempotency_order ON idempotency_keys(order_id)"
             )
             self._audit_key(conn)
         self._backfill_chain()
@@ -884,6 +896,70 @@ class StateStore:
             "order_events": int(events),
         }
 
+    def get_idempotency(self, key: str) -> dict[str, Any] | None:
+        with self.lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT key, payload_hash, order_id, created_at, last_seen_at, hits "
+                "FROM idempotency_keys WHERE key = ?",
+                (key,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "key": row[0],
+            "payload_hash": row[1],
+            "order_id": row[2],
+            "created_at": row[3],
+            "last_seen_at": row[4],
+            "hits": int(row[5] or 0),
+        }
+
+    def record_idempotency(self, key: str, payload_hash: str, order_id: str) -> dict[str, Any]:
+        now = _now()
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO idempotency_keys "
+                "(key, payload_hash, order_id, created_at, last_seen_at, hits) "
+                "VALUES (?, ?, ?, ?, ?, 0) "
+                "ON CONFLICT(key) DO UPDATE SET last_seen_at = excluded.last_seen_at",
+                (key, payload_hash, order_id, now, now),
+            )
+        return self.get_idempotency(key) or {}
+
+    def touch_idempotency(self, key: str) -> dict[str, Any] | None:
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE idempotency_keys SET hits = hits + 1, last_seen_at = ? WHERE key = ?",
+                (_now(), key),
+            )
+        return self.get_idempotency(key)
+
+    def idempotency_summary(self) -> dict[str, Any]:
+        with self.lock, self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM idempotency_keys").fetchone()[0]
+            hits = conn.execute("SELECT COALESCE(SUM(hits), 0) FROM idempotency_keys").fetchone()[0]
+            rows = [
+                {
+                    "key": row[0],
+                    "order_id": row[1],
+                    "hits": int(row[2] or 0),
+                    "created_at": row[3],
+                    "last_seen_at": row[4],
+                }
+                for row in conn.execute(
+                    "SELECT key, order_id, hits, created_at, last_seen_at "
+                    "FROM idempotency_keys ORDER BY last_seen_at DESC LIMIT 50"
+                )
+            ]
+        return {"total": int(total), "hits": int(hits), "items": rows}
+
+    def purge_idempotency(self, days: int = 7) -> int:
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
+        with self.lock, self._connect() as conn:
+            result = conn.execute("DELETE FROM idempotency_keys WHERE last_seen_at < ?", (cutoff,))
+            removed = result.rowcount
+        return int(removed or 0)
+
     def ledger_summary(self) -> dict[str, Any]:
         with self.lock, self._connect() as conn:
             order_status = {
@@ -919,6 +995,14 @@ class StateStore:
                 "by_status": position_status,
             },
         }
+
+    def get_order(self, order_id: str) -> dict[str, Any] | None:
+        with self.lock, self._connect() as conn:
+            cursor = conn.execute("SELECT * FROM trade_orders WHERE id = ?", (order_id,))
+            row = cursor.fetchone()
+        if not row:
+            return None
+        return dict(zip([d[0] for d in cursor.description], row, strict=False))
 
     def query_ledger_orders(
         self,

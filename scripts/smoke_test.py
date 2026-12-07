@@ -236,10 +236,12 @@ def main() -> int:
 
         status, duplicate = call("/api/v1/orders", "POST", order_payload, token)
         assert status == 201 and duplicate["duplicate"] is True
+        assert duplicate["idempotent_replay"] is True
         print(
             "10. idempotency .......",
             "same order =",
             duplicate["order"]["id"] == order["order"]["id"],
+            "replayed",
         )
 
         # modify the seeded NEW limit order
@@ -403,9 +405,38 @@ def main() -> int:
             "steps=" + str(drill["drill"]["steps"]),
         )
 
+        status, recovery = call("/api/v1/recovery")
+        assert status == 200 and recovery["ok"] is True and recovery["within_target"] is True
+        print(
+            "19. recovery check ....",
+            "restore=" + str(recovery["restore_seconds"]) + "s",
+            "orders=" + str(recovery["counts"]["orders"]),
+        )
+
+        status, report = call("/api/v1/reports/daily")
+        assert status == 200 and report["ok"] is True and report["checks"]
+        status, report_sent = call("/api/v1/reports/daily/send", "POST", token=risk_token)
+        assert status == 200 and report_sent["deliveries"]
+        print(
+            "20. daily report ......",
+            report["date"],
+            "checks=" + str(len(report["checks"])),
+            "delivered=" + str(len(report_sent["deliveries"])),
+        )
+
+        status, disaster = call(
+            "/api/v1/drills/process_restart?notes=smoke", "POST", token=risk_token
+        )
+        assert status == 201 and disaster["drill"]["status"] == "passed"
+        print(
+            "21. disaster drill ....",
+            disaster["drill"]["scenario"],
+            "checks=" + str(len(disaster["drill"]["checks"])),
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("19. reset demo ........ 3 positions restored (risk role)")
+        print("22. reset demo ........ 3 positions restored (risk role)")
 
         print("\nSMOKE TEST PASSED")
         return 0

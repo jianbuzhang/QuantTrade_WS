@@ -58,7 +58,7 @@ from .models import (
     UnlockRequest,
 )
 from .realtime import RealtimeHub, encode_frame, sse_message
-from .state import STATE, OrderRejected
+from .state import STATE, IdempotencyConflict, OrderRejected
 
 market = MarketSimulator()
 HUB = RealtimeHub(STATE)
@@ -80,8 +80,9 @@ async def lifespan(_: FastAPI):
         while True:
             try:
                 STATE.evaluate_alert_escalations()
+                STATE.maybe_send_daily_report()
             except Exception as exc:  # pragma: no cover - defensive background guard
-                log_event("error", "alert_escalation", f"后台告警升级失败：{exc}")
+                log_event("error", "alert_escalation", f"后台告警/日报任务失败：{exc}")
             await asyncio.sleep(15)
 
     sync_task = asyncio.create_task(account_sync_loop())
@@ -169,6 +170,21 @@ async def order_rejected_handler(request: Request, exc: OrderRejected):
             "detail": {
                 "message": exc.message,
                 "preview": exc.preview,
+                "request_id": request.headers.get("x-request-id"),
+            }
+        },
+    )
+
+
+@app.exception_handler(IdempotencyConflict)
+async def idempotency_conflict_handler(request: Request, exc: IdempotencyConflict):
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": {
+                "message": str(exc),
+                "client_order_id": exc.client_order_id,
+                "existing_order_id": exc.existing_order_id,
                 "request_id": request.headers.get("x-request-id"),
             }
         },
@@ -515,6 +531,20 @@ def ledger_daily(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/reports/daily", tags=["reports"])
+def daily_report(date: str | None = Query(default=None)):
+    """Daily PnL / trades / positions / costs + reconciliation checks."""
+    return STATE.daily_report(date)
+
+
+@app.post("/api/v1/reports/daily/send", tags=["reports"])
+def send_daily_report(
+    date: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    return STATE.send_daily_report(date, session.username)
+
+
 @app.get("/api/v1/ledger/summary", tags=["ledger"])
 def ledger_summary():
     """Normalized trade ledger counts (orders / fills / positions)."""
@@ -710,6 +740,20 @@ def config():
 
 
 # ------------------------------------------------------------------ write APIs
+@app.get("/api/v1/idempotency", tags=["orders"])
+def idempotency_summary():
+    """Recent idempotency keys, replay hits and order mapping."""
+    return STATE.idempotency_summary()
+
+
+@app.post("/api/v1/idempotency/purge", tags=["orders"])
+def idempotency_purge(
+    days: int = Query(default=7, ge=1, le=90),
+    _: Session = Depends(require_risk),
+):
+    return STATE.purge_idempotency(days)
+
+
 @app.post("/api/v1/orders/preview", tags=["orders"])
 def preview_order(payload: OrderPreviewRequest):
     return STATE.preview(payload)
@@ -903,6 +947,34 @@ def runbook_drill(
 def alert_runbook(alert_id: str):
     try:
         return STATE.alert_runbook(alert_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/recovery", tags=["console"])
+def recovery_status():
+    """Persisted snapshot, restore checks and 5-minute target."""
+    return STATE.last_recovery or STATE.recovery_check("startup")
+
+
+@app.post("/api/v1/recovery/check", tags=["console"])
+def recovery_check(_: Session = Depends(require_risk)):
+    return STATE.recovery_check("manual")
+
+
+@app.get("/api/v1/drills", tags=["console"])
+def disaster_drills():
+    return STATE.disaster_overview()
+
+
+@app.post("/api/v1/drills/{scenario}", tags=["console"], status_code=201)
+def run_disaster_drill(
+    scenario: str,
+    notes: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    try:
+        return STATE.run_disaster_drill(scenario, session.username, notes or "")
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

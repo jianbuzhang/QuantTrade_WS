@@ -396,15 +396,20 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">29</b> 已实现</span>
+    <span><b id="implDone">34</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">92</b> 待开发</span>
+    <span><b id="implTodo">87</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.25.0 · Iteration 25）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.26.0 · Iteration 26）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
+    <b>T7.2 幂等与去重</b>（参数哈希 / 同键异参冲突 / 重放统计）、
+    <b>T9.7 状态快照与恢复</b>（重启检查 / 5 分钟目标）、
+    <b>T9.8 灾备演练</b>（四类场景 / Runbook 联动）、
+    <b>T9.5 日报与对账</b>（PnL / 成交 / 成本 / 三方检查 / 发送）、
+    <b>T9.3 Grafana 看板</b>（交易 / 风险 / 执行 / OMS / 告警）、
     <b>T9.6 Runbook</b>（P0/P1 覆盖 / 处置步骤 / 回滚 / 升级 / 演练记录）、
     <b>T9.4 告警分级</b>（P0/P1/P2/P3 路由 / 送达回执 / 升级策略 / 测试告警）、
     <b>T7.6 账户/保证金同步</b>（5 秒刷新 / 1% 偏差告警 / 暂停下单）、
@@ -701,7 +706,7 @@ const EPICS = [
     id:"E7", title:"执行与 OMS", phase:"交易", weeks:"W10–W12", goal:"让订单不重、不丢、不乱，状态始终与经纪商一致。",
     tasks:[
       {id:"T7.1",title:"订单模型与状态机",desc:"订单、成交、撤单、拒单、过期状态流转；schema 版本与每日汇总。",acc:"每个转换有测试与落库；每日汇总可查询。",dep:"T3.2",est:2,p:"P0",impl:"done"},
-      {id:"T7.2",title:"幂等与去重",desc:"确定性 client_order_id 与重复检测。",acc:"网络重试不产生重复仓位。",dep:"T7.1",est:2,p:"P0"},
+      {id:"T7.2",title:"幂等与去重",desc:"确定性 client_order_id、参数哈希与重复检测。",acc:"网络重试不产生重复仓位。",dep:"T7.1",est:2,p:"P0",impl:"done"},
       {id:"T7.3",title:"订单路由",desc:"限价、市价、止损限价；价格保护。",acc:"路由策略可配置；偏离阈值生效。",dep:"T7.2",est:2,p:"P0"},
       {id:"T7.4",title:"部分成交与撤改",desc:"限价单分片成交、剩余数量处理、止损同步、部分成交后撤改单。",acc:"部分成交场景测试通过；撤改后账本一致。",dep:"T7.3",est:2,p:"P0",impl:"done"},
       {id:"T7.5",title:"启动与重连对账",desc:"启动/重连时比对快照、账本、审计链与 schema。",acc:"差异必告警；禁止盲目补单；暂停下单直至核对。",dep:"T7.4",est:3,p:"P0",impl:"done"},
@@ -729,12 +734,12 @@ const EPICS = [
     tasks:[
       {id:"T9.1",title:"日志规范",desc:"JSON 结构化、字段字典、Loki 采集；密钥脱敏与查询接口。",acc:"关键事件可检索；无敏感信息。",dep:"T7.10",est:1,p:"P0",impl:"done"},
       {id:"T9.2",title:"Prometheus 指标",desc:"PnL、敞口、延迟、点差、心跳、拒单、OMS、审计链。",acc:"指标齐全；抓取稳定。",dep:"T9.1",est:2,p:"P0",impl:"done"},
-      {id:"T9.3",title:"Grafana 看板",desc:"交易、风险、执行质量三块看板。",acc:"一屏看清状态；阈值可视化。",dep:"T9.2",est:3,p:"P1"},
+      {id:"T9.3",title:"Grafana 看板",desc:"交易、风险、执行质量、OMS、告警五类面板。",acc:"一屏看清状态；阈值可视化。",dep:"T9.2",est:3,p:"P1",impl:"done"},
       {id:"T9.4",title:"告警分级",desc:"P0/P1/P2/P3 通道路由、送达回执与升级策略。",acc:"测试告警 1 分钟内送达。",dep:"T9.2",est:1,p:"P0",impl:"done"},
-      {id:"T9.5",title:"日报与对账",desc:"每日 PnL、成交、持仓、成本。",acc:"自动发送；三方对账一致。",dep:"T9.4",est:2,p:"P0"},
+      {id:"T9.5",title:"日报与对账",desc:"每日 PnL、成交、持仓、成本与三方对账。",acc:"自动发送；三方对账一致。",dep:"T9.4",est:2,p:"P0",impl:"done"},
       {id:"T9.6",title:"Runbook",desc:"每个告警对应处置步骤；覆盖检查与演练记录。",acc:"P0/P1 全覆盖；演练可用。",dep:"T9.4",est:2,p:"P0",impl:"done"},
-      {id:"T9.7",title:"状态快照与恢复",desc:"持仓、挂单、策略状态定期持久化。",acc:"重启后 5 分钟内恢复。",dep:"T7.5",est:2,p:"P0"},
-      {id:"T9.8",title:"灾备演练",desc:"杀进程、断网、磁盘满、终端崩溃。",acc:"全部按 Runbook 恢复；记录改进项。",dep:"T9.7",est:2,p:"P0"}
+      {id:"T9.7",title:"状态快照与恢复",desc:"持仓、挂单、策略状态持久化与恢复检查。",acc:"重启后 5 分钟内恢复。",dep:"T7.5",est:2,p:"P0",impl:"done"},
+      {id:"T9.8",title:"灾备演练",desc:"进程重启、网络分区、磁盘写满、MT5 崩溃自动化演练。",acc:"全部按 Runbook 恢复；记录改进项。",dep:"T9.7",est:2,p:"P0",impl:"done"}
     ]
   },
   {

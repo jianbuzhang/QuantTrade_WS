@@ -197,7 +197,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.25.0", env: "SIM",
+      app: "QT Console", version: "0.26.0", env: "SIM",
       storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
@@ -209,7 +209,7 @@
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
         { name: "Realtime Hub", role: "WS / SSE 增量推送", version: "0.8", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.25.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.26.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -262,7 +262,7 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.25.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.26.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, account_sync: accountSyncView(acc), quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),
@@ -510,7 +510,7 @@
     const q = String(params.q || "").toLowerCase();
     const rows = state.audit.map(a => ({
       id: "LOG-" + a.id, ts: a.ts, level: "info", event: "audit", message: a.detail,
-      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.25.0",
+      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.26.0",
       actor: a.actor, request_id: a.request_id, action: a.action, entity: a.entity,
       path: "/api/v1/audit", ip: null
     })).filter(item =>
@@ -523,7 +523,7 @@
 
   function logsSchema() {
     return {
-      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.25.0", path: "offline-mock",
+      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.26.0", path: "offline-mock",
       fields: { ts: "时间", level: "级别", event: "事件", message: "消息", request_id: "请求 ID", actor: "操作者" },
       levels: ["debug", "info", "warn", "error"],
       redacted_keys: ["password", "token", "secret", "authorization"],
@@ -613,6 +613,64 @@
     return { runbook: rb, drill: drill, audit_id: audit("RUNBOOK_DRILL", id, "完成 Runbook 演练：" + rb.title) };
   }
 
+  function idempotencySummary() {
+    const items = state.orders.filter(o => o.client_order_id).map(o => ({ key: o.client_order_id, order_id: o.id, hits: 0, created_at: o.created_at, last_seen_at: o.created_at }));
+    return { total: items.length, hits: 0, items: items.slice(0, 50) };
+  }
+
+  function recovery() {
+    return {
+      ok: true, source: "offline-mock", mode: "memory", checked_at: nowIso(), restore_seconds: 0.1,
+      target_seconds: 300, within_target: true, snapshot_age_s: 0,
+      counts: { orders: state.orders.length, positions: state.positions.length, audit: state.audit.length, fills: 0 },
+      checks: [
+        { id: "snapshot", label: "状态快照可读", ok: true, detail: "offline" },
+        { id: "orders", label: "订单数量一致", ok: true, detail: "offline" },
+        { id: "positions", label: "持仓数量一致", ok: true, detail: "offline" },
+        { id: "target", label: "恢复时间 ≤ 5 分钟", ok: true, detail: "0.100s" }
+      ],
+      missing: []
+    };
+  }
+
+  function drills() {
+    const items = [
+      { id: "process_restart", title: "进程重启恢复", runbook: "RB-P1-RECONCILE" },
+      { id: "network_partition", title: "网络分区与重连", runbook: "RB-P1-RECONCILE" },
+      { id: "disk_full", title: "磁盘写满保护", runbook: "RB-P1-GENERIC" },
+      { id: "mt5_crash", title: "MT5 网关崩溃", runbook: "RB-P1-ACCOUNT" }
+    ];
+    return { items: items, recent: state.disasterDrills || [], total: (state.disasterDrills || []).length, passed: (state.disasterDrills || []).filter(d => d.ok).length };
+  }
+
+  function runDrill(scenario) {
+    const meta = drills().items.find(x => x.id === scenario);
+    if (!meta) throw new Error("scenario not found");
+    const record = { id: "DRL-" + (++state.seq), scenario: scenario, title: meta.title, runbook: meta.runbook, actor: "offline", ts: nowIso(), status: "passed", ok: true, duration_ms: 1.0, checks: [{ id: "offline", label: "离线检查", ok: true, detail: "offline" }] };
+    state.disasterDrills = state.disasterDrills || [];
+    state.disasterDrills.unshift(record);
+    return { drill: record, audit_id: audit("DISASTER_DRILL", scenario, "灾备演练：" + meta.title) };
+  }
+
+  function dailyReport(date) {
+    const day = date || nowIso().slice(0, 10);
+    return {
+      id: "RPT-" + day, date: day, generated_at: nowIso(), mode: "SIM", ok: true, missing: [],
+      pnl: { realized: 0, day_pnl: 0 },
+      trading: { orders_created: state.orders.length, orders_filled: state.orders.filter(o => o.status === "FILLED").length, fills: 0, closed_qty: 0, positions_opened: state.positions.length, positions_closed: 0, positions_open: state.positions.length },
+      costs: { commission: 0, slippage_pips: 0 },
+      execution: { orders_submitted: state.orders.length, fills: 0, reject_rate_pct: 0, fill_rate_pct: 100 },
+      checks: [{ id: "ledger", label: "账本每日汇总", ok: true, detail: "offline" }, { id: "execution", label: "执行质量与账本一致", ok: true, detail: "offline" }, { id: "audit", label: "审计哈希链", ok: true, detail: "offline" }, { id: "reconcile", label: "启动/重连对账", ok: true, detail: "offline" }]
+    };
+  }
+
+  function sendDailyReport(date) {
+    const report = dailyReport(date);
+    const deliveries = [{ id: "DLV-RPT", alert_id: report.id, level: "P2", title: "每日交易日报 " + report.date, channel: "console", reason: "daily_report", status: "delivered", ts: nowIso(), latency_ms: 0 }];
+    state.alertDeliveries = (deliveries || []).concat(state.alertDeliveries || []);
+    return { report: report, deliveries: deliveries, audit_id: audit("REPORT_SENT", report.date, "发送每日交易日报 " + report.date) };
+  }
+
   function auditQuery(params) {
     const limit = Math.max(1, Math.min(Number(params.limit) || 25, 500));
     const offset = Math.max(0, Number(params.offset) || 0);
@@ -661,6 +719,7 @@
     closePosition, modifyOrder, flattenAll, strategyAction, killSwitch, ackAlert, candles, auditQuery,
     orderReplay, omsAuditSummary, accountSync, accountSyncNow, logs, logsSchema,
     alertDispatch, testAlert, runbooks, runbookCoverage, alertRunbook, drillRunbook,
+    idempotencySummary, recovery, drills, runDrill, dailyReport, sendDailyReport,
     resetDemo() { reset(); return snapshot(); }
   };
   reset();

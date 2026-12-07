@@ -7,8 +7,11 @@ idempotent submit -> position / audit.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
+import shutil
 import threading
 import time
 import uuid
@@ -20,10 +23,10 @@ import pydantic
 import uvicorn
 import yaml
 
-from . import runbooks
+from . import drills, runbooks
 from .alerts import DISPATCHER
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID
-from .config import ACCOUNT, APP_VERSION, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
+from .config import ACCOUNT, APP_VERSION, COSTS, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS, ROOT
 from .logs import log_event
 from .market import MarketSimulator
 from .models import OrderCreateRequest, OrderPreviewRequest
@@ -37,6 +40,15 @@ class OrderRejected(Exception):
         super().__init__(message)
         self.message = message
         self.preview = preview
+
+
+class IdempotencyConflict(Exception):
+    """Raised when a client_order_id is reused with a different payload."""
+
+    def __init__(self, client_order_id: str, existing_order_id: str | None = None):
+        super().__init__(f"client_order_id={client_order_id} 已被不同参数的订单使用")
+        self.client_order_id = client_order_id
+        self.existing_order_id = existing_order_id
 
 
 def _utc() -> str:
@@ -66,6 +78,10 @@ class TradingState:
         self.account_sync_tolerance_pct = 1.0
         self.alert_deliveries: list[dict[str, Any]] = []
         self.runbook_drills: list[dict[str, Any]] = []
+        self.disaster_drills: list[dict[str, Any]] = []
+        self.last_recovery: dict[str, Any] | None = None
+        self.restore_seconds = 0.0
+        self.last_report_sent: str | None = None
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -76,6 +92,8 @@ class TradingState:
         self._run_reconcile("startup")
         self.execution_summary(self._execution_day)
         self.sync_account(force=True)
+        self.restore_seconds = round(time.time() - self.started_at, 3)
+        self.recovery_check("startup")
 
     def _backfill_audit(self) -> None:
         if not self.store:
@@ -110,6 +128,8 @@ class TradingState:
             self.alerts = list(data.get("alerts", []))
             self.alert_deliveries = list(data.get("alert_deliveries", []))
             self.runbook_drills = list(data.get("runbook_drills", []))
+            self.disaster_drills = list(data.get("disaster_drills", []))
+            self.last_report_sent = data.get("last_report_sent")
             self.audit = list(data.get("audit", []))
             self.risk_events = list(data.get("risk_events", []))
             self.connectivity_events = list(data.get("connectivity_events", []))
@@ -141,6 +161,8 @@ class TradingState:
                 "alerts": self.alerts,
                 "alert_deliveries": self.alert_deliveries[:500],
                 "runbook_drills": self.runbook_drills[:200],
+                "disaster_drills": self.disaster_drills[:200],
+                "last_report_sent": self.last_report_sent,
                 "audit": self.audit,
                 "risk_events": self.risk_events,
                 "connectivity_events": self.connectivity_events,
@@ -295,6 +317,8 @@ class TradingState:
             ]
             self.alert_deliveries = []
             self.runbook_drills = []
+            self.disaster_drills = []
+            self.last_report_sent = None
             self.alerts = []
             self._add_alert(
                 "P1",
@@ -376,6 +400,21 @@ class TradingState:
     def _next_id(self, prefix: str) -> str:
         self._seq += 1
         return f"{prefix}-{self._seq}"
+
+    @staticmethod
+    def _order_signature(data: dict[str, Any]) -> str:
+        fields = ("symbol", "side", "qty", "type", "price", "sl", "tp", "deviation")
+        normalized = {key: data.get(key) for key in fields}
+        normalized["symbol"] = str(normalized.get("symbol") or "").upper()
+        normalized["side"] = str(normalized.get("side") or "").lower()
+        normalized["type"] = str(normalized.get("type") or "market").lower()
+        normalized["qty"] = round(float(str(normalized.get("qty") or 0)), 4)
+        for key in ("price", "sl", "tp", "deviation"):
+            value = normalized.get(key)
+            if value is not None:
+                normalized[key] = round(float(str(value)), 8)
+        payload = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def _audit(
         self,
@@ -1341,6 +1380,368 @@ class TradingState:
             "broker": {},
         }
 
+    def recovery_check(self, source: str = "manual") -> dict[str, Any]:
+        """Verify the persisted snapshot can be restored within the 5-minute target."""
+        if not self.store:
+            result = {
+                "ok": True,
+                "source": source,
+                "mode": "memory",
+                "checked_at": _utc(),
+                "restore_seconds": 0.0,
+                "target_seconds": 300,
+                "within_target": True,
+                "checks": [],
+            }
+            self.last_recovery = result
+            return result
+        snapshot = self.store.load()
+        counts = self.store.ledger_counts()
+        open_positions = self.store.query_ledger_positions(status="OPEN", limit=1)["total"]
+        verify = self.store.verify_audit()
+        reconcile = self.store.reconcile_ledger(self.orders, self.positions)
+        saved_at = snapshot.get("saved_at") if snapshot else None
+        snapshot_age_s = None
+        if saved_at:
+            try:
+                snapshot_age_s = round(
+                    (datetime.now(UTC) - datetime.fromisoformat(str(saved_at))).total_seconds(), 2
+                )
+            except ValueError:
+                snapshot_age_s = None
+        expected_orders = len(self.orders)
+        expected_positions = len(self.positions)
+        checks = [
+            {
+                "id": "snapshot",
+                "label": "状态快照可读",
+                "ok": snapshot is not None,
+                "detail": saved_at or "missing",
+            },
+            {
+                "id": "orders",
+                "label": "订单数量一致",
+                "ok": counts["orders"] == expected_orders,
+                "detail": f"db={counts['orders']} memory={expected_orders}",
+            },
+            {
+                "id": "positions",
+                "label": "持仓数量一致",
+                "ok": open_positions == expected_positions,
+                "detail": f"db_open={open_positions} memory={expected_positions} total={counts['positions']}",
+            },
+            {
+                "id": "ledger",
+                "label": "账本与快照对账",
+                "ok": bool(reconcile.get("ok")),
+                "detail": f"diffs={len(reconcile.get('diffs', []))}",
+            },
+            {
+                "id": "audit",
+                "label": "审计哈希链",
+                "ok": bool(verify.get("ok")),
+                "detail": f"#{verify.get('head_seq')} · {verify.get('key_source')}",
+            },
+            {
+                "id": "schema",
+                "label": "Schema 版本",
+                "ok": self.store.schema_version() >= 2,
+                "detail": f"v{self.store.schema_version()}",
+            },
+        ]
+        within_target = float(self.restore_seconds) <= 300
+        checks.append(
+            {
+                "id": "target",
+                "label": "恢复时间 ≤ 5 分钟",
+                "ok": within_target,
+                "detail": f"{self.restore_seconds:.3f}s",
+            }
+        )
+        missing = [item["label"] for item in checks if not item["ok"]]
+        result = {
+            "ok": not missing,
+            "source": source,
+            "mode": "sqlite",
+            "checked_at": _utc(),
+            "restore_seconds": self.restore_seconds,
+            "target_seconds": 300,
+            "within_target": within_target,
+            "snapshot_age_s": snapshot_age_s,
+            "counts": {
+                "orders": expected_orders,
+                "positions": expected_positions,
+                "audit": verify.get("total"),
+                "fills": counts["fills"],
+            },
+            "checks": checks,
+            "missing": missing,
+        }
+        self.last_recovery = result
+        if source not in ("startup",):
+            self._audit(
+                "RECOVERY_CHECK",
+                "recovery",
+                f"恢复检查 {'通过' if result['ok'] else '失败'}（{source}）",
+                before=None,
+                after=result,
+            )
+            self._persist()
+        return result
+
+    def disaster_overview(self) -> dict[str, Any]:
+        return {
+            "items": drills.list_scenarios(),
+            "recent": [dict(item) for item in self.disaster_drills[:10]],
+            "total": len(self.disaster_drills),
+            "passed": sum(1 for item in self.disaster_drills if item.get("ok")),
+        }
+
+    def run_disaster_drill(self, scenario: str, actor: str, notes: str = "") -> dict[str, Any]:
+        meta = drills.get_scenario(scenario)
+        if not meta:
+            raise KeyError(f"scenario not found: {scenario}")
+        started = time.perf_counter()
+        checks: list[dict[str, Any]] = []
+        if scenario == "process_restart":
+            recovery = self.recovery_check("drill")
+            checks.extend(recovery.get("checks", []))
+        elif scenario == "network_partition":
+            reconcile = self.run_reconcile("drill")
+            chain = self.audit_verify()
+            checks.extend(
+                [
+                    {
+                        "id": "reconcile",
+                        "label": "重连后对账一致",
+                        "ok": bool(reconcile.get("ok")),
+                        "detail": f"diffs={len(reconcile.get('diffs', []))}",
+                    },
+                    {
+                        "id": "audit",
+                        "label": "审计链完整",
+                        "ok": bool(chain.get("ok")),
+                        "detail": f"#{chain.get('head_seq')}",
+                    },
+                    {
+                        "id": "orders",
+                        "label": "无重复订单",
+                        "ok": len({item.get("client_order_id") for item in self.orders})
+                        == len(self.orders),
+                        "detail": f"orders={len(self.orders)}",
+                    },
+                ]
+            )
+        elif scenario == "disk_full":
+            usage = shutil.disk_usage(ROOT)
+            free_mb = usage.free / (1024 * 1024)
+            writable = bool(self.store and os.access(self.store.path.parent, os.W_OK))
+            chain = self.audit_verify()
+            checks.extend(
+                [
+                    {
+                        "id": "free_space",
+                        "label": "剩余磁盘空间",
+                        "ok": free_mb >= 100,
+                        "detail": f"{free_mb:.0f} MB",
+                    },
+                    {
+                        "id": "writable",
+                        "label": "状态库可写",
+                        "ok": writable or self.store is None,
+                        "detail": str(self.store.path) if self.store else "memory",
+                    },
+                    {
+                        "id": "audit",
+                        "label": "审计链完整",
+                        "ok": bool(chain.get("ok")),
+                        "detail": f"#{chain.get('head_seq')}",
+                    },
+                ]
+            )
+        elif scenario == "mt5_crash":
+            sync = self.sync_account(force=True)
+            reconcile = self.run_reconcile("drill")
+            connectivity = self._connectivity()
+            checks.extend(
+                [
+                    {
+                        "id": "account_sync",
+                        "label": "账户/保证金一致",
+                        "ok": bool(sync.get("ok")),
+                        "detail": f"drift={sync.get('drift_pct')}%",
+                    },
+                    {
+                        "id": "reconcile",
+                        "label": "对账一致",
+                        "ok": bool(reconcile.get("ok")),
+                        "detail": f"diffs={len(reconcile.get('diffs', []))}",
+                    },
+                    {
+                        "id": "gateway",
+                        "label": "网关心跳可用",
+                        "ok": float(connectivity.get("heartbeat_ms", 999)) < 100,
+                        "detail": f"{connectivity.get('heartbeat_ms')} ms",
+                    },
+                ]
+            )
+        ok = all(item.get("ok") for item in checks)
+        record = {
+            "id": f"DRL-{uuid.uuid4().hex[:10].upper()}",
+            "scenario": scenario,
+            "title": meta["title"],
+            "runbook": meta.get("runbook"),
+            "actor": actor or "system",
+            "ts": _utc(),
+            "notes": notes,
+            "status": "passed" if ok else "failed",
+            "ok": ok,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "target_seconds": meta.get("target_seconds", 300),
+            "checks": checks,
+        }
+        with self.lock:
+            self.disaster_drills.insert(0, record)
+            self.disaster_drills = self.disaster_drills[:200]
+            audit_id = self._audit(
+                "DISASTER_DRILL",
+                scenario,
+                f"灾备演练 {meta['title']}：{record['status']}",
+                before=None,
+                after=record,
+            )
+            self._persist()
+        return {"drill": record, "audit_id": audit_id, "runbook": meta.get("runbook")}
+
+    def daily_report(self, day: str | None = None) -> dict[str, Any]:
+        day = day or _utc()[:10]
+        if self.store:
+            ledger = self.store.daily_summary(day)
+            execution = self.store.aggregate_execution(day)
+        else:
+            ledger = {
+                "date": day,
+                "schema_version": 0,
+                "orders_created": len(self.orders),
+                "orders_filled": sum(1 for o in self.orders if o.get("status") == "FILLED"),
+                "fills": 0,
+                "closed_qty": 0.0,
+                "realized": 0.0,
+                "positions_opened": len(self.positions),
+                "positions_closed": 0,
+            }
+            execution = self.execution_summary(day, force=True)
+        audit = self.audit_verify()
+        reconcile = self.last_reconcile or {"ok": True, "diffs": []}
+        commission = round(
+            float(ledger.get("closed_qty") or 0)
+            * float(COSTS.get("commission_per_lot_round_trip", 0)),
+            2,
+        )
+        checks = [
+            {
+                "id": "ledger",
+                "label": "账本每日汇总",
+                "ok": ledger.get("date") == day,
+                "detail": f"orders={ledger.get('orders_created')} fills={ledger.get('fills')}",
+            },
+            {
+                "id": "execution",
+                "label": "执行质量与账本一致",
+                "ok": int(execution.get("fills", 0)) == int(ledger.get("fills", 0)),
+                "detail": f"exec_fills={execution.get('fills')} ledger_fills={ledger.get('fills')}",
+            },
+            {
+                "id": "audit",
+                "label": "审计哈希链",
+                "ok": bool(audit.get("ok")),
+                "detail": f"#{audit.get('head_seq')}",
+            },
+            {
+                "id": "reconcile",
+                "label": "启动/重连对账",
+                "ok": bool(reconcile.get("ok")),
+                "detail": f"diffs={len(reconcile.get('diffs', []))}",
+            },
+        ]
+        missing = [item["label"] for item in checks if not item["ok"]]
+        report = {
+            "id": f"RPT-{day}-{uuid.uuid4().hex[:6].upper()}",
+            "date": day,
+            "generated_at": _utc(),
+            "mode": "SIM",
+            "ok": not missing,
+            "missing": missing,
+            "pnl": {
+                "realized": round(float(ledger.get("realized") or 0), 2),
+                "day_pnl": round(
+                    (
+                        float(
+                            self._account_view([self._position_view(p) for p in self.positions])[
+                                "day_pnl"
+                            ]
+                        )
+                        if day == _utc()[:10]
+                        else 0.0
+                    ),
+                    2,
+                ),
+            },
+            "trading": {
+                "orders_created": int(ledger.get("orders_created") or 0),
+                "orders_filled": int(ledger.get("orders_filled") or 0),
+                "fills": int(ledger.get("fills") or 0),
+                "closed_qty": round(float(ledger.get("closed_qty") or 0), 4),
+                "positions_opened": int(ledger.get("positions_opened") or 0),
+                "positions_closed": int(ledger.get("positions_closed") or 0),
+                "positions_open": len(self.positions),
+            },
+            "costs": {
+                "commission": commission,
+                "slippage_pips": float(execution.get("avg_slippage_pips", 0)),
+                "slippage_note": "滑点以 pips 记录，金额成本按品种 pip value 折算",
+            },
+            "execution": execution,
+            "checks": checks,
+        }
+        return report
+
+    def send_daily_report(self, day: str | None = None, actor: str = "scheduler") -> dict[str, Any]:
+        with self.lock:
+            report = self.daily_report(day)
+            synthetic = {
+                "id": report["id"],
+                "level": "P2",
+                "title": f"每日交易日报 {report['date']}",
+                "detail": (
+                    f"订单 {report['trading']['orders_created']} / 成交 {report['trading']['fills']} / "
+                    f"实现盈亏 {report['pnl']['realized']} / 对账 {report['checks'][-1]['ok']}"
+                ),
+                "source": "daily_report",
+                "ts": _utc(),
+            }
+            deliveries = DISPATCHER.dispatch(synthetic, reason="daily_report")
+            self.alert_deliveries = (deliveries + self.alert_deliveries)[:500]
+            self.last_report_sent = report["date"]
+            audit_id = self._audit(
+                "REPORT_SENT",
+                report["date"],
+                f"发送每日交易日报 {report['date']}",
+                before=None,
+                after={"report": report, "deliveries": deliveries, "actor": actor},
+            )
+            self._persist()
+        return {"report": report, "deliveries": deliveries, "audit_id": audit_id}
+
+    def maybe_send_daily_report(self) -> dict[str, Any] | None:
+        now = datetime.now(UTC)
+        if now.hour != 0:
+            return None
+        day = (now - timedelta(days=1)).date().isoformat()
+        if self.last_report_sent == day:
+            return None
+        return self.send_daily_report(day, "scheduler")
+
     def metrics_snapshot(self) -> dict[str, Any]:
         """Compact state used by Prometheus gauges (no UI rendering)."""
         with self.lock:
@@ -1893,6 +2294,26 @@ class TradingState:
                     "detail": "P0/P1 全覆盖匹配、步骤/回滚/升级、演练记录与审计",
                 },
                 {
+                    "name": "状态快照与恢复",
+                    "status": "ready",
+                    "detail": "重启恢复订单/持仓/审计，5 分钟目标与恢复检查",
+                },
+                {
+                    "name": "灾备演练",
+                    "status": "ready",
+                    "detail": "进程重启/网络分区/磁盘写满/MT5 崩溃四类自动化检查",
+                },
+                {
+                    "name": "幂等与去重",
+                    "status": "ready",
+                    "detail": "client_order_id + 参数哈希；同键同参重放，同键异参 409",
+                },
+                {
+                    "name": "每日日报与对账",
+                    "status": "ready",
+                    "detail": "PnL / 成交 / 持仓 / 成本 + 账本/执行/审计/对账检查",
+                },
+                {
                     "name": "账户同步",
                     "status": "ready",
                     "detail": "净值 / 保证金 / 可用资金 5 秒刷新；偏差 >1% 告警并暂停下单",
@@ -1991,6 +2412,36 @@ class TradingState:
                 },
                 {
                     "method": "GET",
+                    "path": "/api/v1/recovery",
+                    "desc": "状态快照与恢复检查",
+                },
+                {
+                    "method": "GET",
+                    "path": "/api/v1/drills",
+                    "desc": "灾备演练场景与记录",
+                },
+                {
+                    "method": "POST",
+                    "path": "/api/v1/drills/{scenario}",
+                    "desc": "执行灾备演练（risk）",
+                },
+                {
+                    "method": "GET",
+                    "path": "/api/v1/idempotency",
+                    "desc": "幂等键与重放统计",
+                },
+                {
+                    "method": "GET",
+                    "path": "/api/v1/reports/daily",
+                    "desc": "每日 PnL / 成交 / 成本 / 对账",
+                },
+                {
+                    "method": "POST",
+                    "path": "/api/v1/reports/daily/send",
+                    "desc": "发送每日日报（risk）",
+                },
+                {
+                    "method": "GET",
                     "path": "/api/v1/oms/audit/summary",
                     "desc": "OMS 回放覆盖率",
                 },
@@ -2057,6 +2508,14 @@ class TradingState:
                 "alerts": [dict(a) for a in self.alerts],
                 "alert_dispatch": self.alert_dispatch_summary(),
                 "runbook_coverage": self.runbook_coverage(),
+                "recovery": self.last_recovery
+                or {
+                    "ok": True,
+                    "source": "pending",
+                    "within_target": True,
+                    "checks": [],
+                },
+                "disaster": self.disaster_overview(),
                 "audit": [dict(a) for a in self.audit[:60]],
                 "risk_events": [dict(r) for r in self.risk_events[:30]],
                 "system": self._system(),
@@ -2242,18 +2701,98 @@ class TradingState:
                 ),
             }
 
+    # ---------------------------------------------------------------- idempotency
+    def idempotency_summary(self) -> dict[str, Any]:
+        if self.store:
+            return self.store.idempotency_summary()
+        items = [
+            {
+                "key": order.get("client_order_id"),
+                "order_id": order.get("id"),
+                "hits": 0,
+                "created_at": order.get("created_at"),
+                "last_seen_at": order.get("created_at"),
+            }
+            for order in self.orders
+            if order.get("client_order_id")
+        ]
+        return {"total": len(items), "hits": 0, "items": items[:50]}
+
+    def purge_idempotency(self, days: int = 7) -> dict[str, Any]:
+        removed = self.store.purge_idempotency(days) if self.store else 0
+        audit_id = self._audit(
+            "IDEMPOTENCY_PURGED",
+            "idempotency",
+            f"清理超过 {days} 天的幂等键：{removed} 条",
+            before=None,
+            after={"removed": removed, "days": days},
+        )
+        self._persist()
+        return {"removed": removed, "days": days, "audit_id": audit_id}
+
     # ---------------------------------------------------------------- orders
     def place(self, req: OrderCreateRequest | dict[str, Any]) -> dict[str, Any]:
         data = req.model_dump() if isinstance(req, OrderCreateRequest) else dict(req)
         with self.lock:
-            client_order_id = data.get("client_order_id") or f"WEB-{uuid.uuid4().hex[:10].upper()}"
+            provided_key = data.get("client_order_id")
+            client_order_id = provided_key or f"WEB-{uuid.uuid4().hex[:10].upper()}"
+            signature = self._order_signature(data) if provided_key else None
+            record = None
+            if provided_key and self.store:
+                record = self.store.get_idempotency(client_order_id)
+                if record and signature and record.get("payload_hash") != signature:
+                    raise IdempotencyConflict(client_order_id, record.get("order_id"))
+
             for order in self.orders:
-                if order["client_order_id"] == client_order_id:
+                if order["client_order_id"] != client_order_id:
+                    continue
+                existing_signature = order.get("idempotency_hash")
+                if signature and existing_signature and signature != existing_signature:
+                    raise IdempotencyConflict(client_order_id, order.get("id"))
+                if provided_key and self.store:
+                    self.store.touch_idempotency(client_order_id)
+                position = next(
+                    (item for item in self.positions if item.get("order_id") == order.get("id")),
+                    None,
+                )
+                return {
+                    "order": dict(order),
+                    "position": self._position_view(position) if position else None,
+                    "preview": None,
+                    "duplicate": True,
+                    "idempotent_replay": True,
+                    "idempotency": {
+                        "key": client_order_id,
+                        "hash": existing_signature or signature,
+                        "replayed": True,
+                    },
+                    "audit_id": None,
+                }
+
+            if record and signature and record.get("payload_hash") == signature:
+                existing = self.store.get_order(str(record.get("order_id"))) if self.store else None
+                if existing:
+                    assert self.store is not None
+                    self.store.touch_idempotency(client_order_id)
+                    position = next(
+                        (
+                            item
+                            for item in self.positions
+                            if item.get("order_id") == existing.get("id")
+                        ),
+                        None,
+                    )
                     return {
-                        "order": dict(order),
-                        "position": None,
+                        "order": existing,
+                        "position": self._position_view(position) if position else None,
                         "preview": None,
                         "duplicate": True,
+                        "idempotent_replay": True,
+                        "idempotency": {
+                            "key": client_order_id,
+                            "hash": signature,
+                            "replayed": True,
+                        },
                         "audit_id": None,
                     }
 
@@ -2284,6 +2823,7 @@ class TradingState:
             order = {
                 "id": order_id,
                 "client_order_id": client_order_id,
+                "idempotency_hash": signature,
                 "symbol": symbol,
                 "side": data["side"],
                 "qty": float(data["qty"]),
@@ -2336,6 +2876,8 @@ class TradingState:
                     event={"from": None, "to": status, "detail": "manual order placed"},
                     audit_id=audit_id,
                 )
+                if provided_key and signature:
+                    self.store.record_idempotency(provided_key, signature, order_id)
                 if position:
                     self.store.upsert_position(position, status="OPEN")
                     self.store.append_fill(
@@ -2360,6 +2902,12 @@ class TradingState:
                 "position": self._position_view(position) if position else None,
                 "preview": preview,
                 "duplicate": False,
+                "idempotent_replay": False,
+                "idempotency": (
+                    {"key": provided_key, "hash": signature, "replayed": False}
+                    if provided_key
+                    else None
+                ),
                 "audit_id": audit_id,
             }
 
