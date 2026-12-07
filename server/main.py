@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 from . import data as data_platform
+from . import features as feature_platform
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
@@ -1077,6 +1078,53 @@ def data_calendar(
 @app.get("/api/v1/data/costs", tags=["data"])
 def data_costs():
     return data_platform.load_costs()
+
+
+@app.get("/api/v1/features/spec", tags=["features"])
+def features_spec():
+    return feature_platform.feature_spec()
+
+
+@app.get("/api/v1/features/overview", tags=["features"])
+def features_overview():
+    return feature_platform.feature_overview()
+
+
+@app.get("/api/v1/features/snapshot", tags=["features"])
+def features_snapshot(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M1"),
+    limit: int = Query(default=200, ge=1, le=5000),
+):
+    try:
+        return feature_platform.load_feature_snapshot(symbol, timeframe, limit)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/features/build", tags=["features"], status_code=201)
+def features_build(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M1"),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    try:
+        entry = feature_platform.write_feature_snapshot(symbol, timeframe, start, end)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "FEATURE_SNAPSHOT",
+        session.username,
+        f"{symbol} {timeframe} rows={entry['rows']} hash={entry['params_hash'][:8]}",
+    )
+    return {
+        "dataset": entry,
+        "manifest_version": feature_platform.feature_overview()["manifest_version"],
+    }
 
 
 @app.post("/api/v1/data/costs/rebuild", tags=["data"], status_code=201)

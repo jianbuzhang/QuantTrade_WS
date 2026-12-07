@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from . import data as data_platform
 
 
 class LookaheadError(RuntimeError):
@@ -163,4 +167,107 @@ def feature_spec() -> dict[str, Any]:
             "rsi",
         ],
         "guard": "data_at(ts) 禁止访问最后 bar 之后的数据",
+    }
+
+
+def _feature_root() -> Path:
+    return data_platform.DATA_ROOT / "features"
+
+
+def _feature_manifest_path() -> Path:
+    return _feature_root() / "manifest.json"
+
+
+def _feature_manifest() -> dict[str, Any]:
+    path = _feature_manifest_path()
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {"version": 0, "datasets": [], "updated_at": None}
+
+
+def _save_feature_manifest(data: dict[str, Any]) -> dict[str, Any]:
+    root = _feature_root()
+    root.mkdir(parents=True, exist_ok=True)
+    data["version"] = int(data.get("version", 0)) + 1
+    data["updated_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+    _feature_manifest_path().write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return data
+
+
+def write_feature_snapshot(
+    symbol: str,
+    timeframe: str = "M1",
+    start: str | None = None,
+    end: str | None = None,
+    params: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    frame = data_platform.load_frame(symbol, timeframe, start, end)
+    data_manifest = data_platform.manifest()
+    feature_set = compute_feature_set(
+        frame,
+        params,
+        input_manifest_version=int(data_manifest.get("version", 0)),
+    )
+    target = _feature_root() / symbol.upper() / timeframe
+    target.mkdir(parents=True, exist_ok=True)
+    dataset_id = f"FEAT-{symbol.upper()}-{timeframe}-{uuid.uuid4().hex[:6]}"
+    path = target / f"{dataset_id}.parquet"
+    feature_set.frame.to_parquet(path, compression="zstd", index=False)
+    entry = {
+        "id": dataset_id,
+        "kind": "features",
+        "symbol": symbol.upper(),
+        "timeframe": timeframe,
+        "start": str(feature_set.frame["ts"].iloc[0]),
+        "end": str(feature_set.frame["ts"].iloc[-1]),
+        "rows": len(feature_set.frame),
+        "path": str(path).replace("\\", "/"),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "params": feature_set.params,
+        "params_hash": feature_set.manifest()["params_hash"],
+        "input_manifest_version": feature_set.input_manifest_version,
+        "created_at": feature_set.generated_at,
+    }
+    manifest = _feature_manifest()
+    manifest["datasets"].append(entry)
+    manifest["datasets"] = manifest["datasets"][-200:]
+    _save_feature_manifest(manifest)
+    return entry
+
+
+def load_feature_snapshot(
+    symbol: str,
+    timeframe: str = "M1",
+    limit: int = 200,
+) -> dict[str, Any]:
+    target = _feature_root() / symbol.upper() / timeframe
+    paths = sorted(target.glob("*.parquet"))
+    if not paths:
+        raise FileNotFoundError(f"没有特征快照：{symbol} {timeframe}")
+    frame = pd.concat((pd.read_parquet(path) for path in paths), ignore_index=True)
+    frame = frame.sort_values("ts").tail(max(1, min(int(limit), 5000)))
+    return {
+        "symbol": symbol.upper(),
+        "timeframe": timeframe,
+        "rows": len(frame),
+        "columns": list(frame.columns),
+        "data": frame.assign(ts=frame["ts"].astype(str)).to_dict(orient="records"),
+        "feature_manifest_version": _feature_manifest().get("version", 0),
+    }
+
+
+def feature_overview() -> dict[str, Any]:
+    data = _feature_manifest()
+    items = data.get("datasets", [])
+    return {
+        "manifest_version": data.get("version", 0),
+        "datasets": len(items),
+        "rows": sum(int(item.get("rows", 0)) for item in items),
+        "recent": items[-10:],
+        "spec": feature_spec(),
     }
