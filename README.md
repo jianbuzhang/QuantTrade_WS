@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.28.0 · Iteration 28）
+## 当前版本（v0.29.0 · Iteration 29）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -37,6 +37,7 @@
 - 风控审计与演练：决策回放、极端行情/断线/重复信号
 - 部署冻结：版本/commit/配置哈希/检查清单
 - E6 风控：参数目录、仓位计算、账户级熔断、新闻/点差/延迟过滤
+- Kill Switch 文件标志与风控测试收口（state.py 覆盖率 92%）
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI

@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.28.0）
+# QT Console BFF API（v0.29.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>

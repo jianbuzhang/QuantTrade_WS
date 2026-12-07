@@ -1989,6 +1989,39 @@ class TradingState:
             self._persist()
             return {"manifest": manifest, "freeze": record, "audit_id": audit_id}
 
+    def _kill_switch_path(self) -> str:
+        return os.environ.get("QT_KILL_SWITCH_FILE", str(ROOT / "data" / "KILL_SWITCH"))
+
+    def sync_kill_switch_file(self) -> dict[str, Any]:
+        path = self._kill_switch_path()
+        present = os.path.exists(path)
+        if present and not self.kill_active:
+            with self.lock:
+                self.kill_active = True
+                for strategy in self.strategies:
+                    strategy["status"] = "stopped"
+                detail = f"文件标志触发 Kill Switch：{path}"
+                self._add_alert("P0", "Kill Switch 文件标志", detail, source="kill_switch_file")
+                self.risk_events.insert(
+                    0,
+                    {
+                        "id": self._next_id("RE"),
+                        "ts": _utc(),
+                        "rule": "kill_switch",
+                        "decision": "block",
+                        "detail": detail,
+                    },
+                )
+                self._audit(
+                    "KILL_SWITCH_FILE",
+                    "portfolio",
+                    detail,
+                    before={"kill_active": False},
+                    after={"kill_active": True, "file": path},
+                )
+                self._persist()
+        return {"active": self.kill_active, "file": path, "present": present}
+
     def risk_parameters(self) -> dict[str, Any]:
         return risk_engine.risk_parameters()
 
@@ -2892,6 +2925,7 @@ class TradingState:
 
     # ---------------------------------------------------------------- snapshot
     def snapshot(self) -> dict[str, Any]:
+        self.sync_kill_switch_file()
         self.evaluate_breakers()
         with self.lock:
             self._refresh_quotes()
@@ -3044,6 +3078,7 @@ class TradingState:
     # ---------------------------------------------------------------- preview
     def preview(self, req: OrderPreviewRequest | dict[str, Any]) -> dict[str, Any]:
         data = req.model_dump() if isinstance(req, OrderPreviewRequest) else dict(req)
+        self.sync_kill_switch_file()
         with self.lock:
             self._refresh_quotes()
             symbol = str(data.get("symbol", "")).upper()

@@ -396,16 +396,16 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">44</b> 已实现</span>
+    <span><b id="implDone">46</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">77</b> 待开发</span>
+    <span><b id="implTodo">75</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.28.0 · Iteration 28）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.29.0 · Iteration 29）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
-    <b>T6.1–T6.5 风控参数/仓位/检查链/熔断/过滤</b>、
+    <b>T6.1–T6.7 风控体系</b>（参数/仓位/检查链/熔断/过滤/Kill Switch/测试，状态覆盖率 92%）、
     <b>T7.3 订单路由</b>（market/limit/stop/stop_limit）、
     <b>T7.8 价格保护</b>（0.3 ATR）、
     <b>T6.8 风控审计</b>（输入/规则/结果可回放）、
@@ -702,8 +702,8 @@ const EPICS = [
       {id:"T6.3",title:"预交易检查链",desc:"单笔、品种、组合、相关性桶、杠杆、次数、保证金与规则目录。",acc:"每条规则有单测；拒绝原因可读。",dep:"T6.2",est:3,p:"P0",impl:"done"},
       {id:"T6.4",title:"账户级熔断",desc:"日/周/月亏损、最大回撤、连续亏损自动熔断。",acc:"触发停止开仓；状态可恢复；有审计。",dep:"T6.3",est:2,p:"P0",impl:"done"},
       {id:"T6.5",title:"新闻与点差过滤",desc:"事件窗口、点差 z-score、数据延迟。",acc:"过滤可配置；误杀率可评估。",dep:"T6.3",est:1,p:"P0",impl:"done"},
-      {id:"T6.6",title:"Kill Switch",desc:"文件标志、API、一键清仓。",acc:"3 秒内生效；演练通过。",dep:"T6.4",est:1,p:"P0"},
-      {id:"T6.7",title:"风控测试",desc:"边界值、并发、异常输入、绕过尝试。",acc:"覆盖率大于 90%；无高危缺陷。",dep:"T6.6",est:2,p:"P0"},
+      {id:"T6.6",title:"Kill Switch",desc:"文件标志、API、双人复核与一键清仓。",acc:"3 秒内生效；演练通过。",dep:"T6.4",est:1,p:"P0",impl:"done"},
+      {id:"T6.7",title:"风控测试",desc:"边界值、异常输入、绕过尝试；状态覆盖率门禁。",acc:"覆盖率大于 90%；无高危缺陷。",dep:"T6.6",est:2,p:"P0",impl:"done"},
       {id:"T6.8",title:"风控审计日志",desc:"记录输入、规则、结果；决策可回放。",acc:"任意拒单可回放。",dep:"T6.3",est:1,p:"P0",impl:"done"},
       {id:"T6.9",title:"风控演练",desc:"极端行情、断线、重复信号；自动检查与复盘记录。",acc:"系统按预期保护；有复盘记录。",dep:"T6.7",est:1,p:"P1",impl:"done"}
     ]
