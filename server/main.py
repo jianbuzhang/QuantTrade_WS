@@ -76,13 +76,24 @@ async def lifespan(_: FastAPI):
                 log_event("error", "account_sync", f"后台账户同步失败：{exc}")
             await asyncio.sleep(STATE.account_sync_interval_s)
 
+    async def alert_escalation_loop() -> None:
+        while True:
+            try:
+                STATE.evaluate_alert_escalations()
+            except Exception as exc:  # pragma: no cover - defensive background guard
+                log_event("error", "alert_escalation", f"后台告警升级失败：{exc}")
+            await asyncio.sleep(15)
+
     sync_task = asyncio.create_task(account_sync_loop())
+    escalation_task = asyncio.create_task(alert_escalation_loop())
     try:
         yield
     finally:
-        sync_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await sync_task
+        for task in (sync_task, escalation_task):
+            task.cancel()
+        for task in (sync_task, escalation_task):
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         await HUB.stop()
 
 
@@ -845,6 +856,24 @@ def reject_approval(
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"approval": approval, "message": "已驳回复核申请"}
+
+
+@app.get("/api/v1/alerts/dispatch", tags=["console"])
+def alert_dispatch():
+    """Alert routes, channel status, delivery receipts and escalation policy."""
+    return STATE.alert_dispatch_summary()
+
+
+@app.post("/api/v1/alerts/test", tags=["console"], status_code=201)
+def alert_test(
+    level: str = Query(default="P1"),
+    detail: str | None = Query(default=None),
+    _: Session = Depends(require_risk),
+):
+    try:
+        return STATE.create_test_alert(level, detail or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/alerts/{alert_id}/ack", tags=["console"])

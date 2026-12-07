@@ -20,6 +20,7 @@ import pydantic
 import uvicorn
 import yaml
 
+from .alerts import DISPATCHER
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID
 from .config import ACCOUNT, APP_VERSION, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
 from .logs import log_event
@@ -62,6 +63,7 @@ class TradingState:
         self._last_sync_epoch = 0.0
         self.account_sync_interval_s = 5.0
         self.account_sync_tolerance_pct = 1.0
+        self.alert_deliveries: list[dict[str, Any]] = []
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -104,6 +106,7 @@ class TradingState:
             self.orders = list(data.get("orders", []))
             self.strategies = list(data.get("strategies", []))
             self.alerts = list(data.get("alerts", []))
+            self.alert_deliveries = list(data.get("alert_deliveries", []))
             self.audit = list(data.get("audit", []))
             self.risk_events = list(data.get("risk_events", []))
             self.connectivity_events = list(data.get("connectivity_events", []))
@@ -133,6 +136,7 @@ class TradingState:
                 "orders": self.orders,
                 "strategies": self.strategies,
                 "alerts": self.alerts,
+                "alert_deliveries": self.alert_deliveries[:500],
                 "audit": self.audit,
                 "risk_events": self.risk_events,
                 "connectivity_events": self.connectivity_events,
@@ -285,32 +289,29 @@ class TradingState:
                     "note": "亚盘区间 / 布林 + RSI，低波动 regime",
                 },
             ]
-            self.alerts = [
-                {
-                    "id": "AL-1001",
-                    "level": "P1",
-                    "title": "NFP 事件窗口",
-                    "detail": "15:30 UTC 公布，前后 15 分钟禁止开新仓",
-                    "ts": _utc(),
-                    "acknowledged": False,
-                },
-                {
-                    "id": "AL-1002",
-                    "level": "P2",
-                    "title": "EURUSD 点差扩大",
-                    "detail": "当前点差约为 20 日均值的 1.4 倍",
-                    "ts": _utc(),
-                    "acknowledged": False,
-                },
-                {
-                    "id": "AL-1003",
-                    "level": "P3",
-                    "title": "S3 策略进入观察",
-                    "detail": "连续 3 笔亏损，已自动降权 50%",
-                    "ts": _utc(),
-                    "acknowledged": False,
-                },
-            ]
+            self.alert_deliveries = []
+            self.alerts = []
+            self._add_alert(
+                "P1",
+                "NFP 事件窗口",
+                "15:30 UTC 公布，前后 15 分钟禁止开新仓",
+                source="seed",
+                alert_id="AL-1001",
+            )
+            self._add_alert(
+                "P2",
+                "EURUSD 点差扩大",
+                "当前点差约为 20 日均值的 1.4 倍",
+                source="seed",
+                alert_id="AL-1002",
+            )
+            self._add_alert(
+                "P3",
+                "S3 策略进入观察",
+                "连续 3 笔亏损，已自动降权 50%",
+                source="seed",
+                alert_id="AL-1003",
+            )
             self.audit = []
             self.risk_events = [
                 {
@@ -420,6 +421,145 @@ class TradingState:
             audit_id = self._audit(action, actor, detail, actor=actor or "system")
             self._persist()
             return audit_id
+
+    # ---------------------------------------------------------------- alerts
+    def _delivery_summary(self, alert_id: str) -> dict[str, Any]:
+        deliveries = [item for item in self.alert_deliveries if item.get("alert_id") == alert_id]
+        delivered = sum(1 for item in deliveries if item.get("status") == "delivered")
+        failed = sum(1 for item in deliveries if item.get("status") == "failed")
+        skipped = sum(1 for item in deliveries if item.get("status") == "skipped")
+        return {
+            "ok": failed == 0 and delivered > 0,
+            "delivered": delivered,
+            "failed": failed,
+            "skipped": skipped,
+            "channels": [item.get("channel") for item in deliveries],
+            "last_ts": deliveries[0].get("ts") if deliveries else None,
+        }
+
+    def _add_alert(
+        self,
+        level: str,
+        title: str,
+        detail: str,
+        source: str = "system",
+        alert_id: str | None = None,
+    ) -> dict[str, Any]:
+        alert: dict[str, Any] = {
+            "id": alert_id or self._next_id("AL"),
+            "level": level,
+            "title": title,
+            "detail": detail,
+            "source": source,
+            "ts": _utc(),
+            "acknowledged": False,
+            "escalated": False,
+            "delivery": {},
+        }
+        deliveries = DISPATCHER.dispatch(alert, reason="initial")
+        self.alert_deliveries = (deliveries + self.alert_deliveries)[:500]
+        alert["delivery"] = self._delivery_summary(str(alert["id"]))
+        self.alerts.insert(0, alert)
+        return alert
+
+    def alert_dispatch_summary(self) -> dict[str, Any]:
+        recent = [dict(item) for item in self.alert_deliveries[:30]]
+        by_channel: dict[str, int] = {}
+        by_level: dict[str, int] = {}
+        for item in self.alert_deliveries:
+            channel = str(item.get("channel"))
+            level = str(item.get("level"))
+            by_channel[channel] = by_channel.get(channel, 0) + 1
+            by_level[level] = by_level.get(level, 0) + 1
+        return {
+            "total": len(self.alert_deliveries),
+            "escalations": sum(
+                1 for item in self.alert_deliveries if item.get("reason") == "escalation"
+            ),
+            "by_channel": by_channel,
+            "by_level": by_level,
+            "recent": recent,
+            "config": DISPATCHER.config_view(),
+        }
+
+    def evaluate_alert_escalations(self) -> dict[str, Any]:
+        """Escalate unacknowledged alerts according to configs/alerts.yaml."""
+        now = datetime.now(UTC)
+        escalated: list[dict[str, Any]] = []
+        with self.lock:
+            for alert in list(self.alerts):
+                if alert.get("acknowledged") or alert.get("escalated"):
+                    continue
+                policy = DISPATCHER.escalation_for(str(alert.get("level")))
+                after = float(policy.get("after_minutes", 0) or 0)
+                if after <= 0:
+                    continue
+                try:
+                    created = datetime.fromisoformat(str(alert.get("ts")))
+                except ValueError:
+                    continue
+                age_minutes = (now - created).total_seconds() / 60
+                if age_minutes < after:
+                    continue
+                reason = f"escalation: {age_minutes:.0f} 分钟未确认"
+                deliveries = DISPATCHER.dispatch(alert, reason="escalation")
+                self.alert_deliveries = (deliveries + self.alert_deliveries)[:500]
+                alert["escalated"] = True
+                alert["escalated_at"] = _utc()
+                alert["escalation_reason"] = reason
+                alert["delivery"] = self._delivery_summary(str(alert["id"]))
+                self._audit(
+                    "ALERT_ESCALATED",
+                    str(alert["id"]),
+                    f"{alert.get('level')} {alert.get('title')} · {reason}",
+                    before={"escalated": False},
+                    after={
+                        "escalated": True,
+                        "delivery": alert["delivery"],
+                        "route": DISPATCHER.route_for(str(alert.get("level"))),
+                    },
+                )
+                escalated.append(
+                    {
+                        "alert_id": alert.get("id"),
+                        "level": alert.get("level"),
+                        "title": alert.get("title"),
+                        "reason": reason,
+                        "deliveries": deliveries,
+                    }
+                )
+            if escalated:
+                self._persist()
+        return {"escalated": len(escalated), "items": escalated}
+
+    def create_test_alert(self, level: str = "P1", detail: str = "") -> dict[str, Any]:
+        level = level.upper()
+        if level not in {"P0", "P1", "P2", "P3"}:
+            raise ValueError("level 必须为 P0/P1/P2/P3")
+        with self.lock:
+            alert = self._add_alert(
+                level,
+                f"测试告警 · {level}",
+                detail or "人工触发的告警通道测试；请在 1 分钟内确认送达。",
+                source="test",
+            )
+            audit_id = self._audit(
+                "ALERT_TEST",
+                str(alert["id"]),
+                f"发送 {level} 测试告警",
+                before=None,
+                after={"alert": alert, "deliveries": alert.get("delivery")},
+            )
+            self._persist()
+            return {
+                "alert": dict(alert),
+                "deliveries": [
+                    dict(item)
+                    for item in self.alert_deliveries
+                    if item.get("alert_id") == alert["id"]
+                ],
+                "audit_id": audit_id,
+            }
 
     def audit_query(
         self,
@@ -1094,17 +1234,7 @@ class TradingState:
                     alert.get("title") == title and not alert.get("acknowledged")
                     for alert in self.alerts
                 ):
-                    self.alerts.insert(
-                        0,
-                        {
-                            "id": self._next_id("AL"),
-                            "level": "P1",
-                            "title": title,
-                            "detail": detail,
-                            "ts": _utc(),
-                            "acknowledged": False,
-                        },
-                    )
+                    self._add_alert("P1", title, detail, source="account_sync")
                 self.risk_events.insert(
                     0,
                     {
@@ -1167,6 +1297,16 @@ class TradingState:
                 for p in self.positions
             )
             sync = self.account_sync_view()
+            alert_metrics = {
+                "unacknowledged": sum(1 for alert in self.alerts if not alert.get("acknowledged")),
+                "deliveries": len(self.alert_deliveries),
+                "failures": sum(
+                    1 for item in self.alert_deliveries if item.get("status") == "failed"
+                ),
+                "escalations": sum(
+                    1 for item in self.alert_deliveries if item.get("reason") == "escalation"
+                ),
+            }
         execution = self.execution_summary()
         oms = self.oms_audit_summary(limit=200)
         audit = self.audit_verify()
@@ -1181,6 +1321,7 @@ class TradingState:
             "kill_switch": self.kill_active,
             "spreads": spreads,
             "account_sync": sync,
+            "alerts": alert_metrics,
             "execution": execution,
             "oms": oms,
             "audit": audit,
@@ -1239,16 +1380,11 @@ class TradingState:
             alert.get("title") == title and not alert.get("acknowledged") for alert in self.alerts
         ):
             return True
-        self.alerts.insert(
-            0,
-            {
-                "id": self._next_id("AL"),
-                "level": "P2",
-                "title": title,
-                "detail": "；".join(issues) + "，请检查执行质量与滑点",
-                "ts": _utc(),
-                "acknowledged": False,
-            },
+        self._add_alert(
+            "P2",
+            title,
+            "；".join(issues) + "，请检查执行质量与滑点",
+            source="execution_quality",
         )
         self.risk_events.insert(
             0,
@@ -1348,16 +1484,11 @@ class TradingState:
         ):
             return
         summary = f"{len(result['diffs'])} 项差异"
-        self.alerts.insert(
-            0,
-            {
-                "id": self._next_id("AL"),
-                "level": "P1",
-                "title": f"对账差异：{summary}",
-                "detail": "启动/重连对账发现账本与快照不一致，已暂停新订单；请核对或重置演示数据。",
-                "ts": _utc(),
-                "acknowledged": False,
-            },
+        self._add_alert(
+            "P1",
+            f"对账差异：{summary}",
+            "启动/重连对账发现账本与快照不一致，已暂停新订单；请核对或重置演示数据。",
+            source="reconciliation",
         )
         self.risk_events.insert(
             0,
@@ -1687,6 +1818,11 @@ class TradingState:
                     "detail": "滑点 / P50/P95 延迟 / 拒单率 / 成交率，每日汇总与异常告警",
                 },
                 {
+                    "name": "告警分级与送达",
+                    "status": "ready",
+                    "detail": "P0/P1/P2/P3 路由、应用内/Webhook 通道、升级策略与送达回执",
+                },
+                {
                     "name": "账户同步",
                     "status": "ready",
                     "detail": "净值 / 保证金 / 可用资金 5 秒刷新；偏差 >1% 告警并暂停下单",
@@ -1760,6 +1896,16 @@ class TradingState:
                 },
                 {
                     "method": "GET",
+                    "path": "/api/v1/alerts/dispatch",
+                    "desc": "告警通道路由 / 送达回执",
+                },
+                {
+                    "method": "POST",
+                    "path": "/api/v1/alerts/test",
+                    "desc": "发送测试告警（risk）",
+                },
+                {
+                    "method": "GET",
                     "path": "/api/v1/oms/audit/summary",
                     "desc": "OMS 回放覆盖率",
                 },
@@ -1824,6 +1970,7 @@ class TradingState:
                 "risk": risk,
                 "connectivity": self._connectivity(),
                 "alerts": [dict(a) for a in self.alerts],
+                "alert_dispatch": self.alert_dispatch_summary(),
                 "audit": [dict(a) for a in self.audit[:60]],
                 "risk_events": [dict(r) for r in self.risk_events[:30]],
                 "system": self._system(),
@@ -2615,16 +2762,11 @@ class TradingState:
             for strategy in self.strategies:
                 strategy["status"] = "stopped"
             result = self.flatten_all("kill switch")
-            self.alerts.insert(
-                0,
-                {
-                    "id": self._next_id("AL"),
-                    "level": "P0",
-                    "title": "Kill Switch 已触发",
-                    "detail": reason or "人工触发：停止策略并清空所有持仓",
-                    "ts": _utc(),
-                    "acknowledged": False,
-                },
+            self._add_alert(
+                "P0",
+                "Kill Switch 已触发",
+                reason or "人工触发：停止策略并清空所有持仓",
+                source="kill_switch",
             )
             self.risk_events.insert(
                 0,
@@ -2663,12 +2805,19 @@ class TradingState:
             if not alert:
                 raise KeyError(f"alert not found: {alert_id}")
             alert["acknowledged"] = True
+            alert["acknowledged_at"] = _utc()
+            alert["acknowledged_by"] = ACTOR.get() or "demo.trader"
             audit_id = self._audit(
                 "ALERT_ACK",
                 alert_id,
                 alert["title"],
                 before={"acknowledged": False},
-                after={"acknowledged": True, "level": alert.get("level")},
+                after={
+                    "acknowledged": True,
+                    "level": alert.get("level"),
+                    "acknowledged_by": alert["acknowledged_by"],
+                    "delivery": alert.get("delivery"),
+                },
             )
             self._persist()
             return {"alert": dict(alert), "audit_id": audit_id}

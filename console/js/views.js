@@ -68,7 +68,7 @@
     return '<div class="alert-list">' + list.map(a =>
       '<div class="alert ' + (a.acknowledged ? "acked" : "") + '">' +
         '<div class="alert-level ' + (a.level === "P0" ? "p0" : a.level === "P1" ? "p1" : a.level === "P2" ? "p2" : "p3") + '">' + F.esc(a.level) + "</div>" +
-        '<div class="alert-body"><div class="alert-title">' + F.esc(a.title) + "</div><div class=\"alert-detail\">" + F.esc(a.detail) + "</div><div class=\"alert-time\">" + F.ts(a.ts) + "</div></div>" +
+        '<div class="alert-body"><div class="alert-title">' + F.esc(a.title) + "</div><div class=\"alert-detail\">" + F.esc(a.detail) + "</div><div class=\"alert-time\">" + F.ts(a.ts) + (a.delivery ? ' · <span class="badge ' + (a.delivery.ok ? "ok" : "danger") + '">送达 ' + F.esc(a.delivery.delivered || 0) + "/" + F.esc((a.delivery.channels || []).length) + "</span>" : "") + (a.escalated ? ' · <span class="badge warn">已升级</span>' : "") + "</div></div>" +
         (a.acknowledged ? '<span class="muted small">已确认</span>' : '<button class="btn tiny ghost" data-action="ack-alert" data-id="' + a.id + '">确认</button>') +
       "</div>").join("") + "</div>";
   }
@@ -799,7 +799,39 @@
       "</div>" +
       '<div class="table-wrap"><table class="table"><thead><tr><th>订单</th><th>品种/方向</th><th>状态</th><th>事件</th><th>成交</th><th>审计</th><th>回放</th><th></th></tr></thead><tbody>' + omsRows + "</tbody></table></div>",
       '<span class="badge ok">全链路</span>');
-    return appCard + omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
+    const dispatch = s.alert_dispatch || {
+      total: 0, escalations: 0, by_channel: {}, by_level: {}, recent: [],
+      config: { channels: {}, routes: {}, escalation: {} }
+    };
+    const dispatchConfig = dispatch.config || {};
+    const routes = dispatchConfig.routes || {};
+    const channels = dispatchConfig.channels || {};
+    const escalation = dispatchConfig.escalation || {};
+    const routeRows = ["P0", "P1", "P2", "P3"].map(level =>
+      "<tr><td>" + badge(level, level === "P0" ? "danger" : level === "P1" ? "warn" : "muted") + "</td><td class=\"small mono\">" + F.esc((routes[level] || []).join(" → ")) + "</td><td class=\"small\">" + (escalation[level] && escalation[level].after_minutes ? escalation[level].after_minutes + " 分钟" : "不升级") + "</td></tr>"
+    ).join("");
+    const channelRows = Object.keys(channels).map(name => {
+      const ch = channels[name];
+      return "<tr><td><b>" + F.esc(name) + "</b></td><td class=\"small\">" + F.esc(ch.type) + "</td><td>" + (ch.enabled ? (ch.configured ? badge("可用", "ok") : badge("未配置", "warn")) : badge("停用", "muted")) + "</td></tr>";
+    }).join("");
+    const deliveryRows = (dispatch.recent || []).slice(0, 6).map(d =>
+      "<tr><td class=\"mono small\">" + F.esc(d.alert_id) + "</td><td>" + badge(d.level, d.level === "P0" ? "danger" : d.level === "P1" ? "warn" : "muted") + "</td><td>" + F.esc(d.channel) + "</td><td>" + badge(d.status, d.status === "delivered" ? "ok" : d.status === "failed" ? "danger" : "muted") + "</td><td class=\"small mono\">" + F.ts(d.ts) + "</td><td class=\"small\">" + F.esc(d.reason) + "</td></tr>"
+    ).join("");
+    const alertCard = card("告警分级与送达 " + '<span class="badge ' + ((dispatch.total || 0) > 0 ? "ok" : "muted") + '">回执 ' + F.esc(dispatch.total || 0) + "</span>",
+      '<div class="storage-grid">' +
+        '<div class="storage-item"><span>送达回执</span><b>' + F.esc(dispatch.total || 0) + "</b></div>" +
+        '<div class="storage-item"><span>升级次数</span><b>' + F.esc(dispatch.escalations || 0) + "</b></div>" +
+        '<div class="storage-item"><span>通道</span><b>' + F.esc(Object.keys(channels).length) + "</b></div>" +
+        '<div class="storage-item"><span>路由级别</span><b>' + F.esc(Object.keys(routes).length) + "</b></div>" +
+      "</div>" +
+      '<div class="filterbar"><span class="hint">P0/P1 立即应用内送达并按配置尝试 Webhook；未配置的通道明确标记跳过。P0 5 分钟、P1 15 分钟未确认自动升级。</span>' +
+        '<button class="btn tiny ghost" data-action="alert-test" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "发送 P1 测试告警" : "需要 risk 角色并解锁") + '">发送测试告警</button>' +
+      "</div>" +
+      '<div class="grid-12"><div class="col-6"><div class="table-wrap"><table class="table"><thead><tr><th>级别</th><th>路由</th><th>升级</th></tr></thead><tbody>' + routeRows + "</tbody></table></div></div>" +
+      '<div class="col-6"><div class="table-wrap"><table class="table"><thead><tr><th>通道</th><th>类型</th><th>状态</th></tr></thead><tbody>' + channelRows + "</tbody></table></div></div></div>" +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>告警</th><th>级别</th><th>通道</th><th>送达</th><th>时间</th><th>原因</th></tr></thead><tbody>' + (deliveryRows || '<tr><td colspan="6" class="empty">暂无送达回执。</td></tr>') + "</tbody></table></div>",
+      '<span class="badge ok">P0/P1/P2/P3</span>');
+    return alertCard + appCard + omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
         '<div class="filterbar">' +
           '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
           '<select class="input" data-filter="logs-action">' + options + "</select>" +

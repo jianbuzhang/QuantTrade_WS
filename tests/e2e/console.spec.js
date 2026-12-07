@@ -76,6 +76,17 @@ test.describe("控制台 UI 与可访问性", () => {
     expect(levels.every(level => level === "info")).toBeTruthy();
   });
 
+  test("日志页显示告警分级与送达", async ({ page }) => {
+    await page.goto("/#/logs");
+    await waitForSnapshot(page);
+    const card = page.locator(".card", { hasText: "告警分级与送达" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("P0");
+    await expect(card).toContainText("P1");
+    await expect(card).toContainText("通道");
+    await expect(card.locator('[data-action="alert-test"]')).toBeVisible();
+  });
+
   test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));

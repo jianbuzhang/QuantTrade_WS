@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.23.0）
+# QT Console BFF API（v0.24.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -363,6 +363,30 @@ OMS 回放覆盖率。按订单返回事件、成交、持仓、审计计数与�
 ### GET `/logs/download?date=YYYY-MM-DD`
 
 下载当日 JSONL 日志文件。
+
+### GET `/alerts/dispatch`
+
+告警路由、通道状态、升级策略与最近送达回执：
+
+```json
+{
+  "total": 4,
+  "escalations": 0,
+  "by_channel": {"console": 4},
+  "recent": [
+    {"alert_id": "AL-1101", "level": "P1", "channel": "console", "status": "delivered"}
+  ],
+  "config": {
+    "routes": {"P0": ["console", "webhook"], "P1": ["console", "webhook"]},
+    "channels": {"console": {"enabled": true}, "webhook": {"configured": false}},
+    "escalation": {"P0": {"after_minutes": 5}, "P1": {"after_minutes": 15}}
+  }
+}
+```
+
+### POST `/alerts/test?level=P1`
+
+需要 risk 角色 + 交易解锁；发送测试告警并返回告警与送达回执。未配置 Webhook 时明确返回 `skipped`。
 
 ### GET `/reconcile`
 

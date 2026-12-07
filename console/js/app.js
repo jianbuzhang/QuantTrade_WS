@@ -79,7 +79,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.23.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.24.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -304,6 +304,20 @@
       await loadSnapshot();
     } catch (e) {
       QT.ui.toast("账户同步失败：" + e.message, "error");
+    }
+  }
+
+  async function sendTestAlert() {
+    try {
+      const res = await QTApi.testAlert("P1");
+      const delivery = res.alert && res.alert.delivery ? res.alert.delivery : {};
+      QT.ui.toast(
+        "测试告警已发送 · 送达 " + (delivery.delivered || 0) + " · 跳过 " + (delivery.skipped || 0),
+        delivery.ok ? "success" : "error"
+      );
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("测试告警失败：" + e.message, "error");
     }
   }
 
@@ -1392,6 +1406,7 @@
       if (action === "ledger-refresh") { QT.loadLedger(true); return; }
       if (action === "ledger-verify") { verifyLedger(); return; }
       if (action === "account-sync") { syncAccount(); return; }
+      if (action === "alert-test") { sendTestAlert(); return; }
       if (action === "app-logs-refresh") { loadAppLogs(true); return; }
       if (action === "app-logs-prev") {
         const l = QT.state.appLogs;

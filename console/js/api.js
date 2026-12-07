@@ -186,6 +186,14 @@
       () => request("/logs/schema"),
       () => QTMock.logsSchema()
     ),
+    alertDispatch: () => withFallback(
+      () => request("/alerts/dispatch"),
+      () => QTMock.alertDispatch()
+    ),
+    testAlert: (level) => withFallback(
+      () => request("/alerts/test?level=" + encodeURIComponent(level || "P1"), { method: "POST" }),
+      () => QTMock.testAlert(level || "P1")
+    ),
     auditArchives: () => withFallback(
       () => request("/audit/archives"),
       () => ({ items: [] })

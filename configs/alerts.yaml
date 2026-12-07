@@ -1,0 +1,39 @@
+# Alert routing, delivery channels and escalation policy (SIM).
+#
+# - console: always available in-app channel;
+# - webhook: optional, enabled only when QT_ALERT_WEBHOOK is set;
+# - email: placeholder for a future SMTP adapter (reported as skipped).
+channels:
+  console:
+    type: in_app
+    enabled: true
+  webhook:
+    type: webhook
+    enabled: true
+    url_env: QT_ALERT_WEBHOOK
+    timeout_s: 3
+  email:
+    type: email
+    enabled: false
+
+routes:
+  P0: [console, webhook]
+  P1: [console, webhook]
+  P2: [console]
+  P3: [console]
+
+escalation:
+  P0:
+    after_minutes: 5
+    repeat_minutes: 10
+  P1:
+    after_minutes: 15
+    repeat_minutes: 30
+  P2:
+    after_minutes: 60
+    repeat_minutes: 120
+  P3:
+    after_minutes: 0
+    repeat_minutes: 0
+
+dedupe_minutes: 5

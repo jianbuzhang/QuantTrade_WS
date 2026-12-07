@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.23.0 · Iteration 23）
+## 当前版本（v0.24.0 · Iteration 24）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -29,6 +29,7 @@
 - 账户/保证金同步：5 秒刷新、1% 偏差告警与暂停下单
 - 结构化日志：JSONL、字段字典、密钥脱敏、Loki 采集配置
 - Prometheus 业务指标：账户、风险、执行质量、行情、OMS、审计链
+- 告警分级：P0/P1/P2/P3 路由、送达回执、升级策略与测试告警
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI

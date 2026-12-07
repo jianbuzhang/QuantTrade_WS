@@ -379,9 +379,21 @@ def main() -> int:
             "verified",
         )
 
+        status, alert_test = call("/api/v1/alerts/test?level=P1", "POST", token=risk_token)
+        assert status == 201 and alert_test["alert"]["delivery"]["ok"] is True
+        status, dispatch = call("/api/v1/alerts/dispatch")
+        assert status == 200 and dispatch["total"] >= 1
+        assert dispatch["config"]["routes"]["P1"] == ["console", "webhook"]
+        print(
+            "17. alert delivery ....",
+            alert_test["alert"]["id"],
+            "delivered=" + str(alert_test["alert"]["delivery"]["delivered"]),
+            "skipped=" + str(alert_test["alert"]["delivery"]["skipped"]),
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("17. reset demo ........ 3 positions restored (risk role)")
+        print("18. reset demo ........ 3 positions restored (risk role)")
 
         print("\nSMOKE TEST PASSED")
         return 0

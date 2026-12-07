@@ -81,6 +81,11 @@ AUDIT_EVENTS = Gauge("qt_audit_events_total", "Audit events in the current chain
 RECONCILE_OK = Gauge("qt_reconcile_ok", "1 when snapshot/ledger/audit reconcile passes.")
 RECONCILE_DIFFS = Gauge("qt_reconcile_diffs", "Number of reconciliation differences.")
 
+ALERTS_UNACK = Gauge("qt_alerts_unacknowledged", "Unacknowledged alerts.")
+ALERT_DELIVERIES = Gauge("qt_alert_deliveries_total", "Alert delivery receipts.")
+ALERT_FAILURES = Gauge("qt_alert_delivery_failures_total", "Failed alert deliveries.")
+ALERT_ESCALATIONS = Gauge("qt_alert_escalations_total", "Escalated alert deliveries.")
+
 
 def _num(value: Any, default: float = 0.0) -> float:
     try:
@@ -106,6 +111,7 @@ def metrics_payload(hub: object | None = None, state: Any | None = None) -> tupl
         oms = snapshot.get("oms", {})
         audit = snapshot.get("audit", {})
         reconcile = snapshot.get("reconcile", {})
+        alerts = snapshot.get("alerts", {})
 
         BUILD_INFO.labels(version=APP_VERSION, env="SIM").set(1)
         ACCOUNT_BALANCE.set(_num(account.get("balance")))
@@ -149,5 +155,10 @@ def metrics_payload(hub: object | None = None, state: Any | None = None) -> tupl
         AUDIT_EVENTS.set(_num(audit.get("total")))
         RECONCILE_OK.set(1 if reconcile.get("ok") else 0)
         RECONCILE_DIFFS.set(len(reconcile.get("diffs", [])))
+
+        ALERTS_UNACK.set(_num(alerts.get("unacknowledged")))
+        ALERT_DELIVERIES.set(_num(alerts.get("deliveries")))
+        ALERT_FAILURES.set(_num(alerts.get("failures")))
+        ALERT_ESCALATIONS.set(_num(alerts.get("escalations")))
 
     return generate_latest(), CONTENT_TYPE_LATEST
