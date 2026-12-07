@@ -112,6 +112,17 @@ test.describe("控制台 UI 与可访问性", () => {
     await expect(page.locator(".card", { hasText: "耗时 / 目标" })).toContainText("状态快照与恢复");
   });
 
+  test("风控审计、演练与部署冻结面板可见", async ({ page }) => {
+    await page.goto("/#/risk");
+    await waitForSnapshot(page);
+    await expect(page.locator(".card", { hasText: "风控审计日志" })).toBeVisible();
+    await expect(page.locator(".card", { hasText: "风控演练" })).toBeVisible();
+    await page.goto("/#/settings");
+    await waitForSnapshot(page);
+    await page.waitForFunction(() => window.QT.state.freezeData && window.QT.state.freezeData.loaded);
+    await expect(page.locator(".card", { hasText: "版本可追溯" })).toContainText("模拟盘部署冻结");
+  });
+
   test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));

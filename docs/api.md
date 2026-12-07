@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.26.0）
+# QT Console BFF API（v0.27.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -454,6 +454,34 @@ Runbook 列表、P0/P1 覆盖与最近演练：
 ### POST `/reports/daily/send?date=YYYY-MM-DD`
 
 需要 risk；生成日报并通过告警通道发送，写 `REPORT_SENT` 审计。
+
+### GET `/risk/decisions?limit=&offset=&ok=`
+
+风控决策审计列表：输入、规则、结果、actor、request_id、audit_id。
+
+### GET `/risk/decisions/{id}`
+
+单次风控决策详情，可直接用于拒单复盘。
+
+### POST `/risk/decisions/{id}/replay`
+
+需要 risk；用原始输入重新执行预检，返回 `original` / `replay` / `same_result` / `diffs`。
+
+### GET `/risk/drills`
+
+风控演练场景与最近记录：`extreme_move`、`disconnect`、`duplicate_signal`。
+
+### POST `/risk/drills/{scenario}`
+
+需要 risk；执行风控演练并写 `RISK_DRILL` 审计。
+
+### GET `/deployment/freeze`
+
+模拟盘冻结预览：版本、git commit、配置 SHA-256、策略参数、检查清单、`ready`。
+
+### POST `/deployment/freeze`
+
+需要 risk；全部检查通过后生成 `freeze-*.json` 并写 `DEPLOYMENT_FROZEN` 审计。
 
 ### GET `/reconcile`
 

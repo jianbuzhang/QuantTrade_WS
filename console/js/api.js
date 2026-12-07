@@ -238,6 +238,33 @@
       () => request("/reports/daily/send" + (date ? "?date=" + encodeURIComponent(date) : ""), { method: "POST" }),
       () => QTMock.sendDailyReport(date)
     ),
+    riskDecisions: (params) => {
+      const qs = new URLSearchParams(params || {}).toString();
+      return withFallback(
+        () => request("/risk/decisions" + (qs ? "?" + qs : "")),
+        () => QTMock.riskDecisions(params || {})
+      );
+    },
+    replayRiskDecision: (id) => withFallback(
+      () => request("/risk/decisions/" + encodeURIComponent(id) + "/replay", { method: "POST" }),
+      () => QTMock.replayRiskDecision(id)
+    ),
+    riskDrills: () => withFallback(
+      () => request("/risk/drills"),
+      () => QTMock.riskDrills()
+    ),
+    runRiskDrill: (scenario) => withFallback(
+      () => request("/risk/drills/" + encodeURIComponent(scenario), { method: "POST" }),
+      () => QTMock.runRiskDrill(scenario)
+    ),
+    freezeStatus: () => withFallback(
+      () => request("/deployment/freeze"),
+      () => QTMock.freezeStatus()
+    ),
+    freezeDeployment: () => withFallback(
+      () => request("/deployment/freeze", { method: "POST" }),
+      () => QTMock.freezeDeployment()
+    ),
     auditArchives: () => withFallback(
       () => request("/audit/archives"),
       () => ({ items: [] })

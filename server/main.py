@@ -333,6 +333,48 @@ def health():
     }
 
 
+@app.get("/api/v1/risk/decisions", tags=["risk"])
+def risk_decisions(
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    ok: bool | None = Query(default=None),
+):
+    return STATE.risk_decisions(limit, offset, ok)
+
+
+@app.get("/api/v1/risk/decisions/{decision_id}", tags=["risk"])
+def risk_decision_detail(decision_id: str):
+    item = STATE.risk_decision_detail(decision_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="风控决策不存在")
+    return item
+
+
+@app.post("/api/v1/risk/decisions/{decision_id}/replay", tags=["risk"])
+def replay_risk_decision(decision_id: str, _: Session = Depends(require_risk)):
+    try:
+        return STATE.replay_risk_decision(decision_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/risk/drills", tags=["risk"])
+def risk_drills():
+    return STATE.risk_drill_overview()
+
+
+@app.post("/api/v1/risk/drills/{scenario}", tags=["risk"], status_code=201)
+def run_risk_drill(
+    scenario: str,
+    notes: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    try:
+        return STATE.run_risk_drill(scenario, session.username, notes or "")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/account/sync", tags=["account"])
 def account_sync():
     """Refresh and return broker/local account + margin drift."""
@@ -949,6 +991,20 @@ def alert_runbook(alert_id: str):
         return STATE.alert_runbook(alert_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/deployment/freeze", tags=["deployment"])
+def deployment_freeze_status():
+    """Simulation freeze manifest preview: version, commit, config hashes, checks."""
+    return STATE.deployment_freeze_status()
+
+
+@app.post("/api/v1/deployment/freeze", tags=["deployment"], status_code=201)
+def deployment_freeze(session: Session = Depends(require_risk)):
+    try:
+        return STATE.freeze_deployment(session.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.get("/api/v1/recovery", tags=["console"])

@@ -79,7 +79,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.26.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.27.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -340,6 +340,65 @@
       await loadSnapshot();
     } catch (e) {
       QT.ui.toast("灾备演练失败：" + e.message, "error");
+    }
+  }
+
+  async function loadFreeze(force) {
+    const data = QT.state.freezeData;
+    if (data.loading) return;
+    if (data.loaded && !force) return;
+    data.loading = true;
+    try {
+      data.manifest = await QTApi.freezeStatus();
+      data.loaded = true;
+      data.loading = false;
+      if (QT.state.page === "settings") render();
+    } catch (e) {
+      data.loading = false;
+      data.loaded = true;
+      QT.ui.toast("冻结清单加载失败：" + e.message, "error");
+    }
+  }
+  QT.loadFreeze = loadFreeze;
+
+  async function freezeDeployment() {
+    try {
+      const res = await QTApi.freezeDeployment();
+      QT.ui.toast(res.manifest.ready ? "模拟盘部署已冻结" : "冻结检查未通过", res.manifest.ready ? "success" : "error");
+      await loadFreeze(true);
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("冻结失败：" + e.message, "error");
+    }
+  }
+
+  async function runRiskDrill(scenario) {
+    try {
+      const res = await QTApi.runRiskDrill(scenario);
+      QT.ui.toast("风控演练 " + res.drill.title + "：" + res.drill.status, res.drill.ok ? "success" : "error");
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("风控演练失败：" + e.message, "error");
+    }
+  }
+
+  async function replayRiskDecision(decisionId) {
+    try {
+      const res = await QTApi.replayRiskDecision(decisionId);
+      const diffs = (res.diffs || []).map(d => '<div class="check-row fail"><span class="check-icon">×</span><span>' + F.esc(d.rule) + " · " + F.esc(d.original) + " → " + F.esc(d.replay) + "</span></div>").join("");
+      QT.ui.modal({
+        title: "风控决策回放 · " + F.esc(decisionId),
+        body: '<div class="info-list two">' +
+          '<div><span>原始结果</span><b class="' + (res.original.ok ? "pos" : "neg") + '">' + (res.original.ok ? "通过" : "拒绝") + "</b></div>" +
+          '<div><span>回放结果</span><b class="' + (res.replay.ok ? "pos" : "neg") + '">' + (res.replay.ok ? "通过" : "拒绝") + "</b></div>" +
+          '<div><span>一致性</span><b class="' + (res.same_result ? "pos" : "neg") + '">' + (res.same_result ? "一致" : "存在差异") + "</b></div>" +
+          '<div><span>审计 ID</span><b class="mono tiny">' + F.esc(res.original.audit_id || "—") + "</b></div>" +
+        "</div>" + (diffs || '<div class="check-row pass"><span class="check-icon">✓</span><span>规则结果与原始决策一致</span></div>'),
+        confirmText: "关闭",
+        onConfirm: async () => {}
+      });
+    } catch (e) {
+      QT.ui.toast("风控回放失败：" + e.message, "error");
     }
   }
 
@@ -1507,6 +1566,9 @@
       if (action === "report-refresh") { loadReport(true); return; }
       if (action === "report-send") { sendReport(); return; }
       if (action === "drill-run") { runDisasterDrill(el.getAttribute("data-id")); return; }
+      if (action === "freeze-run") { freezeDeployment(); return; }
+      if (action === "risk-drill-run") { runRiskDrill(el.getAttribute("data-id")); return; }
+      if (action === "risk-replay") { replayRiskDecision(el.getAttribute("data-id")); return; }
       if (action === "alert-runbook") { showAlertRunbook(el.getAttribute("data-id")); return; }
       if (action === "runbook-drill") { QT.ui.closeModal(); drillRunbook(el.getAttribute("data-id")); return; }
       if (action === "app-logs-refresh") { loadAppLogs(true); return; }

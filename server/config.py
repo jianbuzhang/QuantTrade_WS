@@ -24,6 +24,7 @@ def _load(name: str) -> dict[str, Any]:
 _instruments_doc = _load("instruments.yaml")
 _risk_doc = _load("risk.yaml")
 _costs_doc = _load("costs.yaml")
+_orders_doc = _load("orders.yaml")
 AUTH: dict[str, Any] = _load("auth.yaml")
 
 INSTRUMENTS: dict[str, dict[str, Any]] = _instruments_doc["instruments"]
@@ -32,8 +33,9 @@ LIMITS: dict[str, Any] = _risk_doc["limits"]
 RISK_BUCKETS: list[dict[str, Any]] = _risk_doc.get("risk_buckets", [])
 NEWS: dict[str, Any] = _risk_doc.get("news", {})
 COSTS: dict[str, Any] = _costs_doc["costs"]
+ORDER_ROUTING: dict[str, Any] = _orders_doc
 
 CONFIG_STATUS: dict[str, Any] = validate_configs(_instruments_doc, _risk_doc, _costs_doc, AUTH)
 
-APP_VERSION = "0.26.0"
+APP_VERSION = "0.27.0"
 APP_NAME = "QT Console BFF"

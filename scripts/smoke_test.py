@@ -434,9 +434,27 @@ def main() -> int:
             "checks=" + str(len(disaster["drill"]["checks"])),
         )
 
+        status, risk_drill = call(
+            "/api/v1/risk/drills/extreme_move?notes=smoke", "POST", token=risk_token
+        )
+        assert status == 201 and risk_drill["drill"]["status"] == "passed"
+        print(
+            "22. risk drill .......",
+            risk_drill["drill"]["scenario"],
+            "checks=" + str(len(risk_drill["drill"]["checks"])),
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("22. reset demo ........ 3 positions restored (risk role)")
+        print("23. reset demo ........ 3 positions restored (risk role)")
+
+        status, freeze = call("/api/v1/deployment/freeze", "POST", token=risk_token)
+        assert status == 201 and freeze["manifest"]["ready"] is True
+        print(
+            "24. deployment freeze .",
+            freeze["manifest"]["version"],
+            "commit=" + freeze["manifest"]["git_commit"][:8],
+        )
 
         print("\nSMOKE TEST PASSED")
         return 0

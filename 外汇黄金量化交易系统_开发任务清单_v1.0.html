@@ -396,15 +396,20 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">34</b> 已实现</span>
+    <span><b id="implDone">39</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">87</b> 待开发</span>
+    <span><b id="implTodo">82</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.26.0 · Iteration 26）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.27.0 · Iteration 27）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
+    <b>T7.3 订单路由</b>（market/limit/stop/stop_limit）、
+    <b>T7.8 价格保护</b>（0.3 ATR）、
+    <b>T6.8 风控审计</b>（输入/规则/结果可回放）、
+    <b>T6.9 风控演练</b>（极端行情/断线/重复信号）、
+    <b>T10.1 模拟盘部署冻结</b>（版本/commit/配置哈希）、
     <b>T7.2 幂等与去重</b>（参数哈希 / 同键异参冲突 / 重放统计）、
     <b>T9.7 状态快照与恢复</b>（重启检查 / 5 分钟目标）、
     <b>T9.8 灾备演练</b>（四类场景 / Runbook 联动）、
@@ -698,8 +703,8 @@ const EPICS = [
       {id:"T6.5",title:"新闻与点差过滤",desc:"事件窗口、点差 z-score、数据延迟。",acc:"过滤可配置；误杀率可评估。",dep:"T6.3",est:1,p:"P0"},
       {id:"T6.6",title:"Kill Switch",desc:"文件标志、API、一键清仓。",acc:"3 秒内生效；演练通过。",dep:"T6.4",est:1,p:"P0"},
       {id:"T6.7",title:"风控测试",desc:"边界值、并发、异常输入、绕过尝试。",acc:"覆盖率大于 90%；无高危缺陷。",dep:"T6.6",est:2,p:"P0"},
-      {id:"T6.8",title:"风控审计日志",desc:"记录输入、规则、结果。",acc:"任意拒单可回放。",dep:"T6.3",est:1,p:"P0"},
-      {id:"T6.9",title:"风控演练",desc:"极端行情、断线、重复信号。",acc:"系统按预期保护；有复盘记录。",dep:"T6.7",est:1,p:"P1"}
+      {id:"T6.8",title:"风控审计日志",desc:"记录输入、规则、结果；决策可回放。",acc:"任意拒单可回放。",dep:"T6.3",est:1,p:"P0",impl:"done"},
+      {id:"T6.9",title:"风控演练",desc:"极端行情、断线、重复信号；自动检查与复盘记录。",acc:"系统按预期保护；有复盘记录。",dep:"T6.7",est:1,p:"P1",impl:"done"}
     ]
   },
   {
@@ -707,12 +712,12 @@ const EPICS = [
     tasks:[
       {id:"T7.1",title:"订单模型与状态机",desc:"订单、成交、撤单、拒单、过期状态流转；schema 版本与每日汇总。",acc:"每个转换有测试与落库；每日汇总可查询。",dep:"T3.2",est:2,p:"P0",impl:"done"},
       {id:"T7.2",title:"幂等与去重",desc:"确定性 client_order_id、参数哈希与重复检测。",acc:"网络重试不产生重复仓位。",dep:"T7.1",est:2,p:"P0",impl:"done"},
-      {id:"T7.3",title:"订单路由",desc:"限价、市价、止损限价；价格保护。",acc:"路由策略可配置；偏离阈值生效。",dep:"T7.2",est:2,p:"P0"},
+      {id:"T7.3",title:"订单路由",desc:"市价、限价、止损、止损限价；路由配置化。",acc:"路由策略可配置；偏离阈值生效。",dep:"T7.2",est:2,p:"P0",impl:"done"},
       {id:"T7.4",title:"部分成交与撤改",desc:"限价单分片成交、剩余数量处理、止损同步、部分成交后撤改单。",acc:"部分成交场景测试通过；撤改后账本一致。",dep:"T7.3",est:2,p:"P0",impl:"done"},
       {id:"T7.5",title:"启动与重连对账",desc:"启动/重连时比对快照、账本、审计链与 schema。",acc:"差异必告警；禁止盲目补单；暂停下单直至核对。",dep:"T7.4",est:3,p:"P0",impl:"done"},
       {id:"T7.6",title:"持仓与保证金同步",desc:"净值、保证金、可用资金每 5 秒刷新；偏差检测与暂停下单。",acc:"与经纪商误差小于 1%。",dep:"T7.5",est:1,p:"P0",impl:"done"},
       {id:"T7.7",title:"执行质量统计",desc:"滑点、延迟、拒单率、成交率；每日汇总。",acc:"每日自动汇总；异常触发告警。",dep:"T7.5",est:2,p:"P0",impl:"done"},
-      {id:"T7.8",title:"价格保护",desc:"信号价与最新价偏离校验。",acc:"超过 0.3 ATR 放弃下单。",dep:"T7.3",est:1,p:"P1"},
+      {id:"T7.8",title:"价格保护",desc:"信号价与最新价偏离校验（0.3 ATR）。",acc:"超过 0.3 ATR 放弃下单。",dep:"T7.3",est:1,p:"P1",impl:"done"},
       {id:"T7.9",title:"故障注入测试",desc:"断网、重复回报、乱序、重启、部分成交。",acc:"全部场景通过；状态一致。",dep:"T7.5",est:3,p:"P0",impl:"done"},
       {id:"T7.10",title:"OMS 审计日志",desc:"全链路事件与决策记录；逐单拼接状态迁移、成交、持仓与审计。",acc:"单笔订单可完整回放。",dep:"T7.9",est:1,p:"P0",impl:"done"}
     ]
@@ -765,7 +770,7 @@ const EPICS = [
   {
     id:"E10", title:"模拟盘验证", phase:"上线", weeks:"W15–W18", goal:"用 4 周模拟盘证明系统能在真实环境中按预期工作。",
     tasks:[
-      {id:"T10.1",title:"模拟盘部署与冻结",desc:"部署生产同构环境，冻结策略与参数。",acc:"部署清单完成；版本可追溯。",dep:"T9.8",est:1,p:"P0"},
+      {id:"T10.1",title:"模拟盘部署与冻结",desc:"部署清单、版本/commit/配置哈希/策略参数冻结。",acc:"部署清单完成；版本可追溯。",dep:"T9.8",est:1,p:"P0",impl:"done"},
       {id:"T10.2",title:"四周运行与巡检",desc:"每日检查心跳、成交、告警、对账。",acc:"连续 4 周无重大事故；日志完整。",dep:"T10.1",est:4,p:"P0"},
       {id:"T10.3",title:"理论与实际成交对比",desc:"滑点、延迟、成交率、点差。",acc:"实际滑点不超过假设 1.5 倍。",dep:"T10.2",est:2,p:"P0"},
       {id:"T10.4",title:"告警与恢复实战",desc:"真实触发并处理至少 3 类告警。",acc:"处理时长与 Runbook 一致。",dep:"T10.2",est:1,p:"P1"},

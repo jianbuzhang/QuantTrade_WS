@@ -22,8 +22,9 @@ def order(st: TradingState, **overrides) -> dict:
 
 def test_same_key_same_payload_replays(tmp_path) -> None:
     st = TradingState(db_path=str(tmp_path / "idem.sqlite3"))
-    first = st.place(order(st))
-    second = st.place(order(st))
+    payload = order(st)
+    first = st.place(payload)
+    second = st.place(payload)
     assert first["duplicate"] is False
     assert second["duplicate"] is True
     assert second["idempotent_replay"] is True

@@ -351,6 +351,25 @@ class StateStore:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_idempotency_order ON idempotency_keys(order_id)"
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS risk_decisions ("
+                "id TEXT PRIMARY KEY, "
+                "ts TEXT NOT NULL, "
+                "actor TEXT, "
+                "request_id TEXT, "
+                "symbol TEXT, "
+                "side TEXT, "
+                "qty REAL, "
+                "type TEXT, "
+                "ok INTEGER NOT NULL, "
+                "decision TEXT, "
+                "checks TEXT, "
+                "input TEXT, "
+                "audit_id TEXT)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_risk_decisions_ts ON risk_decisions(ts DESC)"
+            )
             self._audit_key(conn)
         self._backfill_chain()
 
@@ -959,6 +978,129 @@ class StateStore:
             result = conn.execute("DELETE FROM idempotency_keys WHERE last_seen_at < ?", (cutoff,))
             removed = result.rowcount
         return int(removed or 0)
+
+    def append_risk_decision(self, entry: dict[str, Any]) -> dict[str, Any]:
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO risk_decisions "
+                "(id, ts, actor, request_id, symbol, side, qty, type, ok, decision, checks, input, audit_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    entry.get("id"),
+                    entry.get("ts"),
+                    entry.get("actor"),
+                    entry.get("request_id"),
+                    entry.get("symbol"),
+                    entry.get("side"),
+                    float(entry.get("qty") or 0),
+                    entry.get("type"),
+                    1 if entry.get("ok") else 0,
+                    entry.get("decision"),
+                    _dump(entry.get("checks")),
+                    _dump(entry.get("input")),
+                    entry.get("audit_id"),
+                ),
+            )
+        return entry
+
+    def get_risk_decision(self, decision_id: str) -> dict[str, Any] | None:
+        with self.lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, ts, actor, request_id, symbol, side, qty, type, ok, decision, "
+                "checks, input, audit_id FROM risk_decisions WHERE id = ?",
+                (decision_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": row[0],
+            "ts": row[1],
+            "actor": row[2],
+            "request_id": row[3],
+            "symbol": row[4],
+            "side": row[5],
+            "qty": row[6],
+            "type": row[7],
+            "ok": bool(row[8]),
+            "decision": row[9],
+            "checks": _load(row[10]) or [],
+            "input": _load(row[11]) or {},
+            "audit_id": row[12],
+        }
+
+    def query_risk_decisions(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        ok: bool | None = None,
+    ) -> dict[str, Any]:
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        where = ""
+        params: list[Any] = []
+        if ok is not None:
+            where = " WHERE ok = ?"
+            params.append(1 if ok else 0)
+        with self.lock, self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM risk_decisions" + where, params).fetchone()[
+                0
+            ]
+            rows = conn.execute(
+                "SELECT id, ts, actor, request_id, symbol, side, qty, type, ok, decision, "
+                "checks, input, audit_id FROM risk_decisions"
+                + where
+                + " ORDER BY ts DESC, rowid DESC LIMIT ? OFFSET ?",
+                params + [limit, offset],
+            ).fetchall()
+        items = [
+            {
+                "id": row[0],
+                "ts": row[1],
+                "actor": row[2],
+                "request_id": row[3],
+                "symbol": row[4],
+                "side": row[5],
+                "qty": row[6],
+                "type": row[7],
+                "ok": bool(row[8]),
+                "decision": row[9],
+                "checks": _load(row[10]) or [],
+                "input": _load(row[11]) or {},
+                "audit_id": row[12],
+            }
+            for row in rows
+        ]
+        return {"items": items, "total": int(total), "limit": limit, "offset": offset}
+
+    def risk_decision_summary(self) -> dict[str, Any]:
+        with self.lock, self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM risk_decisions").fetchone()[0]
+            rejected = conn.execute("SELECT COUNT(*) FROM risk_decisions WHERE ok = 0").fetchone()[
+                0
+            ]
+            rows = conn.execute(
+                "SELECT id, ts, actor, symbol, side, qty, type, ok, decision "
+                "FROM risk_decisions ORDER BY ts DESC, rowid DESC LIMIT 10"
+            ).fetchall()
+        return {
+            "total": int(total),
+            "passed": int(total) - int(rejected),
+            "rejected": int(rejected),
+            "recent": [
+                {
+                    "id": row[0],
+                    "ts": row[1],
+                    "actor": row[2],
+                    "symbol": row[3],
+                    "side": row[4],
+                    "qty": row[5],
+                    "type": row[6],
+                    "ok": bool(row[7]),
+                    "decision": row[8],
+                }
+                for row in rows
+            ],
+        }
 
     def ledger_summary(self) -> dict[str, Any]:
         with self.lock, self._connect() as conn:

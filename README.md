@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.26.0 · Iteration 26）
+## 当前版本（v0.27.0 · Iteration 27）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -33,6 +33,9 @@
 - Runbook：P0/P1 全覆盖、处置步骤、回滚/升级与演练记录
 - 幂等/恢复/灾备：参数哈希、重启检查、四类灾备演练
 - 日报与 Grafana：PnL/成交/成本/对账、交易/风险/执行/OMS 看板
+- 订单路由与价格保护：stop/stop_limit、0.3 ATR 偏离拒绝
+- 风控审计与演练：决策回放、极端行情/断线/重复信号
+- 部署冻结：版本/commit/配置哈希/检查清单
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI

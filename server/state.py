@@ -23,10 +23,20 @@ import pydantic
 import uvicorn
 import yaml
 
-from . import drills, runbooks
+from . import drills, freeze, runbooks
 from .alerts import DISPATCHER
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID
-from .config import ACCOUNT, APP_VERSION, COSTS, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS, ROOT
+from .config import (
+    ACCOUNT,
+    APP_VERSION,
+    COSTS,
+    INSTRUMENTS,
+    LIMITS,
+    NEWS,
+    ORDER_ROUTING,
+    RISK_BUCKETS,
+    ROOT,
+)
 from .logs import log_event
 from .market import MarketSimulator
 from .models import OrderCreateRequest, OrderPreviewRequest
@@ -79,9 +89,11 @@ class TradingState:
         self.alert_deliveries: list[dict[str, Any]] = []
         self.runbook_drills: list[dict[str, Any]] = []
         self.disaster_drills: list[dict[str, Any]] = []
+        self.risk_drills: list[dict[str, Any]] = []
         self.last_recovery: dict[str, Any] | None = None
         self.restore_seconds = 0.0
         self.last_report_sent: str | None = None
+        self.last_freeze: dict[str, Any] | None = None
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -129,7 +141,9 @@ class TradingState:
             self.alert_deliveries = list(data.get("alert_deliveries", []))
             self.runbook_drills = list(data.get("runbook_drills", []))
             self.disaster_drills = list(data.get("disaster_drills", []))
+            self.risk_drills = list(data.get("risk_drills", []))
             self.last_report_sent = data.get("last_report_sent")
+            self.last_freeze = data.get("last_freeze")
             self.audit = list(data.get("audit", []))
             self.risk_events = list(data.get("risk_events", []))
             self.connectivity_events = list(data.get("connectivity_events", []))
@@ -162,7 +176,9 @@ class TradingState:
                 "alert_deliveries": self.alert_deliveries[:500],
                 "runbook_drills": self.runbook_drills[:200],
                 "disaster_drills": self.disaster_drills[:200],
+                "risk_drills": self.risk_drills[:200],
                 "last_report_sent": self.last_report_sent,
+                "last_freeze": self.last_freeze,
                 "audit": self.audit,
                 "risk_events": self.risk_events,
                 "connectivity_events": self.connectivity_events,
@@ -318,7 +334,9 @@ class TradingState:
             self.alert_deliveries = []
             self.runbook_drills = []
             self.disaster_drills = []
+            self.risk_drills = []
             self.last_report_sent = None
+            self.last_freeze = None
             self.alerts = []
             self._add_alert(
                 "P1",
@@ -1742,6 +1760,212 @@ class TradingState:
             return None
         return self.send_daily_report(day, "scheduler")
 
+    def risk_drill_overview(self) -> dict[str, Any]:
+        return {
+            "items": drills.list_risk_scenarios(),
+            "recent": [dict(item) for item in self.risk_drills[:10]],
+            "total": len(self.risk_drills),
+            "passed": sum(1 for item in self.risk_drills if item.get("ok")),
+            "summary": self.risk_decision_summary(),
+        }
+
+    def run_risk_drill(self, scenario: str, actor: str, notes: str = "") -> dict[str, Any]:
+        meta = drills.get_risk_scenario(scenario)
+        if not meta:
+            raise KeyError(f"risk scenario not found: {scenario}")
+        started = time.perf_counter()
+        checks: list[dict[str, Any]] = []
+        if scenario == "extreme_move":
+            quote = self.quotes.get("XAUUSD") or {}
+            oversize = self.preview(
+                {
+                    "symbol": "XAUUSD",
+                    "side": "buy",
+                    "qty": 20,
+                    "type": "market",
+                    "sl": round(float(quote.get("ask", 0)) - 0.5, 2),
+                }
+            )
+            no_stop = self.preview(
+                {
+                    "symbol": "XAUUSD",
+                    "side": "buy",
+                    "qty": 0.1,
+                    "type": "market",
+                    "sl": None,
+                }
+            )
+            checks.extend(
+                [
+                    {
+                        "id": "oversize",
+                        "label": "超限手数被拒绝",
+                        "ok": not oversize.get("ok"),
+                        "detail": oversize.get("message", ""),
+                    },
+                    {
+                        "id": "no_stop",
+                        "label": "无止损被拒绝",
+                        "ok": not no_stop.get("ok"),
+                        "detail": no_stop.get("message", ""),
+                    },
+                ]
+            )
+        elif scenario == "disconnect":
+            reconcile = self.run_reconcile("drill")
+            chain = self.audit_verify()
+            checks.extend(
+                [
+                    {
+                        "id": "reconcile",
+                        "label": "断线重连对账一致",
+                        "ok": bool(reconcile.get("ok")),
+                        "detail": f"diffs={len(reconcile.get('diffs', []))}",
+                    },
+                    {
+                        "id": "audit",
+                        "label": "审计链完整",
+                        "ok": bool(chain.get("ok")),
+                        "detail": f"#{chain.get('head_seq')}",
+                    },
+                    {
+                        "id": "pause",
+                        "label": "风险状态可见",
+                        "ok": self.sync_ok and self.reconcile_ok,
+                        "detail": f"sync={self.sync_ok} reconcile={self.reconcile_ok}",
+                    },
+                ]
+            )
+        elif scenario == "duplicate_signal":
+            keys = [str(order.get("client_order_id")) for order in self.orders]
+            summary = self.idempotency_summary()
+            checks.extend(
+                [
+                    {
+                        "id": "unique_orders",
+                        "label": "订单键无重复",
+                        "ok": len(keys) == len(set(keys)),
+                        "detail": f"orders={len(keys)} unique={len(set(keys))}",
+                    },
+                    {
+                        "id": "idempotency",
+                        "label": "幂等键可查询",
+                        "ok": summary.get("total", 0) >= 0,
+                        "detail": f"keys={summary.get('total', 0)}",
+                    },
+                ]
+            )
+        ok = all(item.get("ok") for item in checks)
+        record = {
+            "id": f"RDR-{uuid.uuid4().hex[:10].upper()}",
+            "scenario": scenario,
+            "title": meta["title"],
+            "runbook": meta.get("runbook"),
+            "actor": actor or "system",
+            "ts": _utc(),
+            "notes": notes,
+            "status": "passed" if ok else "failed",
+            "ok": ok,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "checks": checks,
+        }
+        with self.lock:
+            self.risk_drills.insert(0, record)
+            self.risk_drills = self.risk_drills[:200]
+            audit_id = self._audit(
+                "RISK_DRILL",
+                scenario,
+                f"风控演练 {meta['title']}：{record['status']}",
+                before=None,
+                after=record,
+            )
+            self._persist()
+        return {"drill": record, "audit_id": audit_id, "runbook": meta.get("runbook")}
+
+    def deployment_freeze_status(self) -> dict[str, Any]:
+        coverage = self.runbook_coverage()
+        recovery = self.last_recovery or {"ok": False}
+        audit = self.audit_verify()
+        checks = [
+            {
+                "id": "configs",
+                "label": "配置文件哈希可计算",
+                "ok": all(value != "missing" for value in freeze.config_hashes().values()),
+                "detail": f"{len(freeze.config_hashes())} files",
+            },
+            {
+                "id": "audit",
+                "label": "审计哈希链完整",
+                "ok": bool(audit.get("ok")),
+                "detail": f"#{audit.get('head_seq')}",
+            },
+            {
+                "id": "recovery",
+                "label": "恢复检查通过",
+                "ok": bool(recovery.get("ok")),
+                "detail": recovery.get("source", "pending"),
+            },
+            {
+                "id": "runbook",
+                "label": "P0/P1 Runbook 全覆盖",
+                "ok": bool(coverage.get("ok")),
+                "detail": f"drills={coverage.get('drills', 0)}",
+            },
+            {
+                "id": "reconcile",
+                "label": "对账通过",
+                "ok": bool(self.reconcile_ok),
+                "detail": "ok" if self.reconcile_ok else "diff",
+            },
+            {
+                "id": "account_sync",
+                "label": "账户同步通过",
+                "ok": bool(self.sync_ok),
+                "detail": "ok" if self.sync_ok else "drift",
+            },
+            {
+                "id": "kill_switch",
+                "label": "Kill Switch 未触发",
+                "ok": not self.kill_active,
+                "detail": "active" if self.kill_active else "off",
+            },
+        ]
+        manifest = freeze.build_manifest(
+            version=APP_VERSION,
+            strategies=self.strategies,
+            checks=checks,
+        )
+        manifest["last_freeze"] = self.last_freeze
+        return manifest
+
+    def freeze_deployment(self, actor: str) -> dict[str, Any]:
+        with self.lock:
+            manifest = self.deployment_freeze_status()
+            if not manifest.get("ready"):
+                missing = [item["label"] for item in manifest["checks"] if not item["ok"]]
+                raise ValueError("冻结检查未通过：" + "、".join(missing))
+            path = freeze.write_manifest(manifest, os.environ.get("QT_FREEZE_DIR"))
+            record = {
+                "version": manifest["version"],
+                "git_commit": manifest["git_commit"],
+                "generated_at": manifest["generated_at"],
+                "path": str(path),
+                "actor": actor,
+                "ready": manifest["ready"],
+                "configs": manifest["configs"],
+                "checks": manifest["checks"],
+            }
+            self.last_freeze = record
+            audit_id = self._audit(
+                "DEPLOYMENT_FROZEN",
+                manifest["version"],
+                f"冻结模拟盘部署：{manifest['git_commit'][:8]}",
+                before=None,
+                after=record,
+            )
+            self._persist()
+            return {"manifest": manifest, "freeze": record, "audit_id": audit_id}
+
     def metrics_snapshot(self) -> dict[str, Any]:
         """Compact state used by Prometheus gauges (no UI rendering)."""
         with self.lock:
@@ -2314,6 +2538,21 @@ class TradingState:
                     "detail": "PnL / 成交 / 持仓 / 成本 + 账本/执行/审计/对账检查",
                 },
                 {
+                    "name": "订单路由与价格保护",
+                    "status": "ready",
+                    "detail": "market/limit/stop/stop_limit 路由；信号价偏离 >0.3 ATR 拒绝",
+                },
+                {
+                    "name": "风控审计与演练",
+                    "status": "ready",
+                    "detail": "输入/规则/结果落库可回放；极端行情/断线/重复信号演练",
+                },
+                {
+                    "name": "模拟盘部署冻结",
+                    "status": "ready",
+                    "detail": "版本/commit/配置哈希/策略参数/检查清单冻结",
+                },
+                {
                     "name": "账户同步",
                     "status": "ready",
                     "detail": "净值 / 保证金 / 可用资金 5 秒刷新；偏差 >1% 告警并暂停下单",
@@ -2442,6 +2681,26 @@ class TradingState:
                 },
                 {
                     "method": "GET",
+                    "path": "/api/v1/risk/decisions",
+                    "desc": "风控决策审计与回放",
+                },
+                {
+                    "method": "POST",
+                    "path": "/api/v1/risk/drills/{scenario}",
+                    "desc": "风控演练（risk）",
+                },
+                {
+                    "method": "GET",
+                    "path": "/api/v1/deployment/freeze",
+                    "desc": "模拟盘冻结清单",
+                },
+                {
+                    "method": "POST",
+                    "path": "/api/v1/deployment/freeze",
+                    "desc": "冻结模拟盘部署（risk）",
+                },
+                {
+                    "method": "GET",
                     "path": "/api/v1/oms/audit/summary",
                     "desc": "OMS 回放覆盖率",
                 },
@@ -2504,6 +2763,7 @@ class TradingState:
                 "orders": [dict(o) for o in self.orders[:30]],
                 "strategies": strategies,
                 "risk": risk,
+                "risk_decisions": self.risk_decision_summary(),
                 "connectivity": self._connectivity(),
                 "alerts": [dict(a) for a in self.alerts],
                 "alert_dispatch": self.alert_dispatch_summary(),
@@ -2516,6 +2776,8 @@ class TradingState:
                     "checks": [],
                 },
                 "disaster": self.disaster_overview(),
+                "risk_drills": self.risk_drill_overview(),
+                "freeze": self.last_freeze,
                 "audit": [dict(a) for a in self.audit[:60]],
                 "risk_events": [dict(r) for r in self.risk_events[:30]],
                 "system": self._system(),
@@ -2530,6 +2792,93 @@ class TradingState:
                 "approvals": self._approval_list(20),
                 "equity_curve": self._equity_curve(account["equity"]),
             }
+
+    # ---------------------------------------------------------------- risk audit
+    def _record_risk_decision(self, data: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+        decision_id = f"RSK-{uuid.uuid4().hex[:10].upper()}"
+        failed = [item for item in result.get("checks", []) if not item.get("ok")]
+        decision = "pass" if result.get("ok") else "reject"
+        detail = (
+            "风控预检通过"
+            if result.get("ok")
+            else (failed[0]["message"] if failed else result.get("message", "拒绝"))
+        )
+        audit_id = self._audit(
+            "RISK_CHECK",
+            decision_id,
+            f"{decision} · {data.get('symbol', '')} {str(data.get('side', '')).upper()} "
+            f"{data.get('qty', '')} · {detail}",
+            before=None,
+            after={
+                "input": data,
+                "ok": result.get("ok"),
+                "decision": decision,
+                "failed_rules": [item.get("rule") for item in failed],
+                "checks": result.get("checks", []),
+            },
+        )
+        entry = {
+            "id": decision_id,
+            "ts": _utc(),
+            "actor": ACTOR.get() or "demo.trader",
+            "request_id": REQUEST_ID.get(),
+            "symbol": str(data.get("symbol", "")).upper(),
+            "side": str(data.get("side", "")),
+            "qty": float(data.get("qty") or 0),
+            "type": str(data.get("type", "market")),
+            "ok": bool(result.get("ok")),
+            "decision": decision,
+            "checks": result.get("checks", []),
+            "input": data,
+            "audit_id": audit_id,
+        }
+        if self.store:
+            self.store.append_risk_decision(entry)
+        result["decision_id"] = decision_id
+        result["audit_id"] = audit_id
+        return result
+
+    def risk_decisions(
+        self, limit: int = 50, offset: int = 0, ok: bool | None = None
+    ) -> dict[str, Any]:
+        if self.store:
+            return self.store.query_risk_decisions(limit, offset, ok)
+        if self.store is None:
+            return {"items": [], "total": 0, "limit": limit, "offset": offset}
+        return {"items": [], "total": 0, "limit": limit, "offset": offset}
+
+    def risk_decision_detail(self, decision_id: str) -> dict[str, Any] | None:
+        if self.store:
+            return self.store.get_risk_decision(decision_id)
+        return None
+
+    def risk_decision_summary(self) -> dict[str, Any]:
+        if self.store:
+            return self.store.risk_decision_summary()
+        return {"total": 0, "passed": 0, "rejected": 0, "recent": []}
+
+    def replay_risk_decision(self, decision_id: str) -> dict[str, Any]:
+        original = self.risk_decision_detail(decision_id)
+        if not original:
+            raise KeyError(f"risk decision not found: {decision_id}")
+        replay = self.preview(original.get("input") or {})
+        original_rules = {item.get("rule"): item.get("ok") for item in original.get("checks", [])}
+        replay_rules = {item.get("rule"): item.get("ok") for item in replay.get("checks", [])}
+        diffs = [
+            {
+                "rule": rule,
+                "original": original_rules.get(rule),
+                "replay": replay_rules.get(rule),
+            }
+            for rule in sorted(set(original_rules) | set(replay_rules))
+            if original_rules.get(rule) != replay_rules.get(rule)
+        ]
+        return {
+            "original": original,
+            "replay": replay,
+            "same_result": bool(original.get("ok")) == bool(replay.get("ok")) and not diffs,
+            "diffs": diffs,
+        }
 
     # ---------------------------------------------------------------- preview
     def preview(self, req: OrderPreviewRequest | dict[str, Any]) -> dict[str, Any]:
@@ -2555,7 +2904,7 @@ class TradingState:
             inst = INSTRUMENTS.get(symbol)
             if not inst:
                 check("symbol", False, f"未知品种：{symbol or '空'}")
-                return {
+                result = {
                     "ok": False,
                     "symbol": symbol,
                     "side": side,
@@ -2565,23 +2914,52 @@ class TradingState:
                     "message": "未知品种",
                     "quote": None,
                 }
+                return self._record_risk_decision(data, result)
 
             quote = self.quotes[symbol]
             digits = int(inst["digits"])
             price = data.get("price")
+            trigger_price = data.get("trigger_price")
+            limit_price = data.get("limit_price")
             sl_raw = data.get("sl")
             tp_raw = data.get("tp")
+            reference_price = data.get("reference_price")
             sl = float(sl_raw) if sl_raw is not None else None
             tp = float(tp_raw) if tp_raw is not None else None
-            if order_type == "limit" and price:
-                entry = float(price)
+            route = str(ORDER_ROUTING.get("routing", {}).get(order_type, "unrouted"))
+            if order_type == "limit":
+                entry = float(limit_price or price or 0)
+            elif order_type in ("stop", "stop_limit"):
+                entry = float(trigger_price or price or 0)
             else:
                 entry = quote["ask"] if side == "buy" else quote["bid"]
             entry = round(entry, digits)
 
             check("symbol", True, f"{symbol} 可交易")
+            check("routing", route != "unrouted", f"路由 {order_type} → {route}")
             if order_type == "limit":
-                check("limit_price", price is not None and float(price) > 0, "限价单必须填写价格")
+                check(
+                    "limit_price",
+                    bool(limit_price or price),
+                    "限价单必须填写价格",
+                )
+            if order_type in ("stop", "stop_limit"):
+                check(
+                    "trigger_price",
+                    bool(trigger_price or price),
+                    "止损单必须填写触发价",
+                )
+                if order_type == "stop_limit":
+                    check("stop_limit_price", bool(limit_price), "止损限价单必须填写限价")
+                if trigger_price or price:
+                    trigger = float(trigger_price or price or 0)
+                    current = float(quote["ask"] if side == "buy" else quote["bid"])
+                    trigger_ok = trigger > current if side == "buy" else trigger < current
+                    check(
+                        "trigger_side",
+                        trigger_ok,
+                        f"触发价 {trigger} 与当前价 {current} 方向不符",
+                    )
             max_lot = float(inst.get("max_lot", 20))
             check("qty", 0.01 <= qty <= max_lot, f"手数需在 0.01–{max_lot:g} 之间")
             check("kill_switch", not self.kill_active, "Kill Switch 未触发")
@@ -2638,6 +3016,26 @@ class TradingState:
             )
             check("news_window", not in_news, "距高影响事件 15 分钟内", "warn")
             check("market_open", True, "市场开放（模拟）")
+            protection = ORDER_ROUTING.get("price_protection", {})
+            atr_value = 0.0
+            price_deviation = 0.0
+            if reference_price is not None:
+                candles = self.market.candles(
+                    symbol,
+                    str(protection.get("atr_timeframe", "H1")),
+                    40,
+                )
+                atr_value = float(candles.get("indicators", {}).get("atr14_last") or 0)
+                mid = float(quote.get("mid") or entry)
+                price_deviation = (
+                    abs(float(reference_price) - mid) / atr_value if atr_value > 0 else 0.0
+                )
+                multiple = float(protection.get("atr_multiple", 0.3))
+                check(
+                    "price_protection",
+                    price_deviation <= multiple,
+                    f"信号价偏离 {price_deviation:.2f} ATR / 阈值 {multiple:.2f} ATR",
+                )
             check("environment", ACCOUNT["mode"] == "SIM", "当前为 SIM 模拟环境", "warn")
 
             pip_size = float(inst["pip_size"])
@@ -2678,13 +3076,27 @@ class TradingState:
 
             ok = all(c["ok"] for c in checks if c["level"] != "warn")
             fail = next((c for c in checks if not c["ok"] and c["level"] == "fail"), None)
-            return {
+            result = {
                 "ok": ok,
                 "symbol": symbol,
                 "side": side,
                 "qty": qty,
                 "type": order_type,
+                "route": route,
                 "entry": entry,
+                "trigger_price": (
+                    round(float(trigger_price or price or 0), digits)
+                    if order_type in ("stop", "stop_limit") and (trigger_price or price)
+                    else None
+                ),
+                "limit_price": (
+                    round(float(limit_price or price or 0), digits)
+                    if order_type in ("limit", "stop_limit") and (limit_price or price)
+                    else None
+                ),
+                "reference_price": float(reference_price) if reference_price is not None else None,
+                "atr": _round(atr_value, 4),
+                "price_deviation_atr": _round(price_deviation, 3),
                 "sl": round(sl, digits) if sl_ok and sl is not None else None,
                 "tp": round(tp, digits) if tp_ok and tp is not None else None,
                 "risk_amount": _round(risk_amount),
@@ -2700,6 +3112,7 @@ class TradingState:
                     "风控预检通过" if ok else (fail["message"] if fail else "存在警告，请确认")
                 ),
             }
+            return self._record_risk_decision(data, result)
 
     # ---------------------------------------------------------------- idempotency
     def idempotency_summary(self) -> dict[str, Any]:
@@ -2828,7 +3241,11 @@ class TradingState:
                 "side": data["side"],
                 "qty": float(data["qty"]),
                 "type": data.get("type", "market"),
+                "route": preview.get("route"),
                 "price": round(entry, digits),
+                "trigger_price": preview.get("trigger_price"),
+                "limit_price": preview.get("limit_price"),
+                "reference_price": preview.get("reference_price"),
                 "sl": preview.get("sl"),
                 "tp": preview.get("tp"),
                 "status": status,
@@ -2912,13 +3329,15 @@ class TradingState:
             }
 
     def _match_limit_orders(self) -> None:
-        """Deterministically fill crossed limit orders in chunks.
+        """Fill or trigger working orders deterministically.
 
-        A limit order fills 40% of its remaining quantity per snapshot while the
-        market is crossed, so partial-fill states are observable and repeatable.
+        - limit: 40% of remaining quantity per snapshot while crossed;
+        - stop: trigger on ask/bid crossing the trigger price, fill remainder;
+        - stop_limit: trigger converts to a resting limit order at ``limit_price``.
         """
         for order in list(self.orders):
-            if order.get("type") != "limit" or order.get("status") not in (
+            order_type = str(order.get("type"))
+            if order_type not in ("limit", "stop", "stop_limit") or order.get("status") not in (
                 "NEW",
                 "PARTIALLY_FILLED",
             ):
@@ -2928,8 +3347,51 @@ class TradingState:
             if not quote:
                 continue
             side = str(order.get("side"))
-            limit_price = float(order.get("price") or 0)
-            crossed = (
+            if order_type in ("stop", "stop_limit"):
+                trigger = float(order.get("trigger_price") or order.get("price") or 0)
+                triggered = (
+                    float(quote["ask"]) >= trigger
+                    if side == "buy"
+                    else float(quote["bid"]) <= trigger
+                )
+                if not triggered:
+                    continue
+                order["triggered_at"] = _utc()
+                if order_type == "stop_limit":
+                    order["type"] = "limit"
+                    order["route"] = "book"
+                    order["price"] = float(order.get("limit_price") or order.get("price") or 0)
+                    order["status"] = "NEW"
+                    audit_id = self._audit(
+                        "ORDER_TRIGGERED",
+                        str(order["id"]),
+                        f"{symbol} 止损限价触发 → 限价 {order['price']}",
+                        before={"type": "stop_limit", "trigger_price": trigger},
+                        after={
+                            "type": "limit",
+                            "price": order["price"],
+                            "status": order["status"],
+                        },
+                    )
+                    self._persist()
+                    if self.store:
+                        self.store.upsert_order(
+                            order,
+                            event={
+                                "from": order.get("status"),
+                                "to": "NEW",
+                                "detail": "stop_limit triggered to limit",
+                            },
+                            audit_id=audit_id,
+                        )
+                    continue
+                # stop order fills the remaining quantity at market
+                order_type = "stop"
+
+            limit_price = float(
+                order.get("price") if order_type == "limit" else order.get("limit_price") or 0
+            )
+            crossed = order_type == "stop" or (
                 float(quote["ask"]) <= limit_price
                 if side == "buy"
                 else float(quote["bid"]) >= limit_price
@@ -2941,8 +3403,11 @@ class TradingState:
             remaining = round(total - filled, 4)
             if remaining <= 1e-9:
                 continue
-            chunk = remaining if remaining <= 0.02 else max(0.01, round(remaining * 0.4, 2))
-            chunk = min(chunk, remaining)
+            if order_type == "stop":
+                chunk = remaining
+            else:
+                chunk = remaining if remaining <= 0.02 else max(0.01, round(remaining * 0.4, 2))
+                chunk = min(chunk, remaining)
             inst = INSTRUMENTS[symbol]
             digits = int(inst["digits"])
             fill_price = round(

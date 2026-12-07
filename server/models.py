@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Side = Literal["buy", "sell"]
-OrderType = Literal["market", "limit"]
+OrderType = Literal["market", "limit", "stop", "stop_limit"]
 
 
 class OrderPreviewRequest(BaseModel):
@@ -18,6 +18,9 @@ class OrderPreviewRequest(BaseModel):
     qty: float = Field(gt=0, le=20)
     type: OrderType = "market"
     price: float | None = Field(default=None, gt=0)
+    trigger_price: float | None = Field(default=None, gt=0)
+    limit_price: float | None = Field(default=None, gt=0)
+    reference_price: float | None = Field(default=None, gt=0)
     sl: float | None = Field(default=None, gt=0)
     tp: float | None = Field(default=None, gt=0)
     deviation: float = Field(default=0.30, ge=0, le=5)

@@ -55,3 +55,31 @@ def list_scenarios() -> list[dict[str, Any]]:
 def get_scenario(scenario: str) -> dict[str, Any] | None:
     item = SCENARIOS.get(scenario)
     return {"id": scenario, **item} if item else None
+
+
+RISK_SCENARIOS: dict[str, dict[str, Any]] = {
+    "extreme_move": {
+        "title": "极端行情风控",
+        "runbook": "RB-P0-GENERIC",
+        "steps": ["大额/无止损订单必须被拒绝", "预检结果可回放"],
+    },
+    "disconnect": {
+        "title": "断线重连风控",
+        "runbook": "RB-P1-RECONCILE",
+        "steps": ["断线期间禁止下单", "重连后对账与审计一致"],
+    },
+    "duplicate_signal": {
+        "title": "重复信号去重",
+        "runbook": "RB-P1-RECONCILE",
+        "steps": ["重复 client_order_id 不产生重复订单", "账本无重复键"],
+    },
+}
+
+
+def list_risk_scenarios() -> list[dict[str, Any]]:
+    return [{"id": key, **value} for key, value in RISK_SCENARIOS.items()]
+
+
+def get_risk_scenario(scenario: str) -> dict[str, Any] | None:
+    item = RISK_SCENARIOS.get(scenario)
+    return {"id": scenario, **item} if item else None

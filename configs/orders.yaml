@@ -1,0 +1,18 @@
+# Order routing and price protection (T7.3 / T7.8).
+routing:
+  market: immediate
+  limit: book
+  stop: stop_book
+  stop_limit: stop_limit_book
+  default: book
+
+price_protection:
+  atr_timeframe: H1
+  atr_period: 14
+  atr_multiple: 0.3
+  # Only enforced when the caller supplies reference_price (signal price).
+  require_reference: false
+
+stop:
+  require_trigger: true
+  stop_limit_requires_limit: true

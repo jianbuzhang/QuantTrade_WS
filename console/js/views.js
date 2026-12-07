@@ -633,6 +633,16 @@
           s.risk_events.map(e => "<tr><td class=\"small\">" + F.ts(e.ts) + "</td><td>" + F.esc(e.rule) + "</td><td>" + badge(e.decision, e.decision === "pass" ? "ok" : e.decision === "warn" ? "warn" : "danger") + "</td><td class=\"small\">" + F.esc(e.detail) + "</td></tr>").join("") +
         "</tbody></table></div>", "", "col-7") +
       "</div>" +
+      '<div class="grid-12">' +
+        card("风控审计日志", '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>品种/方向</th><th>结果</th><th>原因</th><th></th></tr></thead><tbody>' +
+          ((s.risk_decisions && s.risk_decisions.recent) || []).slice(0, 8).map(item =>
+            "<tr><td class=\"small mono\">" + F.ts(item.ts) + "</td><td>" + F.esc(item.symbol) + " " + F.esc(item.side) + "</td><td>" + badge(item.ok ? "通过" : "拒绝", item.ok ? "ok" : "danger") + "</td><td class=\"small\">" + F.esc(item.decision) + "</td><td><button class=\"btn tiny ghost\" data-action=\"risk-replay\" data-id=\"" + F.esc(item.id) + "\" " + (QT.auth.canRisk() ? "" : "disabled") + ">回放</button></td></tr>"
+          ).join("") + "</tbody></table></div>", "", "col-7") +
+        card("风控演练", '<div class="table-wrap"><table class="table"><thead><tr><th>场景</th><th>结果</th><th></th></tr></thead><tbody>' +
+          ((s.risk_drills && s.risk_drills.items) || []).map(item =>
+            "<tr><td><b>" + F.esc(item.title) + "</b><br><span class=\"small muted\">" + F.esc(item.runbook || "—") + "</span></td><td>" + ((s.risk_drills.recent || []).some(d => d.scenario === item.id && d.ok) ? badge("已演练", "ok") : badge("待演练", "muted")) + "</td><td><button class=\"btn tiny ghost\" data-action=\"risk-drill-run\" data-id=\"" + F.esc(item.id) + "\" " + (QT.auth.canRisk() ? "" : "disabled") + ">演练</button></td></tr>"
+          ).join("") + "</tbody></table></div>", "", "col-5") +
+      "</div>" +
       card("复核记录（双人复核）", '<div class="table-wrap"><table class="table"><thead><tr><th>申请时间</th><th>操作 / 原因</th><th>状态</th><th>申请人</th><th>复核人</th><th>结果</th><th>操作</th></tr></thead><tbody>' + approvalRows + "</tbody></table></div>", "");
   }
 
@@ -976,6 +986,21 @@
           '<div class="security-actions"><button class="btn tiny ghost" data-action="recovery-check" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "执行恢复检查" : "需要 risk 角色") + '">恢复检查</button></div>';
         })(),
         s.recovery && s.recovery.ok ? '<span class="badge ok">≤ 5 分钟</span>' : '<span class="badge muted">待检查</span>') +
+      card("模拟盘部署冻结",
+        (function () {
+          const f = QT.state.freezeData.manifest || { ready: false, checks: [], configs: {}, version: "—", git_commit: "—", generated_at: null };
+          const checks = (f.checks || []).map(c => '<div class="check-row ' + (c.ok ? "pass" : "fail") + '"><span class="check-icon">' + (c.ok ? "✓" : "×") + "</span><span>" + F.esc(c.label) + " · " + F.esc(c.detail) + "</span></div>").join("");
+          return '<div class="info-list two">' +
+            '<div><span>版本</span><b class="mono">' + F.esc(f.version || "—") + "</b></div>" +
+            '<div><span>Commit</span><b class="mono tiny">' + F.esc((f.git_commit || "—").slice(0, 12)) + "</b></div>" +
+            '<div><span>数据版本</span><b class="mono">' + F.esc(f.data_version || "—") + "</b></div>" +
+            '<div><span>配置哈希</span><b>' + F.esc(Object.keys(f.configs || {}).length) + " 个</b></div>" +
+            '<div><span>就绪</span><b class="' + (f.ready ? "pos" : "neg") + '">' + (f.ready ? "可冻结" : "未就绪") + "</b></div>" +
+            '<div><span>最近冻结</span><b>' + (f.last_freeze ? F.ts(f.last_freeze.generated_at) : "—") + "</b></div>" +
+          "</div>" + checks +
+          '<div class="security-actions"><button class="btn tiny ghost" data-action="freeze-run" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "生成冻结清单" : "需要 risk 角色") + '">冻结模拟盘</button></div>';
+        })(),
+        '<span class="badge ok">版本可追溯</span>') +
       card("会话与安全",
         '<div class="info-list two">' +
           '<div><span>登录状态</span><b>' + (QT.state.auth.user ? "已登录" : "未登录 · 只读") + "</b></div>" +
@@ -1045,6 +1070,9 @@
     }
     if ((page === "logs" || page === "settings") && QT.loadReport && !QT.state.reportData.loaded && !QT.state.reportData.loading) {
       QT.loadReport();
+    }
+    if (page === "settings" && QT.loadFreeze && !QT.state.freezeData.loaded && !QT.state.freezeData.loading) {
+      QT.loadFreeze();
     }
     if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
       QT.loadAudit(true);
