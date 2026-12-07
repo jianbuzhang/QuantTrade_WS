@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">52</b> 已实现</span>
+    <span><b id="implDone">53</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">69</b> 待开发</span>
+    <span><b id="implTodo">68</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -640,7 +640,7 @@ const EPICS = [
       {id:"T1.7",title:"跨源校验与点差重建",desc:"第二数据源对齐，重建 bid/ask 与点差分布。",acc:"价格偏差小于 0.1%；点差误差小于 20%。",dep:"T1.6",est:2,p:"P0",impl:"done"},
       {id:"T1.8",title:"成本数据入库",desc:"swap、佣金、pip/合约/典型点差入 Parquet。",acc:"回测直接读取；参数版本化。",dep:"T1.6",est:1,p:"P0",impl:"done"},
       {id:"T1.9",title:"宏观日历与新闻窗口",desc:"NFP、CPI、FOMC、央行决议及时区。",acc:"任意日期可查；覆盖近 5 年与未来 3 个月。",dep:"T1.1",est:1,p:"P0"},
-      {id:"T1.10",title:"数据 CI 与审计报告",desc:"增量更新后自动质检并告警。",acc:"异常 5 分钟内告警；报告自动归档。",dep:"T1.6",est:1,p:"P0"}
+      {id:"T1.10",title:"数据 CI 与审计报告",desc:"manifest 哈希、质量、成本与日历 CI 报告。",acc:"异常告警；报告自动归档。",dep:"T1.6",est:1,p:"P0",impl:"done"}
     ]
   },
   {

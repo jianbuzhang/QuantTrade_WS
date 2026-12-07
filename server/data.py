@@ -459,6 +459,128 @@ def cross_source_audit(symbol: str, timeframe: str = "M1") -> dict[str, Any]:
     return entry
 
 
+def run_data_ci(write_report: bool = False) -> dict[str, Any]:
+    data = manifest()
+    datasets = [item for item in data.get("datasets", []) if item.get("kind") == "bars"]
+    checks: list[dict[str, Any]] = []
+    dataset_results: list[dict[str, Any]] = []
+    for item in datasets:
+        path = ROOT / item["path"] if not Path(item["path"]).is_absolute() else Path(item["path"])
+        hash_ok = path.exists() and _sha256(path) == item.get("sha256")
+        try:
+            quality = quality_audit(item["symbol"], item["timeframe"])
+        except (FileNotFoundError, ValueError):
+            quality = {"ok": False, "issues": ["unreadable"], "rows": 0}
+        dataset_results.append(
+            {
+                "id": item.get("id"),
+                "symbol": item.get("symbol"),
+                "timeframe": item.get("timeframe"),
+                "rows": item.get("rows"),
+                "hash_ok": hash_ok,
+                "quality_ok": bool(quality.get("ok")),
+                "issues": quality.get("issues", []),
+            }
+        )
+    checks.append(
+        {
+            "id": "manifest",
+            "ok": len(datasets) > 0,
+            "detail": f"datasets={len(datasets)} version={data.get('version')}",
+        }
+    )
+    checks.append(
+        {
+            "id": "hashes",
+            "ok": all(item["hash_ok"] for item in dataset_results),
+            "detail": f"{sum(1 for item in dataset_results if item['hash_ok'])}/{len(dataset_results)}",
+        }
+    )
+    checks.append(
+        {
+            "id": "quality",
+            "ok": all(item["quality_ok"] for item in dataset_results),
+            "detail": f"{sum(1 for item in dataset_results if item['quality_ok'])}/{len(dataset_results)}",
+        }
+    )
+    costs = data.get("costs") or {}
+    costs_path = (
+        ROOT / costs["path"]
+        if costs.get("path") and not Path(costs["path"]).is_absolute()
+        else Path(costs["path"]) if costs.get("path") else None
+    )
+    costs_ok = bool(
+        costs_path and costs_path.exists() and _sha256(costs_path) == costs.get("sha256")
+    )
+    checks.append(
+        {
+            "id": "costs",
+            "ok": costs_ok,
+            "detail": costs.get("path") or "missing",
+        }
+    )
+    calendar = market_calendar(datetime.now(UTC).date(), datetime.now(UTC).date())
+    checks.append(
+        {
+            "id": "calendar",
+            "ok": calendar["timezone"] == "UTC",
+            "detail": calendar["market_hours"],
+        }
+    )
+    issues = [item["id"] for item in checks if not item["ok"]]
+    report = {
+        "id": "DATA-CI-" + datetime.now(UTC).strftime("%Y%m%d%H%M%S"),
+        "generated_at": _now(),
+        "manifest_version": data.get("version", 0),
+        "datasets": dataset_results,
+        "checks": checks,
+        "ok": not issues,
+        "issues": issues,
+    }
+    if write_report:
+        reports = DATA_ROOT / "reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(report, ensure_ascii=False, indent=2)
+        (reports / "data-ci-latest.json").write_text(payload, encoding="utf-8")
+        (reports / f"data-ci-{report['id']}.json").write_text(payload, encoding="utf-8")
+        report["report_path"] = _rel(reports / "data-ci-latest.json")
+    return report
+
+    COSTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for symbol, inst in INSTRUMENTS.items():
+        swap = COSTS.get("swaps", {}).get(symbol, {})
+        rows.append(
+            {
+                "symbol": symbol,
+                "commission_per_lot_round_trip": float(
+                    COSTS.get("commission_per_lot_round_trip", 0)
+                ),
+                "swap_long": float(swap.get("long", 0)),
+                "swap_short": float(swap.get("short", 0)),
+                "pip_size": float(inst["pip_size"]),
+                "pip_value": float(inst["pip_value"]),
+                "contract_size": float(inst["contract_size"]),
+                "typical_spread": float(inst["typical_spread"]),
+                "updated_at": _now(),
+            }
+        )
+    frame = pd.DataFrame(rows)
+    frame.to_parquet(COSTS_PATH, compression="zstd", index=False)
+    entry = {
+        "kind": "costs",
+        "path": _rel(COSTS_PATH),
+        "rows": len(frame),
+        "sha256": _sha256(COSTS_PATH),
+        "created_at": _now(),
+        "source": "configs/costs.yaml",
+    }
+    manifest_data = _manifest()
+    manifest_data["costs"] = entry
+    _save_manifest(manifest_data)
+    return entry
+
+
 def write_cost_table() -> dict[str, Any]:
     COSTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     rows = []

@@ -1047,6 +1047,22 @@ def data_cross_source(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/data/ci", tags=["data"])
+def data_ci():
+    return data_platform.run_data_ci(write_report=False)
+
+
+@app.post("/api/v1/data/ci/run", tags=["data"], status_code=201)
+def data_ci_run(session: Session = Depends(require_risk)):
+    report = data_platform.run_data_ci(write_report=True)
+    STATE.audit_external(
+        "DATA_CI_RUN",
+        session.username,
+        f"data ci ok={report['ok']} datasets={len(report['datasets'])}",
+    )
+    return report
+
+
 @app.get("/api/v1/data/calendar", tags=["data"])
 def data_calendar(
     start: str | None = Query(default=None),

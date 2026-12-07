@@ -85,6 +85,19 @@ def test_cross_source_validation(tmp_path, monkeypatch) -> None:
     assert "price_deviation" in failed["issues"]
 
 
+def test_data_ci_report(tmp_path, monkeypatch) -> None:
+    patch_data_root(monkeypatch, tmp_path)
+    start = datetime(2026, 12, 7, tzinfo=UTC)
+    data_platform.generate_and_store("XAUUSD", "H1", start, start + timedelta(days=1))
+    data_platform.write_cost_table()
+    report = data_platform.run_data_ci(write_report=True)
+    assert report["ok"] is True
+    assert report["manifest_version"] >= 1
+    assert report["datasets"]
+    assert report["report_path"].endswith("data-ci-latest.json")
+    assert all(item["ok"] for item in report["checks"])
+
+
 def test_data_api_permissions(tmp_path, monkeypatch) -> None:
     patch_data_root(monkeypatch, tmp_path)
     with TestClient(app) as client:
