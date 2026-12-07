@@ -277,6 +277,18 @@
       () => request("/risk/breakers/reset", { method: "POST" }),
       () => QTMock.resetBreakers()
     ),
+    dataOverview: () => withFallback(
+      () => request("/data/overview"),
+      () => QTMock.dataOverview()
+    ),
+    generateData: () => withFallback(
+      () => request("/data/generate?symbol=XAUUSD&timeframe=M1", { method: "POST" }),
+      () => QTMock.generateData()
+    ),
+    rebuildCosts: () => withFallback(
+      () => request("/data/costs/rebuild", { method: "POST" }),
+      () => QTMock.rebuildCosts()
+    ),
     auditArchives: () => withFallback(
       () => request("/audit/archives"),
       () => ({ items: [] })

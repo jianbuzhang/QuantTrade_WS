@@ -457,14 +457,27 @@ def main() -> int:
             "breakers=" + str(breakers["active"]),
         )
 
+        status, data_gen = call(
+            "/api/v1/data/generate?symbol=EURUSD&timeframe=M15&start=2026-12-07&end=2026-12-08",
+            "POST",
+            token=risk_token,
+        )
+        assert status == 201 and data_gen["dataset"]["rows"] > 0
+        status, data_over = call("/api/v1/data/overview")
+        assert status == 200 and data_over["datasets"] >= 1
+        print(
+            "24. data platform ..... datasets=" + str(data_over["datasets"]),
+            "rows=" + str(data_over["rows"]),
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("24. reset demo ........ 3 positions restored (risk role)")
+        print("25. reset demo ........ 3 positions restored (risk role)")
 
         status, freeze = call("/api/v1/deployment/freeze", "POST", token=risk_token)
         assert status == 201 and freeze["manifest"]["ready"] is True
         print(
-            "25. deployment freeze .",
+            "26. deployment freeze .",
             freeze["manifest"]["version"],
             "commit=" + freeze["manifest"]["git_commit"][:8],
         )

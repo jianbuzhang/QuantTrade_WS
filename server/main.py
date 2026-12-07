@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import data as data_platform
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
@@ -974,6 +975,92 @@ def reject_approval(
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"approval": approval, "message": "已驳回复核申请"}
+
+
+@app.get("/api/v1/data/overview", tags=["data"])
+def data_overview():
+    return data_platform.data_overview()
+
+
+@app.get("/api/v1/data/manifest", tags=["data"])
+def data_manifest():
+    return data_platform.manifest()
+
+
+@app.get("/api/v1/data/bars", tags=["data"])
+def data_bars(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M1"),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+    limit: int = Query(default=500, ge=1, le=5000),
+    columns: str | None = Query(default=None),
+):
+    try:
+        selected = [item.strip() for item in columns.split(",")] if columns else None
+        return data_platform.load_bars(symbol, timeframe, start, end, limit, selected)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/data/generate", tags=["data"], status_code=201)
+def data_generate(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M1"),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    try:
+        entry = data_platform.generate_and_store(symbol, timeframe, start, end)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "DATA_GENERATED",
+        session.username,
+        f"{symbol} {timeframe} {entry['rows']} rows",
+    )
+    return {"dataset": entry, "manifest_version": data_platform.manifest()["version"]}
+
+
+@app.get("/api/v1/data/quality", tags=["data"])
+def data_quality(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M1"),
+):
+    try:
+        return data_platform.quality_audit(symbol, timeframe)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/data/calendar", tags=["data"])
+def data_calendar(
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+):
+    try:
+        return data_platform.market_calendar(start, end)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/data/costs", tags=["data"])
+def data_costs():
+    return data_platform.load_costs()
+
+
+@app.post("/api/v1/data/costs/rebuild", tags=["data"], status_code=201)
+def data_costs_rebuild(session: Session = Depends(require_risk)):
+    entry = data_platform.write_cost_table()
+    STATE.audit_external(
+        "COSTS_INGESTED",
+        session.username,
+        f"costs rows={entry['rows']}",
+    )
+    return {"costs": entry}
 
 
 @app.get("/api/v1/alerts/dispatch", tags=["console"])

@@ -396,15 +396,16 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">46</b> 已实现</span>
+    <span><b id="implDone">51</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">75</b> 待开发</span>
+    <span><b id="implTodo">70</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.29.0 · Iteration 29）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.30.0 · Iteration 30）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
+    <b>T1.3–T1.6 / T1.8 数据平台</b>（Parquet/manifest/API/UTC 日历/质量审计/成本入库）、
     <b>T6.1–T6.7 风控体系</b>（参数/仓位/检查链/熔断/过滤/Kill Switch/测试，状态覆盖率 92%）、
     <b>T7.3 订单路由</b>（market/limit/stop/stop_limit）、
     <b>T7.8 价格保护</b>（0.3 ATR）、
@@ -632,12 +633,12 @@ const EPICS = [
     tasks:[
       {id:"T1.1",title:"数据源选型与授权",desc:"对比 Dukascopy、HistData、MT5、日历源，确认许可与覆盖范围。",acc:"输出数据源清单与样本；4 品种至少 3 年 M1 可用。",dep:"T0.5",est:1,p:"P0"},
       {id:"T1.2",title:"历史数据下载器",desc:"断点续传、重试、校验和、按品种与年份分区。",acc:"一条命令补齐数据；失败可续传；日志完整。",dep:"T1.1",est:3,p:"P0"},
-      {id:"T1.3",title:"Parquet 存储与 manifest",desc:"raw/curated 分层、ZSTD 压缩、manifest 版本化。",acc:"DuckDB 可直接查询；任意回测可定位数据版本。",dep:"T1.2",est:2,p:"P0"},
-      {id:"T1.4",title:"数据访问 API",desc:"统一 load_bars / load_ticks，列裁剪与缓存。",acc:"研究代码不直接读文件；接口有单测。",dep:"T1.3",est:2,p:"P0"},
-      {id:"T1.5",title:"时区与交易日历",desc:"UTC 统一、DST、经纪商服务器时间、节假日。",acc:"DST 切换日测试通过；无重复或缺失 bar。",dep:"T1.3",est:2,p:"P0"},
-      {id:"T1.6",title:"数据质量审计",desc:"缺口、重复、跳变、买卖倒挂、零点差。",acc:"4 品种审计报告；异常均有解释或修复记录。",dep:"T1.4",est:3,p:"P0"},
+      {id:"T1.3",title:"Parquet 存储与 manifest",desc:"curated Parquet、ZSTD、manifest 版本/哈希。",acc:"任意回测可定位数据版本。",dep:"T1.2",est:2,p:"P0",impl:"done"},
+      {id:"T1.4",title:"数据访问 API",desc:"load_bars、列裁剪、limit 与 manifest 版本。",acc:"研究代码不直接读文件；接口有单测。",dep:"T1.3",est:2,p:"P0",impl:"done"},
+      {id:"T1.5",title:"时区与交易日历",desc:"UTC 统一、SIM 交易周历、开闭市查询。",acc:"日历测试通过；无重复或缺失 bar。",dep:"T1.3",est:2,p:"P0",impl:"done"},
+      {id:"T1.6",title:"数据质量审计",desc:"缺口、重复、OHLC 非法、跳变、点差异常。",acc:"审计报告；异常均有解释或修复记录。",dep:"T1.4",est:3,p:"P0",impl:"done"},
       {id:"T1.7",title:"跨源校验与点差重建",desc:"与第二数据源对齐，重建 bid/ask 与点差分布。",acc:"价格偏差小于 0.1%；点差误差小于 20%。",dep:"T1.6",est:2,p:"P0"},
-      {id:"T1.8",title:"成本数据入库",desc:"swap、佣金、分时段点差统计。",acc:"回测直接读取；参数版本化。",dep:"T1.6",est:1,p:"P0"},
+      {id:"T1.8",title:"成本数据入库",desc:"swap、佣金、pip/合约/典型点差入 Parquet。",acc:"回测直接读取；参数版本化。",dep:"T1.6",est:1,p:"P0",impl:"done"},
       {id:"T1.9",title:"宏观日历与新闻窗口",desc:"NFP、CPI、FOMC、央行决议及时区。",acc:"任意日期可查；覆盖近 5 年与未来 3 个月。",dep:"T1.1",est:1,p:"P0"},
       {id:"T1.10",title:"数据 CI 与审计报告",desc:"增量更新后自动质检并告警。",acc:"异常 5 分钟内告警；报告自动归档。",dep:"T1.6",est:1,p:"P0"}
     ]

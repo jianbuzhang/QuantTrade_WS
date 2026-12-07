@@ -38,6 +38,7 @@
     appLogs: { items: [], total: 0, limit: 30, offset: 0, level: "all", q: "", schema: null, loading: false, loaded: false },
     reportData: { report: null, loading: false, loaded: false },
     freezeData: { manifest: null, loading: false, loaded: false },
+    dataPlatform: { overview: null, loading: false, loaded: false },
     archiveData: { items: [], loading: false, loaded: false },
     modal: null,
     auth: { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: false, expiresAt: null, preauth: null }

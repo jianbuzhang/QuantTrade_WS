@@ -79,7 +79,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.29.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.30.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -360,6 +360,45 @@
     }
   }
   QT.loadFreeze = loadFreeze;
+
+  async function loadDataPlatform(force) {
+    const data = QT.state.dataPlatform;
+    if (data.loading) return;
+    if (data.loaded && !force) return;
+    data.loading = true;
+    try {
+      data.overview = await QTApi.dataOverview();
+      data.loaded = true;
+      data.loading = false;
+      if (QT.state.page === "settings") render();
+    } catch (e) {
+      data.loading = false;
+      data.loaded = true;
+      QT.ui.toast("数据平台加载失败：" + e.message, "error");
+    }
+  }
+  QT.loadDataPlatform = loadDataPlatform;
+
+  async function generateData() {
+    try {
+      const res = await QTApi.generateData();
+      QT.ui.toast("SIM 数据已生成：" + res.dataset.rows + " 行", "success");
+      await loadDataPlatform(true);
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("生成数据失败：" + e.message, "error");
+    }
+  }
+
+  async function rebuildCosts() {
+    try {
+      const res = await QTApi.rebuildCosts();
+      QT.ui.toast("成本数据已入库：" + res.costs.rows + " 个品种", "success");
+      await loadDataPlatform(true);
+    } catch (e) {
+      QT.ui.toast("成本入库失败：" + e.message, "error");
+    }
+  }
 
   async function freezeDeployment() {
     try {
@@ -1576,6 +1615,8 @@
       if (action === "report-send") { sendReport(); return; }
       if (action === "drill-run") { runDisasterDrill(el.getAttribute("data-id")); return; }
       if (action === "freeze-run") { freezeDeployment(); return; }
+      if (action === "data-generate") { generateData(); return; }
+      if (action === "data-costs") { rebuildCosts(); return; }
       if (action === "risk-drill-run") { runRiskDrill(el.getAttribute("data-id")); return; }
       if (action === "risk-replay") { replayRiskDecision(el.getAttribute("data-id")); return; }
       if (action === "risk-breaker-reset") { resetRiskBreakers(); return; }

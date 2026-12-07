@@ -124,6 +124,16 @@ test.describe("控制台 UI 与可访问性", () => {
     await expect(page.locator(".card", { hasText: "版本可追溯" })).toContainText("模拟盘部署冻结");
   });
 
+  test("设置页显示数据平台状态", async ({ page }) => {
+    await page.goto("/#/settings");
+    await waitForSnapshot(page);
+    await page.waitForFunction(() => window.QT.state.dataPlatform && window.QT.state.dataPlatform.loaded);
+    const card = page.locator(".card", { hasText: "数据平台（Parquet + manifest）" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("Manifest");
+    await expect(card).toContainText("生成 SIM 数据");
+  });
+
   test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));

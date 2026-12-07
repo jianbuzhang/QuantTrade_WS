@@ -1020,6 +1020,24 @@
           '<div class="security-actions"><button class="btn tiny ghost" data-action="freeze-run" ' + (QT.auth.canRisk() ? "" : "disabled") + ' title="' + (QT.auth.canRisk() ? "生成冻结清单" : "需要 risk 角色") + '">冻结模拟盘</button></div>';
         })(),
         '<span class="badge ok">版本可追溯</span>') +
+      card("数据平台（Parquet + manifest）",
+        (function () {
+          const d = QT.state.dataPlatform.overview || { manifest_version: 0, datasets: 0, rows: 0, quality: [], costs: null, data_root: "—" };
+          const quality = (d.quality || []).slice(0, 5).map(item => '<div class="check-row ' + (item.ok ? "pass" : "fail") + '"><span class="check-icon">' + (item.ok ? "✓" : "×") + "</span><span>" + F.esc(item.symbol) + " " + F.esc(item.timeframe) + " · " + F.esc(item.rows) + " 行" + (item.issues && item.issues.length ? " · " + F.esc(item.issues.join(",")) : "") + "</span></div>").join("");
+          return '<div class="storage-grid">' +
+            '<div class="storage-item"><span>Manifest</span><b class="mono">v' + F.esc(d.manifest_version || 0) + "</b></div>" +
+            '<div class="storage-item"><span>数据集</span><b>' + F.esc(d.datasets || 0) + "</b></div>" +
+            '<div class="storage-item"><span>总行数</span><b>' + F.esc(d.rows || 0) + "</b></div>" +
+            '<div class="storage-item"><span>成本数据</span><b class="' + (d.costs ? "pos" : "warn-text") + '">' + (d.costs ? d.costs.rows + " 品种" : "未入库") + "</b></div>" +
+          "</div>" +
+          '<div class="hint">数据根目录：' + F.esc(d.data_root || "—") + "；curated Parquet + ZSTD，manifest 记录版本/哈希/行数；UTC 交易日历。</div>" +
+          (quality || '<div class="check-row pass"><span class="check-icon">✓</span><span>暂无数据集，点击“生成 SIM 数据”</span></div>') +
+          '<div class="security-actions">' +
+            '<button class="btn tiny ghost" data-action="data-generate" ' + (QT.auth.canRisk() ? "" : "disabled") + '>生成 SIM 数据</button>' +
+            '<button class="btn tiny ghost" data-action="data-costs" ' + (QT.auth.canRisk() ? "" : "disabled") + '>成本入库</button>' +
+          "</div>";
+        })(),
+        '<span class="badge ok">Parquet</span>') +
       card("会话与安全",
         '<div class="info-list two">' +
           '<div><span>登录状态</span><b>' + (QT.state.auth.user ? "已登录" : "未登录 · 只读") + "</b></div>" +
@@ -1092,6 +1110,9 @@
     }
     if (page === "settings" && QT.loadFreeze && !QT.state.freezeData.loaded && !QT.state.freezeData.loading) {
       QT.loadFreeze();
+    }
+    if (page === "settings" && QT.loadDataPlatform && !QT.state.dataPlatform.loaded && !QT.state.dataPlatform.loading) {
+      QT.loadDataPlatform();
     }
     if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
       QT.loadAudit(true);

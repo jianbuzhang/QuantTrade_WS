@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.29.0）
+# QT Console BFF API（v0.30.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -515,6 +515,38 @@ Runbook 列表、P0/P1 覆盖与最近演练：
 ### POST `/risk/breakers/reset?reason=...`
 
 需要 risk；人工复位熔断并写 `RISK_BREAKER_RESET` 审计。
+
+### GET `/data/overview`
+
+数据平台概览：manifest 版本、数据集数、总行数、质量结果、成本表。
+
+### GET `/data/manifest`
+
+manifest 全量内容（数据集路径、SHA-256、行数、版本）。
+
+### GET `/data/bars?symbol=&timeframe=&start=&end=&limit=&columns=`
+
+统一 bars 读取，支持列裁剪与 limit；返回 `data`、`columns`、`manifest_version`。
+
+### POST `/data/generate?symbol=&timeframe=&start=&end=`
+
+需要 risk；生成确定性 SIM bars（周一至周五）并写入 curated Parquet + manifest。
+
+### GET `/data/quality?symbol=&timeframe=`
+
+数据质量审计：重复、OHLC 非法、负点差、零点差（warn）、缺口、跳变（warn）。
+
+### GET `/data/calendar?start=&end=`
+
+UTC 交易日历，周一至周五开市。
+
+### GET `/data/costs`
+
+成本表：commission、swap long/short、pip、合约、典型点差。
+
+### POST `/data/costs/rebuild`
+
+需要 risk；从 `configs/costs.yaml` 重建成本 Parquet。
 
 ### GET `/reconcile`
 
