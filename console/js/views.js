@@ -619,12 +619,27 @@
   // ------------------------------------------------------------------ connectivity
   function connectivity(s) {
     const c = s.connectivity;
+    const ex = (s.execution && s.execution.today) || {
+      orders_submitted: 0, orders_filled: 0, orders_rejected: 0, fills: 0,
+      avg_slippage_pips: 0, p50_latency_ms: 0, p95_latency_ms: 0,
+      reject_rate_pct: 0, fill_rate_pct: 0, alerts: 0
+    };
     return '<div class="conn-kpis">' +
         kpi("MT5 网关", c.gateway === "online" ? "在线" : "降级", "心跳 " + c.heartbeat_ms + " ms", c.gateway === "online" ? "good" : "warn") +
         kpi("Tick 年龄", c.tick_age_s + " s", "阈值 " + s.risk.limits.stale_tick_seconds + " s", c.tick_age_s < 2 ? "good" : "warn") +
         kpi("下单延迟", c.order_latency_p50 + " / " + c.order_latency_p99 + " ms", "P50 / P99") +
         kpi("拒单率", c.reject_rate_pct + "%", "滑点 " + c.slippage_pips + " pips", c.reject_rate_pct < 1 ? "good" : "warn") +
       "</div>" +
+      card("执行质量（今日）",
+        '<div class="info-list two">' +
+          '<div><span>订单 / 成交</span><b>' + F.esc(ex.orders_submitted) + " / " + F.esc(ex.orders_filled) + "</b></div>" +
+          '<div><span>成交率</span><b class="' + (ex.fill_rate_pct >= 80 ? "pos" : "warn-text") + '">' + F.pct(ex.fill_rate_pct) + "</b></div>" +
+          '<div><span>拒单率</span><b class="' + (ex.reject_rate_pct <= 2 ? "pos" : "neg") + '">' + F.pct(ex.reject_rate_pct) + "</b></div>" +
+          '<div><span>平均滑点</span><b>' + F.esc(ex.avg_slippage_pips) + " pips</b></div>" +
+          '<div><span>延迟 P50 / P95</span><b>' + F.esc(ex.p50_latency_ms) + " / " + F.esc(ex.p95_latency_ms) + " ms</b></div>" +
+          '<div><span>质量告警</span><b class="' + (ex.alerts ? "neg" : "pos") + '">' + (ex.alerts ? "已触发" : "正常") + "</b></div>" +
+        "</div>",
+        ex.alerts ? '<span class="badge danger">异常</span>' : '<span class="badge ok">正常</span>') +
       card("实时通讯指标", connChips(c), "") +
       '<div class="grid-12">' +
         card("延迟分布", '<div class="latency-bars">' +

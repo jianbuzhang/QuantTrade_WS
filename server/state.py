@@ -53,6 +53,9 @@ class TradingState:
         self._approvals: list[dict[str, Any]] = []
         self.reconcile_ok = True
         self.last_reconcile: dict[str, Any] | None = None
+        self._execution_cache: dict[str, dict[str, Any]] = {}
+        self._execution_cache_at = 0.0
+        self._execution_day = _utc()[:10]
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -61,6 +64,7 @@ class TradingState:
         else:
             self.reset()
         self._run_reconcile("startup")
+        self.execution_summary(self._execution_day)
 
     def _backfill_audit(self) -> None:
         if not self.store:
@@ -103,6 +107,7 @@ class TradingState:
 
     def _persist(self) -> None:
         self.revision += 1
+        self._execution_cache_at = 0.0
         if not self.store:
             return
         self.store.save(
@@ -805,6 +810,104 @@ class TradingState:
             "offset": offset,
         }
 
+    # ---------------------------------------------------------------- execution quality
+    def execution_summary(self, day: str | None = None, force: bool = False) -> dict[str, Any]:
+        day = day or _utc()[:10]
+        now = time.time()
+        if not force and day in self._execution_cache and now - self._execution_cache_at < 30:
+            return self._execution_cache[day]
+        if self.store:
+            result = self.store.aggregate_execution(day)
+        else:
+            result = {
+                "date": day,
+                "orders_submitted": 0,
+                "orders_filled": 0,
+                "orders_rejected": 0,
+                "fills": 0,
+                "filled_qty": 0.0,
+                "avg_slippage_pips": 0.0,
+                "p50_latency_ms": 0.0,
+                "p95_latency_ms": 0.0,
+                "reject_rate_pct": 0.0,
+                "fill_rate_pct": 0.0,
+                "alerts": 0,
+            }
+        if not self._check_execution_alert(day, result):
+            result["alerts"] = 0
+        self._execution_cache[day] = result
+        self._execution_cache_at = now
+        return result
+
+    def _check_execution_alert(self, day: str, result: dict[str, Any]) -> bool:
+        orders = int(result.get("orders_submitted", 0)) + int(result.get("orders_rejected", 0))
+        if orders <= 0:
+            return False
+        issues = []
+        if float(result.get("reject_rate_pct", 0)) > 2.0:
+            issues.append(f"拒单率 {result['reject_rate_pct']}%")
+        if float(result.get("p95_latency_ms", 0)) > 300:
+            issues.append(f"P95 延迟 {result['p95_latency_ms']}ms")
+        if float(result.get("avg_slippage_pips", 0)) > 0.8:
+            issues.append(f"平均滑点 {result['avg_slippage_pips']} pips")
+        if (
+            int(result.get("orders_submitted", 0)) >= 3
+            and float(result.get("fill_rate_pct", 0)) < 50
+        ):
+            issues.append(f"成交率 {result['fill_rate_pct']}%")
+        if not issues:
+            return False
+        title = f"执行质量异常：{day}"
+        if any(
+            alert.get("title") == title and not alert.get("acknowledged") for alert in self.alerts
+        ):
+            return True
+        self.alerts.insert(
+            0,
+            {
+                "id": self._next_id("AL"),
+                "level": "P2",
+                "title": title,
+                "detail": "；".join(issues) + "，请检查执行质量与滑点",
+                "ts": _utc(),
+                "acknowledged": False,
+            },
+        )
+        self.risk_events.insert(
+            0,
+            {
+                "id": self._next_id("RE"),
+                "ts": _utc(),
+                "rule": "execution_quality",
+                "decision": "warn",
+                "detail": "；".join(issues),
+            },
+        )
+        self._audit(
+            "EXECUTION_ALERT",
+            day,
+            "执行质量异常：" + "；".join(issues),
+            before=None,
+            after={"date": day, "issues": issues, "metrics": result},
+        )
+        result["alerts"] = 1
+        if self.store:
+            self.store.upsert_execution_daily(result)
+        self._persist()
+        return True
+
+    def execution_snapshot(self) -> dict[str, Any]:
+        today = _utc()[:10]
+        if today != self._execution_day:
+            self.execution_summary(self._execution_day, force=True)
+            self._execution_day = today
+        return {
+            "today": self.execution_summary(today),
+            "yesterday": self.execution_summary(
+                (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
+            ),
+        }
+
     # ---------------------------------------------------------------- reconciliation
     def reconcile_all(self, source: str = "manual") -> dict[str, Any]:
         """Compare snapshot, normalized ledger, audit chain and schema; never repair."""
@@ -1202,6 +1305,11 @@ class TradingState:
                     "detail": "快照/账本/审计链/schema 差异告警，禁止盲目补单",
                 },
                 {
+                    "name": "执行质量统计",
+                    "status": "ready",
+                    "detail": "滑点 / P50/P95 延迟 / 拒单率 / 成交率，每日汇总与异常告警",
+                },
+                {
                     "name": "系统业务流",
                     "status": "ready",
                     "detail": "4 阶段 12 节点 / 实时状态 / 点击跳转",
@@ -1309,6 +1417,7 @@ class TradingState:
                 "audit": [dict(a) for a in self.audit[:60]],
                 "risk_events": [dict(r) for r in self.risk_events[:30]],
                 "system": self._system(),
+                "execution": self.execution_snapshot(),
                 "reconciliation": self.last_reconcile
                 or {
                     "ok": self.reconcile_ok,
@@ -1502,6 +1611,19 @@ class TradingState:
 
             preview = self.preview(data)
             if not preview["ok"]:
+                self._audit(
+                    "ORDER_REJECTED",
+                    client_order_id,
+                    preview["message"],
+                    before=None,
+                    after={
+                        "symbol": data.get("symbol"),
+                        "side": data.get("side"),
+                        "qty": data.get("qty"),
+                        "reason": preview["message"],
+                    },
+                )
+                self._persist()
                 raise OrderRejected(preview["message"], preview)
 
             symbol = preview["symbol"]
@@ -1579,6 +1701,8 @@ class TradingState:
                             "price": order["price"],
                             "kind": "OPEN",
                             "realized": 0.0,
+                            "slippage": 0.0,
+                            "latency_ms": 0.0,
                             "ts": now,
                             "audit_id": audit_id,
                         }
@@ -1709,6 +1833,25 @@ class TradingState:
                         "price": fill_price,
                         "kind": "OPEN",
                         "realized": 0.0,
+                        "slippage": _round(
+                            (
+                                (fill_price - limit_price) / float(inst["pip_size"])
+                                if side == "buy"
+                                else (limit_price - fill_price) / float(inst["pip_size"])
+                            ),
+                            2,
+                        ),
+                        "latency_ms": _round(
+                            max(
+                                0.0,
+                                (
+                                    datetime.now(UTC)
+                                    - datetime.fromisoformat(str(order.get("created_at")))
+                                ).total_seconds()
+                                * 1000,
+                            ),
+                            1,
+                        ),
                         "ts": now,
                         "audit_id": audit_id,
                     }
@@ -1863,6 +2006,8 @@ class TradingState:
                             "price": view["current"],
                             "kind": "CLOSE",
                             "realized": _round(realized),
+                            "slippage": 0.0,
+                            "latency_ms": 0.0,
                             "ts": closed_at,
                             "audit_id": audit_id,
                         }
@@ -1910,6 +2055,8 @@ class TradingState:
                         "price": view["current"],
                         "kind": "PARTIAL_CLOSE",
                         "realized": _round(realized),
+                        "slippage": 0.0,
+                        "latency_ms": 0.0,
                         "ts": closed_at,
                         "audit_id": audit_id,
                     }

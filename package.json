@@ -1,7 +1,7 @@
 {
   "name": "quanttrade-console-e2e",
   "private": true,
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Vitest unit tests and Playwright e2e/performance tests for the QT Console",
   "scripts": {
     "test:js": "vitest run",

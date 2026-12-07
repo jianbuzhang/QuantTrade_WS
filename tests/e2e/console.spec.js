@@ -15,6 +15,17 @@ test.describe("控制台 UI 与可访问性", () => {
     await expect(page.locator(".card", { hasText: "启动与重连对账" })).toContainText("Schema");
   });
 
+  test("执行质量面板显示每日统计", async ({ page }) => {
+    await page.goto("/#/connectivity");
+    await waitForSnapshot(page);
+    const card = page.locator(".card", { hasText: "执行质量（今日）" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("成交率");
+    await expect(card).toContainText("拒单率");
+    await expect(card).toContainText("平均滑点");
+    await expect(card).toContainText("延迟 P50 / P95");
+  });
+
   test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));

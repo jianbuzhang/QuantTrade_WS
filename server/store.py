@@ -62,6 +62,14 @@ def _round(value: float, digits: int = 2) -> float:
     return round(float(value), digits)
 
 
+def _percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, int(round((pct / 100) * (len(ordered) - 1)))))
+    return float(ordered[index])
+
+
 def _dump(value: Any) -> str | None:
     if value is None:
         return None
@@ -242,6 +250,8 @@ class StateStore:
                 "price REAL, "
                 "kind TEXT, "
                 "realized REAL, "
+                "slippage REAL, "
+                "latency_ms REAL, "
                 "ts TEXT, "
                 "audit_id TEXT)"
             )
@@ -297,9 +307,30 @@ class StateStore:
                 "CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id)"
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_fills_order ON trade_fills(order_id)")
+            fill_columns = {row[1] for row in conn.execute("PRAGMA table_info(trade_fills)")}
+            if "slippage" not in fill_columns:
+                conn.execute("ALTER TABLE trade_fills ADD COLUMN slippage REAL")
+            if "latency_ms" not in fill_columns:
+                conn.execute("ALTER TABLE trade_fills ADD COLUMN latency_ms REAL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_fills_ts ON trade_fills(ts DESC)")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_positions_status ON trade_positions(status)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS execution_daily ("
+                "date TEXT PRIMARY KEY, "
+                "orders_submitted INTEGER NOT NULL, "
+                "orders_filled INTEGER NOT NULL, "
+                "orders_rejected INTEGER NOT NULL, "
+                "fills INTEGER NOT NULL, "
+                "filled_qty REAL NOT NULL, "
+                "avg_slippage_pips REAL NOT NULL, "
+                "p50_latency_ms REAL NOT NULL, "
+                "p95_latency_ms REAL NOT NULL, "
+                "reject_rate_pct REAL NOT NULL, "
+                "fill_rate_pct REAL NOT NULL, "
+                "alerts INTEGER NOT NULL, "
+                "updated_at TEXT NOT NULL)"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_approvals_status ON approval_requests(status)"
@@ -734,8 +765,9 @@ class StateStore:
         with self.lock, self._connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO trade_fills "
-                "(id, order_id, position_id, symbol, side, qty, price, kind, realized, ts, audit_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(id, order_id, position_id, symbol, side, qty, price, kind, realized, "
+                "slippage, latency_ms, ts, audit_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     row.get("id"),
                     row.get("order_id"),
@@ -746,6 +778,8 @@ class StateStore:
                     row.get("price"),
                     row.get("kind"),
                     row.get("realized"),
+                    row.get("slippage"),
+                    row.get("latency_ms"),
                     row.get("ts") or _now(),
                     row.get("audit_id"),
                 ),
@@ -1229,6 +1263,114 @@ class StateStore:
                 ),
             )
         return self.get_approval(approval_id)
+
+    # ------------------------------------------------------------- execution quality
+    def get_execution_daily(self, day: str) -> dict[str, Any] | None:
+        with self.lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT date, orders_submitted, orders_filled, orders_rejected, fills, "
+                "filled_qty, avg_slippage_pips, p50_latency_ms, p95_latency_ms, "
+                "reject_rate_pct, fill_rate_pct, alerts, updated_at FROM execution_daily "
+                "WHERE date = ?",
+                (day,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "date": row[0],
+            "orders_submitted": int(row[1]),
+            "orders_filled": int(row[2]),
+            "orders_rejected": int(row[3]),
+            "fills": int(row[4]),
+            "filled_qty": _round(row[5], 4),
+            "avg_slippage_pips": _round(row[6], 3),
+            "p50_latency_ms": _round(row[7], 1),
+            "p95_latency_ms": _round(row[8], 1),
+            "reject_rate_pct": _round(row[9], 2),
+            "fill_rate_pct": _round(row[10], 2),
+            "alerts": int(row[11]),
+            "updated_at": row[12],
+        }
+
+    def upsert_execution_daily(self, entry: dict[str, Any]) -> dict[str, Any]:
+        with self.lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO execution_daily (date, orders_submitted, orders_filled, "
+                "orders_rejected, fills, filled_qty, avg_slippage_pips, p50_latency_ms, "
+                "p95_latency_ms, reject_rate_pct, fill_rate_pct, alerts, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(date) DO UPDATE SET orders_submitted = excluded.orders_submitted, "
+                "orders_filled = excluded.orders_filled, orders_rejected = excluded.orders_rejected, "
+                "fills = excluded.fills, filled_qty = excluded.filled_qty, "
+                "avg_slippage_pips = excluded.avg_slippage_pips, "
+                "p50_latency_ms = excluded.p50_latency_ms, p95_latency_ms = excluded.p95_latency_ms, "
+                "reject_rate_pct = excluded.reject_rate_pct, fill_rate_pct = excluded.fill_rate_pct, "
+                "alerts = excluded.alerts, updated_at = excluded.updated_at",
+                (
+                    entry["date"],
+                    int(entry["orders_submitted"]),
+                    int(entry["orders_filled"]),
+                    int(entry["orders_rejected"]),
+                    int(entry["fills"]),
+                    float(entry["filled_qty"]),
+                    float(entry["avg_slippage_pips"]),
+                    float(entry["p50_latency_ms"]),
+                    float(entry["p95_latency_ms"]),
+                    float(entry["reject_rate_pct"]),
+                    float(entry["fill_rate_pct"]),
+                    int(entry.get("alerts", 0)),
+                    _now(),
+                ),
+            )
+        return self.get_execution_daily(entry["date"]) or entry
+
+    def aggregate_execution(self, day: str) -> dict[str, Any]:
+        with self.lock, self._connect() as conn:
+            order_row = conn.execute(
+                "SELECT COUNT(*), "
+                "COALESCE(SUM(CASE WHEN status = 'FILLED' THEN 1 ELSE 0 END), 0), "
+                "COALESCE(SUM(qty), 0), COALESCE(SUM(filled_qty), 0) "
+                "FROM trade_orders WHERE substr(created_at, 1, 10) = ?",
+                (day,),
+            ).fetchone()
+            fill_rows = conn.execute(
+                "SELECT slippage, latency_ms FROM trade_fills WHERE substr(ts, 1, 10) = ?",
+                (day,),
+            ).fetchall()
+            rejected = conn.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE action = 'ORDER_REJECTED' "
+                "AND substr(ts, 1, 10) = ?",
+                (day,),
+            ).fetchone()[0]
+        orders_submitted = int(order_row[0] or 0)
+        orders_filled = int(order_row[1] or 0)
+        total_qty = float(order_row[2] or 0)
+        filled_qty = float(order_row[3] or 0)
+        slippages = [abs(float(row[0])) for row in fill_rows if row[0] is not None]
+        latencies = [float(row[1]) for row in fill_rows if row[1] is not None]
+        rejected = int(rejected or 0)
+        entry = {
+            "date": day,
+            "orders_submitted": orders_submitted,
+            "orders_filled": orders_filled,
+            "orders_rejected": rejected,
+            "fills": len(fill_rows),
+            "filled_qty": _round(filled_qty, 4),
+            "avg_slippage_pips": _round(sum(slippages) / len(slippages), 3) if slippages else 0,
+            "p50_latency_ms": _round(_percentile(latencies, 50), 1),
+            "p95_latency_ms": _round(_percentile(latencies, 95), 1),
+            "reject_rate_pct": _round(
+                (
+                    rejected / (orders_submitted + rejected) * 100
+                    if orders_submitted + rejected
+                    else 0
+                ),
+                2,
+            ),
+            "fill_rate_pct": _round(filled_qty / total_qty * 100 if total_qty else 0, 2),
+            "alerts": 0,
+        }
+        return self.upsert_execution_daily(entry)
 
     # ------------------------------------------------------------- stats
     def stats(self) -> dict[str, Any]:

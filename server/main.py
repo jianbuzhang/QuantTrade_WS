@@ -369,6 +369,17 @@ def audit_detail(audit_id: str):
     return item
 
 
+# ------------------------------------------------------------------ execution quality
+@app.get("/api/v1/execution/summary", tags=["execution"])
+def execution_summary(date: str | None = Query(default=None)):
+    return STATE.execution_summary(date)
+
+
+@app.post("/api/v1/execution/recompute", tags=["execution"])
+def execution_recompute(date: str | None = Query(default=None), _: Session = Depends(require_risk)):
+    return STATE.execution_summary(date, force=True)
+
+
 # ------------------------------------------------------------------ reconciliation
 @app.get("/api/v1/reconcile", tags=["ledger"])
 def reconcile_status():

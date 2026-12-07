@@ -1,6 +1,6 @@
 [project]
 name = "quanttrade-ws"
-version = "0.20.0"
+version = "0.21.0"
 description = "FX & Gold quantitative trading system with a visual trading console (simulation only)"
 requires-python = ">=3.11"
 dependencies = [
