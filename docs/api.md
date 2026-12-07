@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.30.0）
+# QT Console BFF API（v0.31.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -547,6 +547,30 @@ UTC 交易日历，周一至周五开市。
 ### POST `/data/costs/rebuild`
 
 需要 risk；从 `configs/costs.yaml` 重建成本 Parquet。
+
+### GET `/data/cross-source?symbol=&timeframe=`
+
+跨源校验：价格偏差 max <0.1%、点差误差 max <20%、缺失时间戳。
+
+### GET `/data/ci` / POST `/data/ci/run`
+
+数据 CI：manifest 哈希、数据集质量、成本表、UTC 日历；POST 需要 risk 并归档报告。
+
+### GET `/features/spec`
+
+特征规范、参数与无前视约束。
+
+### GET `/features/overview`
+
+特征快照概览：manifest 版本、数据集数、行数、参数哈希。
+
+### GET `/features/snapshot?symbol=&timeframe=&limit=`
+
+读取特征 Parquet 快照。
+
+### POST `/features/build?symbol=&timeframe=&start=&end=`
+
+需要 risk；生成特征快照并写入 feature manifest，绑定输入数据 manifest 版本。
 
 ### GET `/reconcile`
 

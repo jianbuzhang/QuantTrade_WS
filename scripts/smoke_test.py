@@ -470,14 +470,32 @@ def main() -> int:
             "rows=" + str(data_over["rows"]),
         )
 
+        status, data_ci = call("/api/v1/data/ci")
+        assert status == 200 and data_ci["ok"] is True
+        print(
+            "25. data ci .......... checks=" + str(len(data_ci["checks"])),
+            "datasets=" + str(len(data_ci["datasets"])),
+        )
+
+        status, feature_snap = call(
+            "/api/v1/features/build?symbol=EURUSD&timeframe=M15", "POST", token=risk_token
+        )
+        assert status == 201 and feature_snap["dataset"]["rows"] > 0
+        status, feature_over = call("/api/v1/features/overview")
+        assert status == 200 and feature_over["datasets"] >= 1
+        print(
+            "26. feature snapshot .. rows=" + str(feature_snap["dataset"]["rows"]),
+            "hash=" + feature_snap["dataset"]["params_hash"][:8],
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("25. reset demo ........ 3 positions restored (risk role)")
+        print("27. reset demo ........ 3 positions restored (risk role)")
 
         status, freeze = call("/api/v1/deployment/freeze", "POST", token=risk_token)
         assert status == 201 and freeze["manifest"]["ready"] is True
         print(
-            "26. deployment freeze .",
+            "28. deployment freeze .",
             freeze["manifest"]["version"],
             "commit=" + freeze["manifest"]["git_commit"][:8],
         )

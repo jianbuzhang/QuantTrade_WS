@@ -39,6 +39,7 @@
 - E6 风控：参数目录、仓位计算、账户级熔断、新闻/点差/延迟过滤
 - Kill Switch 文件标志与风控测试收口（state.py 覆盖率 92%）
 - 数据平台：Parquet/manifest、bars API、UTC 日历、质量审计、成本入库
+- 数据/特征：跨源校验、数据 CI、无前视特征框架、技术特征、特征快照
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI
