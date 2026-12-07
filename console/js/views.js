@@ -70,6 +70,7 @@
         '<div class="alert-level ' + (a.level === "P0" ? "p0" : a.level === "P1" ? "p1" : a.level === "P2" ? "p2" : "p3") + '">' + F.esc(a.level) + "</div>" +
         '<div class="alert-body"><div class="alert-title">' + F.esc(a.title) + "</div><div class=\"alert-detail\">" + F.esc(a.detail) + "</div><div class=\"alert-time\">" + F.ts(a.ts) + (a.delivery ? ' · <span class="badge ' + (a.delivery.ok ? "ok" : "danger") + '">送达 ' + F.esc(a.delivery.delivered || 0) + "/" + F.esc((a.delivery.channels || []).length) + "</span>" : "") + (a.escalated ? ' · <span class="badge warn">已升级</span>' : "") + "</div></div>" +
         (a.acknowledged ? '<span class="muted small">已确认</span>' : '<button class="btn tiny ghost" data-action="ack-alert" data-id="' + a.id + '">确认</button>') +
+        '<button class="btn tiny ghost" data-action="alert-runbook" data-id="' + a.id + '">处置</button>' +
       "</div>").join("") + "</div>";
   }
 
@@ -831,7 +832,30 @@
       '<div class="col-6"><div class="table-wrap"><table class="table"><thead><tr><th>通道</th><th>类型</th><th>状态</th></tr></thead><tbody>' + channelRows + "</tbody></table></div></div></div>" +
       '<div class="table-wrap"><table class="table"><thead><tr><th>告警</th><th>级别</th><th>通道</th><th>送达</th><th>时间</th><th>原因</th></tr></thead><tbody>' + (deliveryRows || '<tr><td colspan="6" class="empty">暂无送达回执。</td></tr>') + "</tbody></table></div>",
       '<span class="badge ok">P0/P1/P2/P3</span>');
-    return alertCard + appCard + omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
+    const runbook = s.runbook_coverage || {
+      ok: true, levels: {}, alerts: [], runbooks: 0, fallbacks: 0, drills: 0, recent_drills: []
+    };
+    const rbAlerts = (runbook.alerts || []).slice(0, 8);
+    const rbRows = rbAlerts.map(item =>
+      "<tr><td class=\"mono small\">" + F.esc(item.alert_id) + "</td><td>" + badge(item.level, item.level === "P0" ? "danger" : item.level === "P1" ? "warn" : "muted") + "</td><td class=\"small\">" + F.esc(item.title) + "</td><td class=\"mono small\">" + F.esc(item.runbook_id || "—") + "</td><td>" + (item.covered ? badge("已覆盖", "ok") : badge("缺口", "danger")) + "</td><td>" + (item.covered ? '<button class="btn tiny ghost" data-action="runbook-drill" data-id="' + F.esc(item.runbook_id) + '">演练</button>' : "") + "</td></tr>"
+    ).join("");
+    const drillRows = (runbook.recent_drills || []).slice(0, 5).map(d =>
+      "<tr><td class=\"mono small\">" + F.esc(d.runbook_id) + "</td><td class=\"small\">" + F.esc(d.title) + "</td><td>" + F.esc(d.actor) + "</td><td class=\"small mono\">" + F.ts(d.ts) + "</td><td>" + badge(d.status, "ok") + "</td></tr>"
+    ).join("");
+    const p0 = runbook.levels && runbook.levels.P0 ? runbook.levels.P0 : { total: 0, covered: 0, coverage_pct: 100 };
+    const p1 = runbook.levels && runbook.levels.P1 ? runbook.levels.P1 : { total: 0, covered: 0, coverage_pct: 100 };
+    const runbookCard = card("Runbook 处置与演练 " + (runbook.ok ? '<span class="badge ok">P0/P1 全覆盖</span>' : '<span class="badge danger">存在缺口</span>'),
+      '<div class="storage-grid">' +
+        '<div class="storage-item"><span>P0 覆盖</span><b class="' + (p0.coverage_pct >= 100 ? "pos" : "neg") + '">' + F.esc(p0.covered) + " / " + F.esc(p0.total) + "</b></div>" +
+        '<div class="storage-item"><span>P1 覆盖</span><b class="' + (p1.coverage_pct >= 100 ? "pos" : "neg") + '">' + F.esc(p1.covered) + " / " + F.esc(p1.total) + "</b></div>" +
+        '<div class="storage-item"><span>Runbook 数</span><b>' + F.esc(runbook.runbooks || 0) + "</b></div>" +
+        '<div class="storage-item"><span>演练记录</span><b>' + F.esc(runbook.drills || 0) + "</b></div>" +
+      "</div>" +
+      '<div class="filterbar"><span class="hint">每条 P0/P1 告警必须匹配处置手册；点击告警“处置”查看步骤，risk 可记录演练。</span></div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>告警</th><th>级别</th><th>标题</th><th>Runbook</th><th>覆盖</th><th></th></tr></thead><tbody>' + (rbRows || '<tr><td colspan="6" class="empty">暂无 P0/P1 告警。</td></tr>') + "</tbody></table></div>" +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>Runbook</th><th>标题</th><th>演练人</th><th>时间</th><th>结果</th></tr></thead><tbody>' + (drillRows || '<tr><td colspan="5" class="empty">暂无演练记录。</td></tr>') + "</tbody></table></div>",
+      '<span class="badge ok">可演练</span>');
+    return runbookCard + alertCard + appCard + omsCard + ledgerCard + archiveCard + card('审计日志（' + total + '） <span class="badge ok">持久化</span> ' + integrityBadge,
         '<div class="filterbar">' +
           '<input class="input" data-filter="logs-q" placeholder="搜索订单号 / 动作 / 详情…" value="' + F.esc(f.q) + '">' +
           '<select class="input" data-filter="logs-action">' + options + "</select>" +

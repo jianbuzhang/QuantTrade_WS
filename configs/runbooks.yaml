@@ -1,0 +1,143 @@
+# Alert runbooks (T9.6).
+# match: case-insensitive keywords searched in alert title/source/action.
+# fallback: used when no specific runbook matches the alert level.
+runbooks:
+  - id: RB-P0-KILL
+    title: Kill Switch 处置
+    levels: [P0]
+    match: ["kill switch", "kill_switch"]
+    owner: risk-on-call
+    review_minutes: 10
+    steps:
+      - action: 确认 Kill Switch 已生效，策略全部停止
+        verify: snapshot.risk.kill_switch=true 且 strategies.status=stopped
+      - action: 核对持仓、挂单与最近成交，确认无残留敞口
+        verify: positions=0，ledger.verify.ok=true
+      - action: 定位触发原因（人工/风控/账户同步/对账）
+        verify: 审计中存在 KILL_SWITCH 或对应风险事件
+      - action: 修复根因并完成第二人复核后再恢复交易
+        verify: 复核记录 EXECUTED，风险检查通过
+    rollback: 保持 Kill Switch，直到根因修复并通过复核；禁止直接重启绕过
+    escalation: 5 分钟未响应升级至 risk lead；15 分钟未处置升级至值班负责人
+
+  - id: RB-P0-GENERIC
+    title: P0 通用应急处置
+    levels: [P0]
+    fallback: true
+    owner: on-call
+    review_minutes: 10
+    steps:
+      - action: 停止新增交易并确认系统状态
+        verify: 无新增订单，Kill Switch/对账状态可见
+      - action: 保存快照、审计链与结构化日志证据
+        verify: 审计链完整，日志可查询
+      - action: 按影响面通知 risk/approver
+        verify: 告警送达回执存在
+    rollback: 仅在根因消除且复核通过后恢复
+    escalation: 5 分钟升级至 risk lead，15 分钟升级至负责人
+
+  - id: RB-P1-RECONCILE
+    title: 对账差异处置
+    levels: [P1]
+    match: ["对账差异", "reconciliation"]
+    owner: risk
+    review_minutes: 30
+    steps:
+      - action: 暂停下单并查看差异清单
+        verify: reconcile_ok=false，diffs 有明细
+      - action: 比对快照、订单/成交/持仓表与审计链
+        verify: 差异项可解释或确认需重置
+      - action: 不自动补单；人工核对后执行重跑或重置
+        verify: 重新对账 ok=true，审计记录完整
+    rollback: 差异无法解释时保持暂停，升级 P0
+    escalation: 30 分钟未解决升级至 risk lead
+
+  - id: RB-P1-ACCOUNT
+    title: 账户同步偏差处置
+    levels: [P1]
+    match: ["账户同步偏差", "account_sync"]
+    owner: trading-ops
+    review_minutes: 15
+    steps:
+      - action: 查看偏差字段与经纪商持仓数
+        verify: drift_pct、equity/margin 字段可见
+      - action: 核对经纪商账户与本地账本，禁止直接下单
+        verify: 账户同步 ok=false 时预览被阻断
+      - action: 修复后手动同步并确认偏差回到 1% 内
+        verify: sync_ok=true，ACCOUNT_SYNC_RECOVERED 审计存在
+    rollback: 偏差持续时保持暂停并升级 P0
+    escalation: 15 分钟未恢复升级至 risk lead
+
+  - id: RB-P1-NFP
+    title: 新闻窗口处置
+    levels: [P1]
+    match: ["NFP", "新闻", "事件窗口"]
+    owner: trading-ops
+    review_minutes: 20
+    steps:
+      - action: 确认新闻窗口时间与受影响品种
+        verify: 告警详情与倒计时一致
+      - action: 暂停新开仓，保留止损与减仓能力
+        verify: 下单预览新闻检查为 fail
+      - action: 窗口结束后恢复并复核风险占用
+        verify: 新闻检查恢复 pass
+    rollback: 窗口延长时继续暂停
+    escalation: 20 分钟未确认升级至 risk lead
+
+  - id: RB-P1-GENERIC
+    title: P1 通用处置
+    levels: [P1]
+    fallback: true
+    owner: on-call
+    review_minutes: 30
+    steps:
+      - action: 确认告警级别、影响范围与送达回执
+        verify: 告警可见且 delivered>=1
+      - action: 检查相关风险事件、审计与结构化日志
+        verify: 可按 request_id/alert_id 检索
+      - action: 执行修复或升级，记录结论
+        verify: 告警确认，审计包含处置记录
+    rollback: 影响扩大时升级 P0
+    escalation: 30 分钟未确认升级至 risk lead
+
+  - id: RB-P2-EXEC
+    title: 执行质量异常处置
+    levels: [P2]
+    match: ["执行质量异常", "execution_quality"]
+    owner: trading-ops
+    review_minutes: 60
+    steps:
+      - action: 查看拒单率、P95 延迟、滑点与成交率
+        verify: 执行质量卡片与告警指标一致
+      - action: 检查网关心跳、点差与成交回报
+        verify: 通讯页指标无持续异常
+      - action: 必要时降低频率/暂停策略并复盘
+        verify: 指标回到阈值内
+    rollback: 异常持续升级 P1
+    escalation: 60 分钟未改善升级 P1
+
+  - id: RB-P2-GENERIC
+    title: P2 通用处置
+    levels: [P2]
+    fallback: true
+    owner: trading-ops
+    review_minutes: 60
+    steps:
+      - action: 查看告警详情与相关指标
+        verify: 告警可复现/可解释
+      - action: 记录处置结论并确认告警
+        verify: ALERT_ACK 审计存在
+    rollback: 影响扩大时升级 P1
+    escalation: 60 分钟未确认升级 P1
+
+  - id: RB-P3-GENERIC
+    title: P3 通用处置
+    levels: [P3]
+    fallback: true
+    owner: trading-ops
+    review_minutes: 120
+    steps:
+      - action: 记录观察项，评估是否需要调整参数
+        verify: 告警详情与策略状态一致
+    rollback: 升级为更高风险时转 P1/P2 Runbook
+    escalation: 不强制升级

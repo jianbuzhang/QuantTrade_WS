@@ -876,6 +876,37 @@ def alert_test(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/runbooks", tags=["console"])
+def runbooks():
+    """Runbook list, P0/P1 coverage and recent drills."""
+    return STATE.runbook_overview()
+
+
+@app.get("/api/v1/runbooks/coverage", tags=["console"])
+def runbooks_coverage():
+    return STATE.runbook_coverage()
+
+
+@app.post("/api/v1/runbooks/{runbook_id}/drill", tags=["console"], status_code=201)
+def runbook_drill(
+    runbook_id: str,
+    notes: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    try:
+        return STATE.runbook_drill(runbook_id, notes or "", session.username)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/alerts/{alert_id}/runbook", tags=["console"])
+def alert_runbook(alert_id: str):
+    try:
+        return STATE.alert_runbook(alert_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.post("/api/v1/alerts/{alert_id}/ack", tags=["console"])
 def acknowledge_alert(alert_id: str, _: Session = Depends(get_session)):
     try:

@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.24.0）
+# QT Console BFF API（v0.25.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -157,7 +157,7 @@ Header 带 token，返回当前会话。
 {
   "status": "ok",
   "app": "QT Console BFF",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "mode": "SIM",
   "uptime_s": 120,
   "kill_switch": false
@@ -387,6 +387,35 @@ OMS 回放覆盖率。按订单返回事件、成交、持仓、审计计数与�
 ### POST `/alerts/test?level=P1`
 
 需要 risk 角色 + 交易解锁；发送测试告警并返回告警与送达回执。未配置 Webhook 时明确返回 `skipped`。
+
+### GET `/runbooks`
+
+Runbook 列表、P0/P1 覆盖与最近演练：
+
+```json
+{
+  "items": [
+    {"id": "RB-P0-KILL", "title": "Kill Switch 处置", "levels": ["P0"], "owner": "risk-on-call"}
+  ],
+  "coverage": {
+    "ok": true,
+    "levels": {"P0": {"covered": 1, "total": 1, "coverage_pct": 100.0}},
+    "drills": 2
+  }
+}
+```
+
+### GET `/runbooks/coverage`
+
+仅返回 P0/P1/P2/P3 覆盖、缺口告警与演练统计。
+
+### GET `/alerts/{alert_id}/runbook`
+
+按告警标题/来源匹配具体 Runbook，找不到时返回该级别兜底手册。
+
+### POST `/runbooks/{runbook_id}/drill?notes=...`
+
+需要 risk 角色 + 交易解锁；记录演练并写 `RUNBOOK_DRILL` 审计。
 
 ### GET `/reconcile`
 

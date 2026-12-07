@@ -79,7 +79,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.24.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.25.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -318,6 +318,53 @@
       await loadSnapshot();
     } catch (e) {
       QT.ui.toast("测试告警失败：" + e.message, "error");
+    }
+  }
+
+  async function showAlertRunbook(alertId) {
+    if (!alertId) return;
+    let res;
+    try {
+      res = await QTApi.alertRunbook(alertId);
+    } catch (e) {
+      QT.ui.toast("Runbook 加载失败：" + e.message, "error");
+      return;
+    }
+    const alert = res.alert || {};
+    const runbook = res.runbook;
+    if (!runbook) {
+      QT.ui.toast("该告警暂无匹配 Runbook", "warn");
+      return;
+    }
+    const steps = (runbook.steps || []).map((step, index) =>
+      '<div class="check-row pass"><span class="check-icon">' + (index + 1) + "</span><span><b>" + F.esc(step.action) + "</b><br><span class=\"small muted\">验证：" + F.esc(step.verify) + "</span></span></div>"
+    ).join("");
+    QT.ui.modal({
+      title: "Runbook 处置 · " + F.esc(alert.title || alertId),
+      body:
+        '<div class="confirm-grid">' +
+          '<div><span>告警级别</span><b>' + F.esc(alert.level || "—") + "</b></div>" +
+          '<div><span>Runbook</span><b class="mono">' + F.esc(runbook.id) + "</b></div>" +
+          '<div><span>负责人</span><b>' + F.esc(runbook.owner || "—") + "</b></div>" +
+          '<div><span>复核时限</span><b>' + F.esc(runbook.review_minutes || "—") + " 分钟</b></div>" +
+        "</div>" +
+        '<div class="hint">' + F.esc(runbook.title) + "</div>" +
+        steps +
+        '<label class="modal-label">回滚策略</label><div class="small">' + F.esc(runbook.rollback || "—") + "</div>" +
+        '<label class="modal-label" style="margin-top:10px">升级策略</label><div class="small">' + F.esc(runbook.escalation || "—") + "</div>" +
+        '<div class="security-actions"><button class="btn tiny ghost" data-action="runbook-drill" data-id="' + F.esc(runbook.id) + '" ' + (QT.auth.canRisk() ? "" : "disabled") + '>记录演练</button></div>',
+      confirmText: "关闭",
+      onConfirm: async () => {}
+    });
+  }
+
+  async function drillRunbook(runbookId) {
+    try {
+      const res = await QTApi.drillRunbook(runbookId);
+      QT.ui.toast("Runbook 演练已记录：" + res.drill.title, "success");
+      await loadSnapshot();
+    } catch (e) {
+      QT.ui.toast("Runbook 演练失败：" + e.message, "error");
     }
   }
 
@@ -1407,6 +1454,8 @@
       if (action === "ledger-verify") { verifyLedger(); return; }
       if (action === "account-sync") { syncAccount(); return; }
       if (action === "alert-test") { sendTestAlert(); return; }
+      if (action === "alert-runbook") { showAlertRunbook(el.getAttribute("data-id")); return; }
+      if (action === "runbook-drill") { QT.ui.closeModal(); drillRunbook(el.getAttribute("data-id")); return; }
       if (action === "app-logs-refresh") { loadAppLogs(true); return; }
       if (action === "app-logs-prev") {
         const l = QT.state.appLogs;

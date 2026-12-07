@@ -85,6 +85,8 @@ ALERTS_UNACK = Gauge("qt_alerts_unacknowledged", "Unacknowledged alerts.")
 ALERT_DELIVERIES = Gauge("qt_alert_deliveries_total", "Alert delivery receipts.")
 ALERT_FAILURES = Gauge("qt_alert_delivery_failures_total", "Failed alert deliveries.")
 ALERT_ESCALATIONS = Gauge("qt_alert_escalations_total", "Escalated alert deliveries.")
+RUNBOOK_COVERAGE = Gauge("qt_runbook_coverage_pct", "Active P0/P1 alerts with a matched runbook.")
+RUNBOOK_DRILLS = Gauge("qt_runbook_drills_total", "Recorded runbook drills.")
 
 
 def _num(value: Any, default: float = 0.0) -> float:
@@ -112,6 +114,7 @@ def metrics_payload(hub: object | None = None, state: Any | None = None) -> tupl
         audit = snapshot.get("audit", {})
         reconcile = snapshot.get("reconcile", {})
         alerts = snapshot.get("alerts", {})
+        runbooks = snapshot.get("runbooks", {})
 
         BUILD_INFO.labels(version=APP_VERSION, env="SIM").set(1)
         ACCOUNT_BALANCE.set(_num(account.get("balance")))
@@ -160,5 +163,10 @@ def metrics_payload(hub: object | None = None, state: Any | None = None) -> tupl
         ALERT_DELIVERIES.set(_num(alerts.get("deliveries")))
         ALERT_FAILURES.set(_num(alerts.get("failures")))
         ALERT_ESCALATIONS.set(_num(alerts.get("escalations")))
+
+        p0 = _num(runbooks.get("levels", {}).get("P0", {}).get("coverage_pct"), 100)
+        p1 = _num(runbooks.get("levels", {}).get("P1", {}).get("coverage_pct"), 100)
+        RUNBOOK_COVERAGE.set(min(p0, p1))
+        RUNBOOK_DRILLS.set(_num(runbooks.get("drills")))
 
     return generate_latest(), CONTENT_TYPE_LATEST

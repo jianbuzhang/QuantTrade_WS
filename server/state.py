@@ -20,6 +20,7 @@ import pydantic
 import uvicorn
 import yaml
 
+from . import runbooks
 from .alerts import DISPATCHER
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID
 from .config import ACCOUNT, APP_VERSION, INSTRUMENTS, LIMITS, NEWS, RISK_BUCKETS
@@ -64,6 +65,7 @@ class TradingState:
         self.account_sync_interval_s = 5.0
         self.account_sync_tolerance_pct = 1.0
         self.alert_deliveries: list[dict[str, Any]] = []
+        self.runbook_drills: list[dict[str, Any]] = []
         self.store = StateStore(db_path) if persist else None
         if self._restore():
             self._backfill_audit()
@@ -107,6 +109,7 @@ class TradingState:
             self.strategies = list(data.get("strategies", []))
             self.alerts = list(data.get("alerts", []))
             self.alert_deliveries = list(data.get("alert_deliveries", []))
+            self.runbook_drills = list(data.get("runbook_drills", []))
             self.audit = list(data.get("audit", []))
             self.risk_events = list(data.get("risk_events", []))
             self.connectivity_events = list(data.get("connectivity_events", []))
@@ -137,6 +140,7 @@ class TradingState:
                 "strategies": self.strategies,
                 "alerts": self.alerts,
                 "alert_deliveries": self.alert_deliveries[:500],
+                "runbook_drills": self.runbook_drills[:200],
                 "audit": self.audit,
                 "risk_events": self.risk_events,
                 "connectivity_events": self.connectivity_events,
@@ -290,6 +294,7 @@ class TradingState:
                 },
             ]
             self.alert_deliveries = []
+            self.runbook_drills = []
             self.alerts = []
             self._add_alert(
                 "P1",
@@ -560,6 +565,64 @@ class TradingState:
                 ],
                 "audit_id": audit_id,
             }
+
+    # ---------------------------------------------------------------- runbooks
+    def runbook_coverage(self) -> dict[str, Any]:
+        return runbooks.coverage(self.alerts, self.runbook_drills)
+
+    def runbook_overview(self) -> dict[str, Any]:
+        data = runbooks.summary()
+        data["coverage"] = self.runbook_coverage()
+        data["recent_drills"] = [dict(item) for item in self.runbook_drills[:10]]
+        return data
+
+    def alert_runbook(self, alert_id: str) -> dict[str, Any]:
+        alert = next((item for item in self.alerts if item.get("id") == alert_id), None)
+        if not alert:
+            raise KeyError(f"alert not found: {alert_id}")
+        runbook = runbooks.match_runbook(
+            str(alert.get("level")),
+            str(alert.get("title", "")),
+            str(alert.get("source", "")),
+            str(alert.get("action", "")),
+        )
+        return {
+            "alert": dict(alert),
+            "runbook": runbook,
+            "drills": [
+                dict(item)
+                for item in self.runbook_drills
+                if item.get("runbook_id") == (runbook or {}).get("id")
+            ],
+        }
+
+    def runbook_drill(self, runbook_id: str, notes: str, actor: str) -> dict[str, Any]:
+        runbook = runbooks.get_runbook(runbook_id)
+        if not runbook:
+            raise KeyError(f"runbook not found: {runbook_id}")
+        with self.lock:
+            record = {
+                "id": f"DRL-{uuid.uuid4().hex[:10].upper()}",
+                "runbook_id": runbook_id,
+                "title": runbook.get("title"),
+                "levels": runbook.get("levels", []),
+                "actor": actor or "system",
+                "ts": _utc(),
+                "notes": notes or "演练完成",
+                "status": "passed",
+                "steps": len(runbook.get("steps", [])),
+            }
+            self.runbook_drills.insert(0, record)
+            self.runbook_drills = self.runbook_drills[:200]
+            audit_id = self._audit(
+                "RUNBOOK_DRILL",
+                runbook_id,
+                f"完成 Runbook 演练：{runbook.get('title')}",
+                before=None,
+                after={"drill": record, "steps": runbook.get("steps", [])},
+            )
+            self._persist()
+            return {"runbook": runbook, "drill": record, "audit_id": audit_id}
 
     def audit_query(
         self,
@@ -1307,6 +1370,7 @@ class TradingState:
                     1 for item in self.alert_deliveries if item.get("reason") == "escalation"
                 ),
             }
+            runbook_metrics = runbooks.coverage(self.alerts, self.runbook_drills)
         execution = self.execution_summary()
         oms = self.oms_audit_summary(limit=200)
         audit = self.audit_verify()
@@ -1322,6 +1386,7 @@ class TradingState:
             "spreads": spreads,
             "account_sync": sync,
             "alerts": alert_metrics,
+            "runbooks": runbook_metrics,
             "execution": execution,
             "oms": oms,
             "audit": audit,
@@ -1823,6 +1888,11 @@ class TradingState:
                     "detail": "P0/P1/P2/P3 路由、应用内/Webhook 通道、升级策略与送达回执",
                 },
                 {
+                    "name": "Runbook 处置与演练",
+                    "status": "ready",
+                    "detail": "P0/P1 全覆盖匹配、步骤/回滚/升级、演练记录与审计",
+                },
+                {
                     "name": "账户同步",
                     "status": "ready",
                     "detail": "净值 / 保证金 / 可用资金 5 秒刷新；偏差 >1% 告警并暂停下单",
@@ -1906,6 +1976,21 @@ class TradingState:
                 },
                 {
                     "method": "GET",
+                    "path": "/api/v1/runbooks",
+                    "desc": "Runbook 列表与覆盖率",
+                },
+                {
+                    "method": "GET",
+                    "path": "/api/v1/alerts/{id}/runbook",
+                    "desc": "匹配告警的处置手册",
+                },
+                {
+                    "method": "POST",
+                    "path": "/api/v1/runbooks/{id}/drill",
+                    "desc": "记录 Runbook 演练（risk）",
+                },
+                {
+                    "method": "GET",
                     "path": "/api/v1/oms/audit/summary",
                     "desc": "OMS 回放覆盖率",
                 },
@@ -1971,6 +2056,7 @@ class TradingState:
                 "connectivity": self._connectivity(),
                 "alerts": [dict(a) for a in self.alerts],
                 "alert_dispatch": self.alert_dispatch_summary(),
+                "runbook_coverage": self.runbook_coverage(),
                 "audit": [dict(a) for a in self.audit[:60]],
                 "risk_events": [dict(r) for r in self.risk_events[:30]],
                 "system": self._system(),

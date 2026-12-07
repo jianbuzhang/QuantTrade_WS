@@ -391,9 +391,21 @@ def main() -> int:
             "skipped=" + str(alert_test["alert"]["delivery"]["skipped"]),
         )
 
+        status, rb_cov = call("/api/v1/runbooks/coverage")
+        assert status == 200 and rb_cov["ok"] is True
+        status, drill = call(
+            "/api/v1/runbooks/RB-P1-GENERIC/drill?notes=smoke", "POST", token=risk_token
+        )
+        assert status == 201 and drill["drill"]["status"] == "passed"
+        print(
+            "18. runbook drill ....",
+            drill["drill"]["runbook_id"],
+            "steps=" + str(drill["drill"]["steps"]),
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("18. reset demo ........ 3 positions restored (risk role)")
+        print("19. reset demo ........ 3 positions restored (risk role)")
 
         print("\nSMOKE TEST PASSED")
         return 0

@@ -197,7 +197,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.24.0", env: "SIM",
+      app: "QT Console", version: "0.25.0", env: "SIM",
       storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
@@ -209,7 +209,7 @@
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
         { name: "Realtime Hub", role: "WS / SSE 增量推送", version: "0.8", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.24.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.25.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -262,12 +262,13 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.24.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.25.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, account_sync: accountSyncView(acc), quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),
       alerts: deep(state.alerts), audit: deep(state.audit.slice(0, 60)),
       alert_dispatch: alertDispatch(),
+      runbook_coverage: runbookCoverage(),
       risk_events: deep(state.riskEvents.slice(0, 30)),
       system: system(), equity_curve: equityCurve(acc.equity)
     };
@@ -509,7 +510,7 @@
     const q = String(params.q || "").toLowerCase();
     const rows = state.audit.map(a => ({
       id: "LOG-" + a.id, ts: a.ts, level: "info", event: "audit", message: a.detail,
-      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.24.0",
+      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.25.0",
       actor: a.actor, request_id: a.request_id, action: a.action, entity: a.entity,
       path: "/api/v1/audit", ip: null
     })).filter(item =>
@@ -522,7 +523,7 @@
 
   function logsSchema() {
     return {
-      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.24.0", path: "offline-mock",
+      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.25.0", path: "offline-mock",
       fields: { ts: "时间", level: "级别", event: "事件", message: "消息", request_id: "请求 ID", actor: "操作者" },
       levels: ["debug", "info", "warn", "error"],
       redacted_keys: ["password", "token", "secret", "authorization"],
@@ -559,6 +560,57 @@
     state.alertDeliveries = state.alertDeliveries || [];
     state.alertDeliveries.unshift({ id: "DLV-" + state.seq, alert_id: alert.id, level: level, title: alert.title, channel: "console", reason: "initial", status: "delivered", ts: nowIso(), latency_ms: 0 });
     return { alert: deep(alert), deliveries: deep(state.alertDeliveries.slice(0, 1)), audit_id: audit("ALERT_TEST", alert.id, "发送 " + level + " 测试告警") };
+  }
+
+  function runbookList() {
+    return [
+      { id: "RB-P0-KILL", title: "Kill Switch 处置", levels: ["P0"], match: ["kill switch"], owner: "risk-on-call", review_minutes: 10, steps: [{ action: "确认 Kill Switch 生效", verify: "kill_switch=true" }, { action: "核对持仓与账本", verify: "positions=0" }] },
+      { id: "RB-P0-GENERIC", title: "P0 通用应急处置", levels: ["P0"], fallback: true, owner: "on-call", review_minutes: 10, steps: [{ action: "停止新增交易", verify: "无新增订单" }] },
+      { id: "RB-P1-ACCOUNT", title: "账户同步偏差处置", levels: ["P1"], match: ["账户同步偏差"], owner: "trading-ops", review_minutes: 15, steps: [{ action: "查看偏差字段", verify: "drift 可见" }, { action: "修复后手动同步", verify: "sync_ok=true" }] },
+      { id: "RB-P1-GENERIC", title: "P1 通用处置", levels: ["P1"], fallback: true, owner: "on-call", review_minutes: 30, steps: [{ action: "确认告警与影响范围", verify: "告警可见" }] },
+      { id: "RB-P2-GENERIC", title: "P2 通用处置", levels: ["P2"], fallback: true, owner: "trading-ops", review_minutes: 60, steps: [{ action: "查看指标并确认告警", verify: "ALERT_ACK" }] },
+      { id: "RB-P3-GENERIC", title: "P3 通用处置", levels: ["P3"], fallback: true, owner: "trading-ops", review_minutes: 120, steps: [{ action: "记录观察项", verify: "告警详情" }] }
+    ];
+  }
+
+  function mockRunbook(alert) {
+    const list = runbookList();
+    const text = String(alert.title || "").toLowerCase();
+    return list.find(r => !r.fallback && r.levels.indexOf(alert.level) >= 0 && (r.match || []).some(k => text.indexOf(k) >= 0)) ||
+      list.find(r => r.fallback && r.levels.indexOf(alert.level) >= 0) || null;
+  }
+
+  function runbookCoverage() {
+    const levels = { P0: { total: 0, covered: 0, coverage_pct: 100 }, P1: { total: 0, covered: 0, coverage_pct: 100 }, P2: { total: 0, covered: 0, coverage_pct: 100 }, P3: { total: 0, covered: 0, coverage_pct: 100 } };
+    const details = [];
+    state.alerts.forEach(a => {
+      const stat = levels[a.level] || levels.P3;
+      stat.total += 1;
+      const rb = mockRunbook(a);
+      if (rb) stat.covered += 1;
+      details.push({ alert_id: a.id, level: a.level, title: a.title, runbook_id: rb ? rb.id : null, covered: !!rb });
+    });
+    Object.keys(levels).forEach(k => { levels[k].coverage_pct = levels[k].total ? round(levels[k].covered / levels[k].total * 100, 2) : 100; });
+    return { ok: levels.P0.coverage_pct >= 100 && levels.P1.coverage_pct >= 100, levels, alerts: details, runbooks: runbookList().length, drills: 0, recent_drills: [] };
+  }
+
+  function runbooks() {
+    return { items: runbookList(), levels: ["P0", "P1", "P2", "P3"], fallbacks: ["RB-P0-GENERIC", "RB-P1-GENERIC", "RB-P2-GENERIC", "RB-P3-GENERIC"], coverage: runbookCoverage(), recent_drills: [] };
+  }
+
+  function alertRunbook(id) {
+    const alert = state.alerts.find(a => a.id === id);
+    if (!alert) throw new Error("alert not found");
+    return { alert: deep(alert), runbook: mockRunbook(alert), drills: [] };
+  }
+
+  function drillRunbook(id) {
+    const rb = runbookList().find(r => r.id === id);
+    if (!rb) throw new Error("runbook not found");
+    const drill = { id: "DRL-" + (++state.seq), runbook_id: id, title: rb.title, levels: rb.levels, actor: "offline", ts: nowIso(), notes: "离线演练", status: "passed", steps: rb.steps.length };
+    state.runbookDrills = state.runbookDrills || [];
+    state.runbookDrills.unshift(drill);
+    return { runbook: rb, drill: drill, audit_id: audit("RUNBOOK_DRILL", id, "完成 Runbook 演练：" + rb.title) };
   }
 
   function auditQuery(params) {
@@ -608,7 +660,7 @@
     INST, SYMBOLS, LIMITS, state, reset, snapshot, preview, place, cancelOrder,
     closePosition, modifyOrder, flattenAll, strategyAction, killSwitch, ackAlert, candles, auditQuery,
     orderReplay, omsAuditSummary, accountSync, accountSyncNow, logs, logsSchema,
-    alertDispatch, testAlert,
+    alertDispatch, testAlert, runbooks, runbookCoverage, alertRunbook, drillRunbook,
     resetDemo() { reset(); return snapshot(); }
   };
   reset();

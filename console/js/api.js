@@ -194,6 +194,22 @@
       () => request("/alerts/test?level=" + encodeURIComponent(level || "P1"), { method: "POST" }),
       () => QTMock.testAlert(level || "P1")
     ),
+    runbooks: () => withFallback(
+      () => request("/runbooks"),
+      () => QTMock.runbooks()
+    ),
+    runbookCoverage: () => withFallback(
+      () => request("/runbooks/coverage"),
+      () => QTMock.runbookCoverage()
+    ),
+    alertRunbook: (id) => withFallback(
+      () => request("/alerts/" + encodeURIComponent(id) + "/runbook"),
+      () => QTMock.alertRunbook(id)
+    ),
+    drillRunbook: (id) => withFallback(
+      () => request("/runbooks/" + encodeURIComponent(id) + "/drill", { method: "POST" }),
+      () => QTMock.drillRunbook(id)
+    ),
     auditArchives: () => withFallback(
       () => request("/audit/archives"),
       () => ({ items: [] })

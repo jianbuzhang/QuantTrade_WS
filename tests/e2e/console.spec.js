@@ -87,6 +87,20 @@ test.describe("控制台 UI 与可访问性", () => {
     await expect(card.locator('[data-action="alert-test"]')).toBeVisible();
   });
 
+  test("日志页显示 Runbook 覆盖与处置", async ({ page }) => {
+    await page.goto("/#/logs");
+    await waitForSnapshot(page);
+    const card = page.locator(".card", { hasText: "Runbook 处置与演练" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("P0 覆盖");
+    await expect(card).toContainText("P1 覆盖");
+    await page.locator('[data-action="alert-runbook"]').first().click();
+    await expect(page.locator(".modal-head h3")).toContainText("Runbook 处置");
+    await expect(page.locator(".modal-body")).toContainText("回滚策略");
+    await expect(page.locator(".modal-body")).toContainText("升级策略");
+    await page.keyboard.press("Escape");
+  });
+
   test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));

@@ -396,15 +396,16 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">28</b> 已实现</span>
+    <span><b id="implDone">29</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">93</b> 待开发</span>
+    <span><b id="implTodo">92</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.24.0 · Iteration 24）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.25.0 · Iteration 25）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
+    <b>T9.6 Runbook</b>（P0/P1 覆盖 / 处置步骤 / 回滚 / 升级 / 演练记录）、
     <b>T9.4 告警分级</b>（P0/P1/P2/P3 路由 / 送达回执 / 升级策略 / 测试告警）、
     <b>T7.6 账户/保证金同步</b>（5 秒刷新 / 1% 偏差告警 / 暂停下单）、
     <b>T9.1 日志规范</b>（JSONL / 字段字典 / 脱敏 / Loki）、
@@ -731,7 +732,7 @@ const EPICS = [
       {id:"T9.3",title:"Grafana 看板",desc:"交易、风险、执行质量三块看板。",acc:"一屏看清状态；阈值可视化。",dep:"T9.2",est:3,p:"P1"},
       {id:"T9.4",title:"告警分级",desc:"P0/P1/P2/P3 通道路由、送达回执与升级策略。",acc:"测试告警 1 分钟内送达。",dep:"T9.2",est:1,p:"P0",impl:"done"},
       {id:"T9.5",title:"日报与对账",desc:"每日 PnL、成交、持仓、成本。",acc:"自动发送；三方对账一致。",dep:"T9.4",est:2,p:"P0"},
-      {id:"T9.6",title:"Runbook",desc:"每个告警对应处置步骤。",acc:"P0/P1 全覆盖；演练可用。",dep:"T9.4",est:2,p:"P0"},
+      {id:"T9.6",title:"Runbook",desc:"每个告警对应处置步骤；覆盖检查与演练记录。",acc:"P0/P1 全覆盖；演练可用。",dep:"T9.4",est:2,p:"P0",impl:"done"},
       {id:"T9.7",title:"状态快照与恢复",desc:"持仓、挂单、策略状态定期持久化。",acc:"重启后 5 分钟内恢复。",dep:"T7.5",est:2,p:"P0"},
       {id:"T9.8",title:"灾备演练",desc:"杀进程、断网、磁盘满、终端崩溃。",acc:"全部按 Runbook 恢复；记录改进项。",dep:"T9.7",est:2,p:"P0"}
     ]
