@@ -320,6 +320,81 @@ def cv_leakage_compare(
     }
 
 
+def parameter_sensitivity(
+    frame: pd.DataFrame,
+    base_fast: int = 20,
+    base_slow: int = 50,
+    neighborhood: float = 0.2,
+    initial_equity: float = 100_000.0,
+) -> dict[str, Any]:
+    from .strategy import EmaCrossStrategy
+
+    fast_values = sorted(
+        {
+            max(2, int(round(base_fast * (1 - neighborhood)))),
+            base_fast,
+            max(2, int(round(base_fast * (1 + neighborhood)))),
+        }
+    )
+    slow_values = sorted(
+        {
+            max(3, int(round(base_slow * (1 - neighborhood)))),
+            base_slow,
+            max(3, int(round(base_slow * (1 + neighborhood)))),
+        }
+    )
+    cells: list[dict[str, Any]] = []
+    for fast in fast_values:
+        for slow in slow_values:
+            if fast >= slow:
+                continue
+            report = run_frame_strategy(
+                frame,
+                EmaCrossStrategy(fast=fast, slow=slow, qty=0.1),
+                initial_equity,
+            )
+            cells.append(
+                {
+                    "fast": fast,
+                    "slow": slow,
+                    "total_return_pct": report["metrics"]["total_return_pct"],
+                    "sharpe": report["metrics"]["sharpe"],
+                    "max_drawdown_pct": report["metrics"]["max_drawdown_pct"],
+                }
+            )
+    if not cells:
+        raise ValueError("参数网格为空")
+    best = max(cells, key=lambda item: item["total_return_pct"])
+    threshold = best["total_return_pct"] - abs(best["total_return_pct"]) * 0.2
+    stable = [item for item in cells if item["total_return_pct"] >= threshold]
+    heatmap = [
+        [
+            next(
+                (
+                    item["total_return_pct"]
+                    for item in cells
+                    if item["fast"] == fast and item["slow"] == slow
+                ),
+                None,
+            )
+            for slow in slow_values
+        ]
+        for fast in fast_values
+    ]
+    return {
+        "ok": True,
+        "fast_values": fast_values,
+        "slow_values": slow_values,
+        "cells": cells,
+        "heatmap": heatmap,
+        "best": best,
+        "stable_cells": len(stable),
+        "stable_pct": round(len(stable) / len(cells) * 100, 2),
+        "is_stable": len(stable) >= 3,
+        "neighborhood": neighborhood,
+    }
+
+
 def walk_forward(
     frame: pd.DataFrame,
     fast_grid: tuple[int, ...] = (10, 20),

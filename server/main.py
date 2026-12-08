@@ -1276,6 +1276,20 @@ def validation_cv(
     return validation_platform.cv_leakage_compare(n_samples, n_splits, purge, embargo)
 
 
+@app.get("/api/v1/validation/sensitivity", tags=["validation"])
+def validation_sensitivity(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="H1"),
+    fast: int = Query(default=20, ge=2, le=200),
+    slow: int = Query(default=50, ge=3, le=500),
+):
+    try:
+        frame = data_platform.load_frame(symbol, timeframe)
+        return validation_platform.parameter_sensitivity(frame, fast, slow)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.post("/api/v1/data/costs/rebuild", tags=["data"], status_code=201)
 def data_costs_rebuild(session: Session = Depends(require_risk)):
     entry = data_platform.write_cost_table()

@@ -14,6 +14,7 @@ from server.validation import (
     isomorphism_check,
     log_oos_access,
     oos_access_log,
+    parameter_sensitivity,
     purged_kfold_indices,
     split_is_oos,
     walk_forward,
@@ -87,6 +88,20 @@ def test_purged_kfold_and_leakage_comparison() -> None:
     assert comparison["overlap"] == 0
     assert comparison["leakage_free"] is True
     assert comparison["purged_train_size"] < comparison["naive_train_size"]
+
+
+def test_parameter_sensitivity_matrix_and_plateau() -> None:
+    frame = bars(600)
+    result = parameter_sensitivity(frame, base_fast=10, base_slow=30, neighborhood=0.2)
+    assert len(result["fast_values"]) >= 2
+    assert len(result["slow_values"]) >= 2
+    assert len(result["cells"]) == len(result["fast_values"]) * len(result["slow_values"])
+    assert result["heatmap"]
+    assert result["best"]["total_return_pct"] >= min(
+        cell["total_return_pct"] for cell in result["cells"]
+    )
+    assert 0 <= result["stable_pct"] <= 100
+    assert "is_stable" in result
 
 
 def test_split_freeze_and_oos_access_log(tmp_path, monkeypatch) -> None:
