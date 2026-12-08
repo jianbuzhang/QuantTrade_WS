@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">61</b> 已实现</span>
+    <span><b id="implDone">62</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">60</b> 待开发</span>
+    <span><b id="implTodo">59</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -659,7 +659,7 @@ const EPICS = [
     tasks:[
       {id:"T3.1",title:"事件驱动内核",desc:"时钟、bar/tick 事件、订单事件、账户事件。",acc:"3 年 M1 回测小于 5 分钟；事件顺序有测试。",dep:"T2.5",est:4,p:"P0",impl:"done"},
       {id:"T3.2",title:"策略接口",desc:"on_bar / on_tick 输出目标仓位、止损与原因。",acc:"策略不依赖回测器内部；可复用于实盘。",dep:"T3.1",est:2,p:"P0",impl:"done"},
-      {id:"T3.3",title:"撮合与成交模型",desc:"下一 bar 开盘成交、限价/市价、部分成交、拒单。",acc:"成交价可解释；边界场景有测试。",dep:"T3.2",est:3,p:"P0"},
+      {id:"T3.3",title:"撮合与成交模型",desc:"下一 bar 开盘成交、限价/止损、部分成交、拒单。",acc:"成交价可解释；边界场景有测试。",dep:"T3.2",est:3,p:"P0",impl:"done"},
       {id:"T3.4",title:"成本模型",desc:"点差、佣金、swap、滑点、延迟、跳空。",acc:"每笔成本可分解；参数可配置。",dep:"T3.3",est:4,p:"P0"},
       {id:"T3.5",title:"账户与保证金模拟",desc:"净值、可用保证金、强平线、杠杆。",acc:"与经纪商计算误差小于 1%。",dep:"T3.3",est:2,p:"P0"},
       {id:"T3.6",title:"绩效报告",desc:"CAGR、Sharpe、Sortino、Calmar、回撤、PF、Expectancy、换手。",acc:"一键生成报告；指标定义写文档。",dep:"T3.5",est:2,p:"P0"},
