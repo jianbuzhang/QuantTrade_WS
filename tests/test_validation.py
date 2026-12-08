@@ -14,6 +14,7 @@ from server.validation import (
     log_oos_access,
     oos_access_log,
     split_is_oos,
+    walk_forward,
 )
 
 
@@ -56,6 +57,22 @@ def test_compare_signals_missing_timestamp() -> None:
     result = compare_signals(a, b)
     assert result["ok"] is False
     assert result["differences"][0]["type"] == "missing"
+
+
+def test_walk_forward_five_folds() -> None:
+    frame = bars(1800)
+    frame["ts"] = pd.date_range(datetime(2021, 1, 1, tzinfo=UTC), periods=1800, freq="D")
+    result = walk_forward(
+        frame,
+        fast_grid=(5, 10),
+        slow_grid=(20, 30),
+        train_months=24,
+        test_months=6,
+    )
+    assert result["fold_count"] >= 5
+    assert result["ok"] is True
+    assert all("params" in fold and "test_metrics" in fold for fold in result["folds"])
+    assert result["mean_test_return_pct"] == result["mean_test_return_pct"]
 
 
 def test_split_freeze_and_oos_access_log(tmp_path, monkeypatch) -> None:

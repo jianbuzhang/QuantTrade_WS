@@ -11,7 +11,10 @@ from typing import Any
 import pandas as pd
 
 from . import data as data_platform
+from .backtest_engine import BacktestEngine
+from .costs import CostModel
 from .features import compute_feature_set
+from .performance import report_engine_result
 from .strategy import Strategy, StrategyContext
 
 
@@ -219,3 +222,108 @@ def oos_access_log() -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             continue
     return rows
+
+
+def run_frame_strategy(
+    frame: pd.DataFrame,
+    strategy: Strategy,
+    initial_equity: float = 100_000.0,
+) -> dict[str, Any]:
+    features = compute_feature_set(frame).frame
+    engine = BacktestEngine(
+        frame,
+        initial_equity=initial_equity,
+        cost_model=CostModel(),
+        features=features,
+    )
+
+    def signal_fn(context: dict[str, Any]) -> dict[str, Any] | None:
+        signal = strategy.on_bar(
+            StrategyContext(
+                ts=context["ts"],
+                index=context["index"],
+                bar=context["bar"],
+                position=context["position"],
+                entry=context["entry"],
+                equity=context["equity"],
+                features=context.get("features", {}),
+            )
+        )
+        return signal.as_dict() if signal else None
+
+    result = engine.run(signal_fn)
+    return report_engine_result(result, initial_equity)
+
+
+def walk_forward(
+    frame: pd.DataFrame,
+    fast_grid: tuple[int, ...] = (10, 20),
+    slow_grid: tuple[int, ...] = (30, 50),
+    train_months: int = 24,
+    test_months: int = 6,
+    initial_equity: float = 100_000.0,
+) -> dict[str, Any]:
+    from .strategy import EmaCrossStrategy
+
+    data = frame.copy()
+    data["ts"] = pd.to_datetime(data["ts"], utc=True)
+    data = data.sort_values("ts").reset_index(drop=True)
+    start = data["ts"].iloc[0]
+    end = data["ts"].iloc[-1]
+    folds: list[dict[str, Any]] = []
+    fold = 0
+    while True:
+        test_start = start + pd.DateOffset(months=train_months + fold * test_months)
+        test_end = test_start + pd.DateOffset(months=test_months)
+        if test_start >= end:
+            break
+        train_start = test_start - pd.DateOffset(months=train_months)
+        train = data[(data["ts"] >= train_start) & (data["ts"] < test_start)]
+        test = data[(data["ts"] >= test_start) & (data["ts"] < test_end)]
+        if len(train) < 30 or len(test) < 5:
+            break
+        best_params = None
+        best_metric = float("-inf")
+        for fast in fast_grid:
+            for slow in slow_grid:
+                if fast >= slow:
+                    continue
+                report = run_frame_strategy(
+                    train, EmaCrossStrategy(fast=fast, slow=slow, qty=0.1), initial_equity
+                )
+                metric = float(report["metrics"]["total_return_pct"])
+                if metric > best_metric:
+                    best_metric = metric
+                    best_params = {"fast": fast, "slow": slow}
+        if not best_params:
+            break
+        test_report = run_frame_strategy(
+            test,
+            EmaCrossStrategy(fast=best_params["fast"], slow=best_params["slow"], qty=0.1),
+            initial_equity,
+        )
+        folds.append(
+            {
+                "fold": fold + 1,
+                "train_start": train["ts"].iloc[0].isoformat(),
+                "train_end": train["ts"].iloc[-1].isoformat(),
+                "test_start": test["ts"].iloc[0].isoformat(),
+                "test_end": test["ts"].iloc[-1].isoformat(),
+                "params": best_params,
+                "train_metric": round(best_metric, 3),
+                "test_metrics": test_report["metrics"],
+                "test_costs": test_report["costs"],
+            }
+        )
+        fold += 1
+    returns = [item["test_metrics"]["total_return_pct"] for item in folds]
+    return {
+        "ok": len(folds) >= 5,
+        "folds": folds,
+        "fold_count": len(folds),
+        "mean_test_return_pct": round(sum(returns) / len(returns), 3) if returns else 0.0,
+        "positive_folds": sum(1 for value in returns if value > 0),
+        "params": {"fast_grid": list(fast_grid), "slow_grid": list(slow_grid)},
+        "train_months": train_months,
+        "test_months": test_months,
+    }
