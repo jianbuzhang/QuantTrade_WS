@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.32.0）
+# QT Console BFF API（v0.33.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -579,6 +579,18 @@ UTC 交易日历，周一至周五开市。
 ### POST `/research/export?symbol=&timeframe=&limit=`
 
 需要 risk；导出信号 CSV（ts/close/signal/reason/ema/atr/adx/rsi）到 `data/market/research/`。
+
+### POST `/backtest/run?symbol=&timeframe=&strategy=ema_cross&fast=&slow=&qty=&limit=`
+
+需要 risk；运行回测、计算绩效、落盘结果并写 `BACKTEST_RUN` 审计。
+
+### GET `/backtest/runs`
+
+回测结果索引（run_id、时间、品种/周期、策略、指标、数据版本、commit）。
+
+### GET `/backtest/runs/{run_id}`
+
+回测结果详情：指标、成本、账户、订单、成交、权益曲线。
 
 ### GET `/reconcile`
 

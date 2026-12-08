@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.32.0 · Iteration 32）
+## 当前版本（v0.33.0 · Iteration 33）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
@@ -41,6 +41,7 @@
 - 数据平台：Parquet/manifest、bars API、UTC 日历、质量审计、成本入库
 - 数据/特征：跨源校验、数据 CI、无前视特征框架、技术特征、特征快照
 - 研究/回测：微观结构、跨品种 regime、研究模板、事件驱动内核、策略接口
+- 回测引擎：next-bar 撮合、成本分解、保证金/强平、绩效报告与结果存储
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI

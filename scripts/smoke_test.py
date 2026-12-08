@@ -488,14 +488,26 @@ def main() -> int:
             "hash=" + feature_snap["dataset"]["params_hash"][:8],
         )
 
+        status, backtest = call(
+            "/api/v1/backtest/run?symbol=EURUSD&timeframe=M15&fast=5&slow=20&limit=100",
+            "POST",
+            token=risk_token,
+        )
+        assert status == 201 and backtest["metrics"]["trades"] >= 0
+        print(
+            "27. backtest run ......",
+            backtest["run_id"],
+            "return=" + str(backtest["metrics"]["total_return_pct"]) + "%",
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("27. reset demo ........ 3 positions restored (risk role)")
+        print("28. reset demo ........ 3 positions restored (risk role)")
 
         status, freeze = call("/api/v1/deployment/freeze", "POST", token=risk_token)
         assert status == 201 and freeze["manifest"]["ready"] is True
         print(
-            "28. deployment freeze .",
+            "29. deployment freeze .",
             freeze["manifest"]["version"],
             "commit=" + freeze["manifest"]["git_commit"][:8],
         )
