@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import data as data_platform
 from . import features as feature_platform
+from . import research as research_platform
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
@@ -1125,6 +1126,37 @@ def features_build(
         "dataset": entry,
         "manifest_version": feature_platform.feature_overview()["manifest_version"],
     }
+
+
+@app.get("/api/v1/research/summary", tags=["features"])
+def research_summary(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M1"),
+    limit: int = Query(default=500, ge=10, le=5000),
+):
+    try:
+        return research_platform.research_summary(symbol, timeframe, limit)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/research/export", tags=["features"], status_code=201)
+def research_export(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M1"),
+    limit: int = Query(default=500, ge=10, le=5000),
+    session: Session = Depends(require_risk),
+):
+    try:
+        result = research_platform.export_signals(symbol, timeframe, limit=limit)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    STATE.audit_external(
+        "RESEARCH_EXPORT",
+        session.username,
+        f"{symbol} {timeframe} rows={result['rows']}",
+    )
+    return result
 
 
 @app.post("/api/v1/data/costs/rebuild", tags=["data"], status_code=201)

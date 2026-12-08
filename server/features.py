@@ -144,7 +144,11 @@ def compute_feature_set(
         var = merged["ctx_ret"].rolling(60, min_periods=20).var()
         data["usd_beta_60"] = (cov / var.replace(0, np.nan)).fillna(0.0).to_numpy()
         data["corr_eurusd_20"] = (
-            merged["ret_1"].rolling(20, min_periods=10).corr(merged["ctx_ret"]).fillna(0.0).clip(-1, 1)
+            merged["ret_1"]
+            .rolling(20, min_periods=10)
+            .corr(merged["ctx_ret"])
+            .fillna(0.0)
+            .clip(-1, 1)
         ).to_numpy()
     return FeatureSet(
         frame=data,
