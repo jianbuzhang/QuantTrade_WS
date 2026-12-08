@@ -28,6 +28,9 @@ class Signal:
     stop_loss: float | None = None
     take_profit: float | None = None
     target_position: float | None = None
+    order_type: str = "market"
+    price: float | None = None
+    trigger: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -37,6 +40,9 @@ class Signal:
             "stop_loss": self.stop_loss,
             "take_profit": self.take_profit,
             "target_position": self.target_position,
+            "type": self.order_type,
+            "price": self.price,
+            "trigger": self.trigger,
         }
 
 
@@ -55,6 +61,66 @@ class Strategy(ABC):
             "params": dict(self.params),
             "params_schema": dict(self.params_schema),
         }
+
+
+STATES = ("idle", "ready", "in_position", "paused", "stopped")
+
+
+class StrategyValidationError(ValueError):
+    pass
+
+
+class BaseStrategy(Strategy):
+    """Strategy base with state machine, signal validation and event log."""
+
+    def __init__(self) -> None:
+        self.state = "idle"
+        self.events: list[dict[str, Any]] = []
+
+    def set_state(self, state: str) -> None:
+        if state not in STATES:
+            raise ValueError(f"未知策略状态：{state}")
+        self.events.append({"ts": None, "event": "state", "from": self.state, "to": state})
+        self.state = state
+
+    def validate_signal(self, signal: Signal, context: StrategyContext) -> None:
+        if signal.side not in ("buy", "sell"):
+            raise StrategyValidationError("side 必须为 buy/sell")
+        if signal.qty <= 0:
+            raise StrategyValidationError("qty 必须大于 0")
+        if signal.order_type not in ("market", "limit", "stop"):
+            raise StrategyValidationError("order_type 必须为 market/limit/stop")
+        if signal.order_type == "limit" and not signal.price:
+            raise StrategyValidationError("限价信号必须提供 price")
+        if signal.order_type == "stop" and not signal.trigger:
+            raise StrategyValidationError("止损信号必须提供 trigger")
+        close = float(context.bar["close"])
+        if signal.stop_loss is not None:
+            if signal.side == "buy" and signal.stop_loss >= close:
+                raise StrategyValidationError("buy 止损必须低于当前价")
+            if signal.side == "sell" and signal.stop_loss <= close:
+                raise StrategyValidationError("sell 止损必须高于当前价")
+
+    def on_bar(self, context: StrategyContext) -> Signal | None:
+        if self.state == "stopped":
+            return None
+        signal = self.generate(context)
+        if signal is not None:
+            self.validate_signal(signal, context)
+            self.events.append(
+                {
+                    "ts": context.ts,
+                    "event": "signal",
+                    "side": signal.side,
+                    "qty": signal.qty,
+                    "reason": signal.reason,
+                }
+            )
+        return signal
+
+    @abstractmethod
+    def generate(self, context: StrategyContext) -> Signal | None:
+        """Generate a validated signal from context."""
 
 
 class EmaCrossStrategy(Strategy):
@@ -101,6 +167,26 @@ def strategy_catalog() -> list[dict[str, Any]]:
             "id": key,
             "name": cls.name,
             "params_schema": dict(cls.params_schema),
+            "states": list(STATES),
         }
         for key, cls in STRATEGIES.items()
     ]
+
+
+def strategy_spec() -> dict[str, Any]:
+    return {
+        "version": "v1",
+        "states": list(STATES),
+        "signal_fields": [
+            "side",
+            "qty",
+            "reason",
+            "stop_loss",
+            "take_profit",
+            "target_position",
+            "order_type",
+            "price",
+            "trigger",
+        ],
+        "strategies": strategy_catalog(),
+    }

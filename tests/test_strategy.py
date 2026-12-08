@@ -3,9 +3,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pandas as pd
+import pytest
 
 from server.backtest import event_timestamps_monotonic, run_strategy_backtest
-from server.strategy import EmaCrossStrategy, StrategyContext, strategy_catalog
+from server.strategy import (
+    BaseStrategy,
+    EmaCrossStrategy,
+    Signal,
+    StrategyContext,
+    StrategyValidationError,
+    strategy_catalog,
+    strategy_spec,
+)
 
 
 def bars(rows: int = 160) -> pd.DataFrame:
@@ -64,3 +73,34 @@ def test_strategy_catalog() -> None:
     catalog = strategy_catalog()
     assert catalog[0]["id"] == "ema_cross"
     assert "fast" in catalog[0]["params_schema"]
+
+
+class DummyStrategy(BaseStrategy):
+    name = "dummy"
+    params_schema = {"qty": "数量"}
+
+    def generate(self, context: StrategyContext) -> Signal | None:
+        return Signal(
+            side="buy",
+            qty=0.1,
+            reason="dummy",
+            stop_loss=context.bar["close"] - 1,
+            take_profit=context.bar["close"] + 2,
+        )
+
+
+def test_base_strategy_state_machine_and_validation() -> None:
+    strategy = DummyStrategy()
+    assert strategy.state == "idle"
+    strategy.set_state("ready")
+    signal = strategy.on_bar(context(101, 100))
+    assert signal is not None
+    assert strategy.events[-1]["event"] == "signal"
+    strategy.set_state("stopped")
+    assert strategy.on_bar(context(101, 100)) is None
+    with pytest.raises(StrategyValidationError):
+        strategy.state = "ready"
+        strategy.validate_signal(Signal(side="buy", qty=0, reason="bad"), context(101, 100))
+    spec = strategy_spec()
+    assert "signal_fields" in spec
+    assert "in_position" in spec["states"]

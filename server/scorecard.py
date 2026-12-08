@@ -98,9 +98,7 @@ def build_scorecard(
             earned += weight
     score = earned / total_weight * 100 if total_weight else 0.0
     critical = {"return", "sharpe", "drawdown"}
-    critical_ok = all(
-        bool(item["pass"]) for item in items if str(item["id"]) in critical
-    )
+    critical_ok = all(bool(item["pass"]) for item in items if str(item["id"]) in critical)
     return {
         "go": critical_ok and score >= 70,
         "score": round(score, 2),
