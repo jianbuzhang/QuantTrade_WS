@@ -8,6 +8,7 @@ from server import data as data_platform
 from server.strategy import EmaCrossStrategy
 from server.validation import (
     compare_signals,
+    cost_stress_test,
     cv_leakage_compare,
     freeze_frame,
     frozen_manifest,
@@ -88,6 +89,20 @@ def test_purged_kfold_and_leakage_comparison() -> None:
     assert comparison["overlap"] == 0
     assert comparison["leakage_free"] is True
     assert comparison["purged_train_size"] < comparison["naive_train_size"]
+
+
+def test_cost_stress_test() -> None:
+    frame = bars(600)
+    result = cost_stress_test(
+        frame,
+        EmaCrossStrategy(fast=5, slow=20, qty=0.1),
+        spread_multiplier=2.0,
+        commission_multiplier=1.5,
+    )
+    assert result["spread_multiplier"] == 2.0
+    assert result["stressed"]["costs"]["total"] >= result["baseline"]["costs"]["total"]
+    assert isinstance(result["ok"], bool)
+    assert "return_delta_pct" in result
 
 
 def test_parameter_sensitivity_matrix_and_plateau() -> None:

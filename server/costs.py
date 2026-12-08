@@ -12,6 +12,7 @@ from .config import COSTS, INSTRUMENTS
 class CostModel:
     commission_per_lot_round_trip: float = float(COSTS.get("commission_per_lot_round_trip", 7.0))
     slippage_pips: float = float(COSTS.get("slippage_pips_default", 0.2))
+    spread_multiplier: float = 1.0
     spread_enabled: bool = True
     slippage_enabled: bool = True
     commission_enabled: bool = True
@@ -21,8 +22,8 @@ class CostModel:
         if not self.spread_enabled:
             return 0.0
         if bar_spread is not None and float(bar_spread) > 0:
-            return float(bar_spread)
-        return float(INSTRUMENTS[symbol]["typical_spread"])
+            return float(bar_spread) * self.spread_multiplier
+        return float(INSTRUMENTS[symbol]["typical_spread"]) * self.spread_multiplier
 
     def execution_price(
         self, symbol: str, side: str, base: float, bar_spread: float | None = None

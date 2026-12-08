@@ -228,12 +228,13 @@ def run_frame_strategy(
     frame: pd.DataFrame,
     strategy: Strategy,
     initial_equity: float = 100_000.0,
+    cost_model: CostModel | None = None,
 ) -> dict[str, Any]:
     features = compute_feature_set(frame).frame
     engine = BacktestEngine(
         frame,
         initial_equity=initial_equity,
-        cost_model=CostModel(),
+        cost_model=cost_model or CostModel(),
         features=features,
     )
 
@@ -317,6 +318,36 @@ def cv_leakage_compare(
             }
             for fold in folds
         ],
+    }
+
+
+def cost_stress_test(
+    frame: pd.DataFrame,
+    strategy: Strategy,
+    spread_multiplier: float = 2.0,
+    commission_multiplier: float = 1.5,
+    slippage_multiplier: float = 1.0,
+    initial_equity: float = 100_000.0,
+) -> dict[str, Any]:
+    baseline_model = CostModel()
+    stressed_model = CostModel(
+        commission_per_lot_round_trip=baseline_model.commission_per_lot_round_trip
+        * commission_multiplier,
+        slippage_pips=baseline_model.slippage_pips * slippage_multiplier,
+        spread_multiplier=spread_multiplier,
+    )
+    baseline = run_frame_strategy(frame, strategy, initial_equity, baseline_model)
+    stressed = run_frame_strategy(frame, strategy, initial_equity, stressed_model)
+    baseline_ret = baseline["metrics"]["total_return_pct"]
+    stressed_ret = stressed["metrics"]["total_return_pct"]
+    return {
+        "ok": stressed_ret > 0,
+        "spread_multiplier": spread_multiplier,
+        "commission_multiplier": commission_multiplier,
+        "slippage_multiplier": slippage_multiplier,
+        "baseline": baseline,
+        "stressed": stressed,
+        "return_delta_pct": round(stressed_ret - baseline_ret, 3),
     }
 
 

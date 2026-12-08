@@ -1290,6 +1290,24 @@ def validation_sensitivity(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/validation/cost-stress", tags=["validation"])
+def validation_cost_stress(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="H1"),
+    fast: int = Query(default=20, ge=2, le=200),
+    slow: int = Query(default=50, ge=3, le=500),
+):
+    try:
+        from .strategy import EmaCrossStrategy
+
+        frame = data_platform.load_frame(symbol, timeframe)
+        return validation_platform.cost_stress_test(
+            frame, EmaCrossStrategy(fast=fast, slow=slow, qty=0.1)
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.post("/api/v1/data/costs/rebuild", tags=["data"], status_code=201)
 def data_costs_rebuild(session: Session = Depends(require_risk)):
     entry = data_platform.write_cost_table()
