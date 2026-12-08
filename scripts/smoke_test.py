@@ -500,14 +500,26 @@ def main() -> int:
             "return=" + str(backtest["metrics"]["total_return_pct"]) + "%",
         )
 
+        status, cv = call("/api/v1/validation/cv?n_samples=200&n_splits=5&purge=2&embargo=2")
+        assert status == 200 and cv["leakage_free"] is True
+        status, sensitivity = call(
+            "/api/v1/validation/sensitivity?symbol=EURUSD&timeframe=M15&fast=5&slow=20"
+        )
+        assert status == 200 and sensitivity["cells"]
+        print(
+            "28. validation .......",
+            "cv_folds=" + str(cv["n_splits"]),
+            "grid=" + str(len(sensitivity["cells"])),
+        )
+
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("28. reset demo ........ 3 positions restored (risk role)")
+        print("29. reset demo ........ 3 positions restored (risk role)")
 
         status, freeze = call("/api/v1/deployment/freeze", "POST", token=risk_token)
         assert status == 201 and freeze["manifest"]["ready"] is True
         print(
-            "29. deployment freeze .",
+            "30. deployment freeze .",
             freeze["manifest"]["version"],
             "commit=" + freeze["manifest"]["git_commit"][:8],
         )

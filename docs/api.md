@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.33.0）
+# QT Console BFF API（v0.34.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -591,6 +591,16 @@ UTC 交易日历，周一至周五开市。
 ### GET `/backtest/runs/{run_id}`
 
 回测结果详情：指标、成本、账户、订单、成交、权益曲线。
+
+### 验证接口
+
+- `GET /validation/frozen`：冻结数据集 manifest；
+- `POST /validation/split?symbol=&timeframe=&oos_months=&is_months=`：IS/OOS 划分边界；
+- `POST /validation/freeze?name=&symbol=&timeframe=`（risk）：冻结 Parquet + manifest；
+- `POST /validation/oos-access?name=&reason=`（risk）：记录 OOS 访问并审计；
+- `GET /validation/oos-access`：OOS 访问日志；
+- `GET /validation/cv?n_samples=&n_splits=&purge=&embargo=`：Purged K-Fold 与朴素 CV 对比；
+- `GET /validation/sensitivity?symbol=&timeframe=&fast=&slow=`：±20% 参数矩阵与平台区。
 
 ### GET `/reconcile`
 

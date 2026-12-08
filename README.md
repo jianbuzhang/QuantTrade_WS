@@ -42,6 +42,7 @@
 - 数据/特征：跨源校验、数据 CI、无前视特征框架、技术特征、特征快照
 - 研究/回测：微观结构、跨品种 regime、研究模板、事件驱动内核、策略接口
 - 回测引擎：next-bar 撮合、成本分解、保证金/强平、绩效报告与结果存储
+- 验证体系：同构校验、IS/OOS 冻结、Walk-Forward、Purged K-Fold、参数敏感性
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI
