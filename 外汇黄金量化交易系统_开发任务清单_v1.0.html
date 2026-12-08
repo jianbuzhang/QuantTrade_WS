@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">69</b> 已实现</span>
+    <span><b id="implDone">70</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">52</b> 待开发</span>
+    <span><b id="implTodo">51</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -673,7 +673,7 @@ const EPICS = [
     tasks:[
       {id:"T4.1",title:"数据划分与冻结",desc:"IS/OOS 边界、manifest 冻结、OOS 访问记录。",acc:"划分书面化；OOS 只允许正式评估。",dep:"T3.8",est:1,p:"P0",impl:"done"},
       {id:"T4.2",title:"Walk-Forward",desc:"24 个月训练、6 个月测试滚动，多折汇总。",acc:"至少 5 折；输出每折参数与绩效。",dep:"T4.1",est:3,p:"P0",impl:"done"},
-      {id:"T4.3",title:"Purged K-Fold 与 Embargo",desc:"标签重叠 purge、缓冲期 embargo。",acc:"交叉验证无泄漏；与朴素 CV 对比。",dep:"T4.2",est:3,p:"P0"},
+      {id:"T4.3",title:"Purged K-Fold 与 Embargo",desc:"标签重叠 purge、缓冲期 embargo。",acc:"交叉验证无泄漏；与朴素 CV 对比。",dep:"T4.2",est:3,p:"P0",impl:"done"},
       {id:"T4.4",title:"参数敏感性",desc:"±20% 邻域、二维热力图、平台区识别。",acc:"标记刀锋参数；给出稳健区间。",dep:"T4.2",est:1,p:"P0"},
       {id:"T4.5",title:"成本压力测试",desc:"点差与滑点 2 倍、佣金加 50%。",acc:"压力下仍为正才可进入下一关。",dep:"T4.4",est:1,p:"P0"},
       {id:"T4.6",title:"蒙特卡洛",desc:"trade bootstrap、block bootstrap、5% 分位。",acc:"输出终值与回撤分布。",dep:"T4.5",est:1,p:"P0"},

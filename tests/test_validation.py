@@ -8,11 +8,13 @@ from server import data as data_platform
 from server.strategy import EmaCrossStrategy
 from server.validation import (
     compare_signals,
+    cv_leakage_compare,
     freeze_frame,
     frozen_manifest,
     isomorphism_check,
     log_oos_access,
     oos_access_log,
+    purged_kfold_indices,
     split_is_oos,
     walk_forward,
 )
@@ -73,6 +75,18 @@ def test_walk_forward_five_folds() -> None:
     assert result["ok"] is True
     assert all("params" in fold and "test_metrics" in fold for fold in result["folds"])
     assert result["mean_test_return_pct"] == result["mean_test_return_pct"]
+
+
+def test_purged_kfold_and_leakage_comparison() -> None:
+    folds = purged_kfold_indices(100, n_splits=5, purge=2, embargo=2)
+    assert len(folds) == 5
+    for fold in folds:
+        assert set(fold["train_indices"]).isdisjoint(fold["test_indices"])
+        assert len(fold["train_indices"]) < 80
+    comparison = cv_leakage_compare(100, 5, 2, 2)
+    assert comparison["overlap"] == 0
+    assert comparison["leakage_free"] is True
+    assert comparison["purged_train_size"] < comparison["naive_train_size"]
 
 
 def test_split_freeze_and_oos_access_log(tmp_path, monkeypatch) -> None:

@@ -1266,6 +1266,16 @@ def validation_oos_log():
     return {"items": validation_platform.oos_access_log()}
 
 
+@app.get("/api/v1/validation/cv", tags=["validation"])
+def validation_cv(
+    n_samples: int = Query(default=500, ge=20, le=100000),
+    n_splits: int = Query(default=5, ge=2, le=20),
+    purge: int = Query(default=2, ge=0, le=100),
+    embargo: int = Query(default=2, ge=0, le=100),
+):
+    return validation_platform.cv_leakage_compare(n_samples, n_splits, purge, embargo)
+
+
 @app.post("/api/v1/data/costs/rebuild", tags=["data"], status_code=201)
 def data_costs_rebuild(session: Session = Depends(require_risk)):
     entry = data_platform.write_cost_table()

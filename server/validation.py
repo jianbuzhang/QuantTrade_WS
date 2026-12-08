@@ -255,6 +255,71 @@ def run_frame_strategy(
     return report_engine_result(result, initial_equity)
 
 
+def purged_kfold_indices(
+    n_samples: int,
+    n_splits: int = 5,
+    purge: int = 0,
+    embargo: int = 0,
+) -> list[dict[str, Any]]:
+    if n_samples < n_splits * 2:
+        raise ValueError("样本不足")
+    fold_size = n_samples // n_splits
+    folds: list[dict[str, Any]] = []
+    for fold in range(n_splits):
+        test_start = fold * fold_size
+        test_end = n_samples if fold == n_splits - 1 else (fold + 1) * fold_size
+        purge_start = max(0, test_start - max(0, purge))
+        embargo_end = min(n_samples, test_end + max(0, embargo))
+        train = [index for index in range(n_samples) if index < purge_start or index >= embargo_end]
+        folds.append(
+            {
+                "fold": fold + 1,
+                "test_start": test_start,
+                "test_end": test_end,
+                "purge_start": purge_start,
+                "embargo_end": embargo_end,
+                "train_indices": train,
+                "test_indices": list(range(test_start, test_end)),
+                "purge": purge,
+                "embargo": embargo,
+            }
+        )
+    return folds
+
+
+def cv_leakage_compare(
+    n_samples: int,
+    n_splits: int = 5,
+    purge: int = 0,
+    embargo: int = 0,
+) -> dict[str, Any]:
+    naive_size = n_samples - n_samples // n_splits
+    folds = purged_kfold_indices(n_samples, n_splits, purge, embargo)
+    overlap = sum(
+        1 for fold in folds for index in fold["test_indices"] if index in set(fold["train_indices"])
+    )
+    purged_size = round(sum(len(fold["train_indices"]) for fold in folds) / len(folds), 2)
+    return {
+        "n_samples": n_samples,
+        "n_splits": n_splits,
+        "naive_train_size": naive_size,
+        "purged_train_size": purged_size,
+        "purge": purge,
+        "embargo": embargo,
+        "overlap": overlap,
+        "leakage_free": overlap == 0,
+        "folds": [
+            {
+                "fold": fold["fold"],
+                "test_start": fold["test_start"],
+                "test_end": fold["test_end"],
+                "train_size": len(fold["train_indices"]),
+            }
+            for fold in folds
+        ],
+    }
+
+
 def walk_forward(
     frame: pd.DataFrame,
     fast_grid: tuple[int, ...] = (10, 20),
