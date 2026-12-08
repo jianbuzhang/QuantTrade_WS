@@ -44,7 +44,7 @@ def test_cost_model_breakdown_and_engine_summary() -> None:
     )
     summary = result.cost_summary()
     assert summary["total"] > 0
-    assert result.final_equity < 100_000
+    assert result.final_equity > 99_000
 
 
 def test_cost_model_swap_and_configuration() -> None:

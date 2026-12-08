@@ -10,7 +10,9 @@ from typing import Any
 
 import pandas as pd
 
+from .account import AccountSimulator
 from .backtest import Event, EventBus, _ts
+from .config import INSTRUMENTS
 from .costs import CostModel
 
 
@@ -44,6 +46,7 @@ class EngineResult:
     position: float
     position_entry: float
     costs: list[dict[str, Any]] = field(default_factory=list)
+    account: dict[str, Any] = field(default_factory=dict)
 
     def event_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -100,6 +103,8 @@ class BacktestEngine:
         self.entry = 0.0
         self.entry_ts: pd.Timestamp | None = None
         self.equity = self.initial_equity
+        self.account = AccountSimulator(self.initial_equity)
+        self._stop_out = False
 
     def run(
         self, signal_fn: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None
@@ -134,6 +139,7 @@ class BacktestEngine:
             position=round(self.position, 4),
             position_entry=round(self.entry, 5),
             costs=self.costs,
+            account=self.account.snapshot().__dict__,
         )
 
     def _bar(self, row: pd.Series) -> dict[str, float]:
@@ -271,7 +277,9 @@ class BacktestEngine:
             self.entry = price
             self.entry_ts = pd.Timestamp(ts)
         if closing:
-            realized = (price - self.entry) * previous
+            realized = (
+                (price - self.entry) * previous * float(INSTRUMENTS[self.symbol]["contract_size"])
+            )
             self.trades.append(
                 {
                     "ts": ts,
@@ -285,6 +293,15 @@ class BacktestEngine:
             )
             self.entry = price if self.position != 0 else 0.0
             self.entry_ts = pd.Timestamp(ts) if self.position != 0 else None
+        else:
+            realized = 0.0
+        self.account.on_fill(
+            realized,
+            self.position,
+            self.entry,
+            float(INSTRUMENTS[self.symbol]["contract_size"]),
+            price,
+        )
         old_filled = order.filled_qty
         order.filled_qty = round(old_filled + qty, 4)
         order.avg_price = round((order.avg_price * old_filled + price * qty) / order.filled_qty, 5)
@@ -305,19 +322,41 @@ class BacktestEngine:
         self.bus.publish("fill", ts, fill)
 
     def _mark_to_market(self, ts: str, bar: dict[str, float]) -> None:
-        unrealized = (bar["close"] - self.entry) * self.position if self.position else 0.0
         total_costs = sum(item["total"] for item in self.costs)
-        self.equity = self.initial_equity + unrealized - total_costs
+        snapshot = self.account.mark(
+            bar["close"],
+            float(INSTRUMENTS[self.symbol]["contract_size"]),
+            total_costs,
+        )
+        self.equity = snapshot.equity
         self.equity_curve.append(
             {
                 "ts": ts,
-                "equity": round(self.equity, 2),
-                "position": round(self.position, 4),
+                "equity": snapshot.equity,
+                "balance": snapshot.balance,
+                "margin_used": snapshot.margin_used,
+                "free_margin": snapshot.free_margin,
+                "margin_level": snapshot.margin_level,
+                "position": snapshot.position,
                 "close": bar["close"],
             }
         )
         self.bus.publish(
             "account",
             ts,
-            {"equity": round(self.equity, 2), "position": round(self.position, 4)},
+            {
+                "equity": snapshot.equity,
+                "balance": snapshot.balance,
+                "margin_used": snapshot.margin_used,
+                "free_margin": snapshot.free_margin,
+                "margin_level": snapshot.margin_level,
+                "position": snapshot.position,
+            },
         )
+        if snapshot.stop_out and not self._stop_out:
+            self._stop_out = True
+            self.bus.publish(
+                "stop_out",
+                ts,
+                {"equity": snapshot.equity, "margin_level": snapshot.margin_level},
+            )
