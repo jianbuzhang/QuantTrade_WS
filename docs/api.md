@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.31.0）
+# QT Console BFF API（v0.32.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -571,6 +571,14 @@ UTC 交易日历，周一至周五开市。
 ### POST `/features/build?symbol=&timeframe=&start=&end=`
 
 需要 risk；生成特征快照并写入 feature manifest，绑定输入数据 manifest 版本。
+
+### GET `/research/summary?symbol=&timeframe=&limit=`
+
+研究摘要：行数、收益/波动/ATR/RSI、regime 分布、特征规范。
+
+### POST `/research/export?symbol=&timeframe=&limit=`
+
+需要 risk；导出信号 CSV（ts/close/signal/reason/ema/atr/adx/rsi）到 `data/market/research/`。
 
 ### GET `/reconcile`
 
