@@ -65,6 +65,21 @@ def test_basic_technical_features() -> None:
     assert data["bb_upper"].iloc[-1] >= data["bb_mid"].iloc[-1] >= data["bb_lower"].iloc[-1]
 
 
+def test_microstructure_features_bounds_and_missing_policy() -> None:
+    frame = bars(120)
+    frame["spread"] = [0.2 + (i % 7) * 0.01 for i in range(len(frame))]
+    frame["volume"] = [1000 + i % 13 for i in range(len(frame))]
+    data = compute_feature_set(frame).frame
+    assert {"spread_z", "tick_imbalance", "trade_frequency"} <= set(data.columns)
+    assert data["spread_z"].notna().all()
+    assert data["tick_imbalance"].dropna().between(-1, 1).all()
+    assert (data["trade_frequency"].dropna() > 0).all()
+    # Missing spread -> neutral z-score, explicit missing-value policy.
+    frame.loc[0, "spread"] = None
+    missing = compute_feature_set(frame).frame
+    assert missing["spread_z"].iloc[0] == 0.0
+
+
 def test_ema_matches_manual_recursion() -> None:
     frame = bars(20)
     frame["close"] = list(range(1, 21))

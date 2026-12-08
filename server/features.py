@@ -107,6 +107,20 @@ def compute_feature_set(
     data["bb_upper"] = data["bb_mid"] + float(params["bb_std"]) * std
     data["bb_lower"] = data["bb_mid"] - float(params["bb_std"]) * std
     data["rsi"] = _rsi(data["close"], int(params["rsi_period"]))
+    spread_series = (
+        data["spread"]
+        if "spread" in data.columns
+        else pd.Series(0.0, index=data.index, dtype=float)
+    )
+    data["spread_z"] = _spread_z(spread_series, 20)
+    data["tick_imbalance"] = (
+        ((data["close"] - data["open"]) / (data["high"] - data["low"]).replace(0, np.nan))
+        .clip(-1, 1)
+        .fillna(0.0)
+    )
+    data["trade_frequency"] = (
+        data["volume"] / data["volume"].rolling(20, min_periods=5).mean().replace(0, np.nan)
+    ).fillna(1.0)
     return FeatureSet(
         frame=data,
         params=params,
@@ -149,6 +163,13 @@ def _rsi(close: pd.Series, period: int) -> pd.Series:
     return 100 - (100 / (1 + rs))
 
 
+def _spread_z(spread: pd.Series, window: int) -> pd.Series:
+    series = pd.to_numeric(spread, errors="coerce")
+    mean = series.rolling(window, min_periods=5).mean()
+    std = series.rolling(window, min_periods=5).std(ddof=0)
+    return ((series - mean) / std.replace(0, np.nan)).fillna(0.0)
+
+
 def feature_spec() -> dict[str, Any]:
     return {
         "version": "v1",
@@ -165,6 +186,9 @@ def feature_spec() -> dict[str, Any]:
             "bb_upper",
             "bb_lower",
             "rsi",
+            "spread_z",
+            "tick_imbalance",
+            "trade_frequency",
         ],
         "guard": "data_at(ts) 禁止访问最后 bar 之后的数据",
     }
