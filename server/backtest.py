@@ -10,6 +10,9 @@ from typing import Any
 
 import pandas as pd
 
+from .features import compute_feature_set
+from .strategy import Strategy, StrategyContext
+
 
 @dataclass
 class Event:
@@ -62,6 +65,7 @@ def run_event_backtest(
     bars: pd.DataFrame,
     signal_fn: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
     initial_equity: float = 100_000.0,
+    features: pd.DataFrame | None = None,
 ) -> BacktestResult:
     """Replay bars in chronological order and emit typed events.
 
@@ -94,6 +98,13 @@ def run_event_backtest(
         }
         bus.publish("bar", ts, {"index": index, "bar": bar})
         if signal_fn is not None:
+            feature_row: dict[str, Any] = {}
+            if features is not None and index < len(features):
+                feature_row = {
+                    key: value
+                    for key, value in features.iloc[index].to_dict().items()
+                    if key not in ("ts", "open", "high", "low", "close", "volume", "regime")
+                }
             context = {
                 "ts": ts,
                 "index": index,
@@ -101,6 +112,7 @@ def run_event_backtest(
                 "position": position,
                 "entry": entry,
                 "equity": equity,
+                "features": feature_row,
             }
             signal = signal_fn(context)
             if signal:
@@ -146,4 +158,34 @@ def event_timestamps_monotonic(events: list[Event]) -> bool:
     return all(
         datetime.fromisoformat(left.ts) <= datetime.fromisoformat(right.ts)
         for left, right in zip(events, events[1:], strict=False)
+    )
+
+
+def run_strategy_backtest(
+    bars: pd.DataFrame,
+    strategy: Strategy,
+    initial_equity: float = 100_000.0,
+) -> BacktestResult:
+    """Run a Strategy through the event kernel without exposing internals."""
+    features = compute_feature_set(bars).frame
+
+    def signal_fn(context: dict[str, Any]) -> dict[str, Any] | None:
+        signal = strategy.on_bar(
+            StrategyContext(
+                ts=context["ts"],
+                index=context["index"],
+                bar=context["bar"],
+                position=context["position"],
+                entry=context["entry"],
+                equity=context["equity"],
+                features=context.get("features", {}),
+            )
+        )
+        return signal.as_dict() if signal else None
+
+    return run_event_backtest(
+        bars,
+        signal_fn=signal_fn,
+        initial_equity=initial_equity,
+        features=features,
     )
