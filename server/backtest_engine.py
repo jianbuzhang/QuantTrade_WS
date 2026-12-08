@@ -11,6 +11,7 @@ from typing import Any
 import pandas as pd
 
 from .backtest import Event, EventBus, _ts
+from .costs import CostModel
 
 
 @dataclass
@@ -42,12 +43,17 @@ class EngineResult:
     final_equity: float
     position: float
     position_entry: float
+    costs: list[dict[str, Any]] = field(default_factory=list)
 
     def event_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
         for event in self.events:
             counts[event.type] = counts.get(event.type, 0) + 1
         return counts
+
+    def cost_summary(self) -> dict[str, float]:
+        keys = ("spread", "slippage", "commission", "swap", "total")
+        return {key: round(sum(float(item.get(key, 0)) for item in self.costs), 4) for key in keys}
 
 
 def _new_order(signal: dict[str, Any], index: int) -> Order:
@@ -71,6 +77,8 @@ class BacktestEngine:
         bars: pd.DataFrame,
         initial_equity: float = 100_000.0,
         fill_ratio: float = 1.0,
+        cost_model: CostModel | None = None,
+        symbol: str = "XAUUSD",
     ) -> None:
         if bars.empty:
             raise ValueError("空 bar 数据集")
@@ -79,14 +87,18 @@ class BacktestEngine:
         self.frame = frame.sort_values("ts").reset_index(drop=True)
         self.initial_equity = float(initial_equity)
         self.fill_ratio = max(0.01, min(float(fill_ratio), 1.0))
+        self.cost_model = cost_model
+        self.symbol = symbol.upper()
         self.bus = EventBus()
         self.orders: list[Order] = []
         self.pending: list[Order] = []
         self.fills: list[dict[str, Any]] = []
         self.trades: list[dict[str, Any]] = []
+        self.costs: list[dict[str, Any]] = []
         self.equity_curve: list[dict[str, Any]] = []
         self.position = 0.0
         self.entry = 0.0
+        self.entry_ts: pd.Timestamp | None = None
         self.equity = self.initial_equity
 
     def run(
@@ -121,6 +133,7 @@ class BacktestEngine:
             final_equity=round(self.equity, 2),
             position=round(self.position, 4),
             position_entry=round(self.entry, 5),
+            costs=self.costs,
         )
 
     def _bar(self, row: pd.Series) -> dict[str, float]:
@@ -183,10 +196,18 @@ class BacktestEngine:
             fill_price = self._fill_price(order, bar)
             if fill_price is None:
                 continue
+            base_price = fill_price
+            bar_spread = (
+                float(row["spread"]) if "spread" in row and pd.notna(row["spread"]) else None
+            )
+            if self.cost_model is not None:
+                fill_price = self.cost_model.execution_price(
+                    self.symbol, order.side, fill_price, bar_spread
+                )
             qty = order.remaining
             if self.fill_ratio < 1.0:
                 qty = min(order.remaining, max(0.0001, round(order.qty * self.fill_ratio, 4)))
-            self._fill(order, qty, fill_price, ts, index)
+            self._fill(order, qty, fill_price, ts, index, base_price, bar_spread)
             if order.remaining <= 1e-9:
                 order.status = "FILLED"
                 self.pending.remove(order)
@@ -214,13 +235,42 @@ class BacktestEngine:
             return None
         return None
 
-    def _fill(self, order: Order, qty: float, price: float, ts: str, index: int) -> None:
+    def _fill(
+        self,
+        order: Order,
+        qty: float,
+        price: float,
+        ts: str,
+        index: int,
+        base_price: float,
+        bar_spread: float | None,
+    ) -> None:
         signed = qty if order.side == "buy" else -qty
         previous = self.position
+        closing = previous != 0 and (previous > 0) != (previous + signed > 0)
+        swap = 0.0
+        if closing and self.cost_model is not None and self.entry_ts is not None:
+            days = max(0, (pd.Timestamp(ts) - self.entry_ts).days)
+            swap = self.cost_model.swap(self.symbol, order.side, qty, days)
+        breakdown = (
+            self.cost_model.breakdown(
+                self.symbol,
+                order.side,
+                base_price,
+                price,
+                qty,
+                bar_spread,
+                swap,
+            )
+            if self.cost_model is not None
+            else {"spread": 0.0, "slippage": 0.0, "commission": 0.0, "swap": 0.0, "total": 0.0}
+        )
+        self.costs.append(breakdown)
         self.position = round(previous + signed, 4)
         if previous == 0 and self.position != 0:
             self.entry = price
-        if previous != 0 and (previous > 0) != (self.position > 0):
+            self.entry_ts = pd.Timestamp(ts)
+        if closing:
             realized = (price - self.entry) * previous
             self.trades.append(
                 {
@@ -229,10 +279,12 @@ class BacktestEngine:
                     "qty": qty,
                     "price": price,
                     "realized": round(realized, 2),
+                    "costs": breakdown["total"],
                     "order_id": order.id,
                 }
             )
             self.entry = price if self.position != 0 else 0.0
+            self.entry_ts = pd.Timestamp(ts) if self.position != 0 else None
         old_filled = order.filled_qty
         order.filled_qty = round(old_filled + qty, 4)
         order.avg_price = round((order.avg_price * old_filled + price * qty) / order.filled_qty, 5)
@@ -243,8 +295,10 @@ class BacktestEngine:
             "side": order.side,
             "qty": qty,
             "price": price,
+            "base_price": base_price,
             "remaining": order.remaining,
             "index": index,
+            "costs": breakdown,
         }
         order.fills.append(fill)
         self.fills.append(fill)
@@ -252,7 +306,8 @@ class BacktestEngine:
 
     def _mark_to_market(self, ts: str, bar: dict[str, float]) -> None:
         unrealized = (bar["close"] - self.entry) * self.position if self.position else 0.0
-        self.equity = self.initial_equity + unrealized
+        total_costs = sum(item["total"] for item in self.costs)
+        self.equity = self.initial_equity + unrealized - total_costs
         self.equity_curve.append(
             {
                 "ts": ts,
