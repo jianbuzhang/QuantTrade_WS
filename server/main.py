@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import backtest_store
 from . import data as data_platform
 from . import features as feature_platform
 from . import research as research_platform
@@ -1157,6 +1158,52 @@ def research_export(
         f"{symbol} {timeframe} rows={result['rows']}",
     )
     return result
+
+
+@app.post("/api/v1/backtest/run", tags=["backtest"], status_code=201)
+def backtest_run(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M15"),
+    strategy: str = Query(default="ema_cross"),
+    fast: int = Query(default=20, ge=2, le=200),
+    slow: int = Query(default=50, ge=3, le=500),
+    qty: float = Query(default=0.1, gt=0, le=20),
+    initial_equity: float = Query(default=100_000.0, gt=0),
+    limit: int = Query(default=2000, ge=50, le=20000),
+    session: Session = Depends(require_risk),
+):
+    try:
+        result = backtest_store.run_backtest(
+            symbol,
+            timeframe,
+            strategy,
+            {"fast": fast, "slow": slow, "qty": qty},
+            initial_equity,
+            limit,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "BACKTEST_RUN",
+        session.username,
+        f"{symbol} {timeframe} {strategy} run={result['run_id']}",
+    )
+    return result
+
+
+@app.get("/api/v1/backtest/runs", tags=["backtest"])
+def backtest_runs():
+    return backtest_store.list_runs()
+
+
+@app.get("/api/v1/backtest/runs/{run_id}", tags=["backtest"])
+def backtest_run_detail(run_id: str):
+    item = backtest_store.load_run(run_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="回测结果不存在")
+    return item
 
 
 @app.post("/api/v1/data/costs/rebuild", tags=["data"], status_code=201)

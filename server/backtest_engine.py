@@ -82,6 +82,7 @@ class BacktestEngine:
         fill_ratio: float = 1.0,
         cost_model: CostModel | None = None,
         symbol: str = "XAUUSD",
+        features: pd.DataFrame | None = None,
     ) -> None:
         if bars.empty:
             raise ValueError("空 bar 数据集")
@@ -92,6 +93,7 @@ class BacktestEngine:
         self.fill_ratio = max(0.01, min(float(fill_ratio), 1.0))
         self.cost_model = cost_model
         self.symbol = symbol.upper()
+        self.features = features
         self.bus = EventBus()
         self.orders: list[Order] = []
         self.pending: list[Order] = []
@@ -152,6 +154,13 @@ class BacktestEngine:
         }
 
     def _context(self, index: int, bar: dict[str, float], ts: str) -> dict[str, Any]:
+        feature_row: dict[str, Any] = {}
+        if self.features is not None and index < len(self.features):
+            feature_row = {
+                key: value
+                for key, value in self.features.iloc[index].to_dict().items()
+                if key not in ("ts", "open", "high", "low", "close", "volume", "regime", "spread")
+            }
         return {
             "ts": ts,
             "index": index,
@@ -159,6 +168,7 @@ class BacktestEngine:
             "position": self.position,
             "entry": self.entry,
             "equity": self.equity,
+            "features": feature_row,
         }
 
     def _submit(self, signal: dict[str, Any], index: int, ts: str) -> None:
