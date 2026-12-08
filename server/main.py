@@ -30,6 +30,7 @@ from . import data as data_platform
 from . import features as feature_platform
 from . import monte_carlo as monte_carlo_platform
 from . import research as research_platform
+from . import scorecard as scorecard_platform
 from . import validation as validation_platform
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
@@ -1224,6 +1225,18 @@ def validation_monte_carlo(
         simulations,
         seed,
     )
+
+
+@app.get("/api/v1/validation/scorecard/{run_id}", tags=["validation"])
+def validation_scorecard(
+    run_id: str,
+    simulations: int = Query(default=500, ge=100, le=5000),
+    seed: int = Query(default=42),
+):
+    try:
+        return scorecard_platform.scorecard_from_run(run_id, simulations, seed)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.get("/api/v1/validation/frozen", tags=["validation"])
