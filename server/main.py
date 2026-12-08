@@ -29,6 +29,7 @@ from . import backtest_store
 from . import data as data_platform
 from . import features as feature_platform
 from . import research as research_platform
+from . import validation as validation_platform
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
 from .auth import AUTH_SERVICE, AuthError, RateLimited, Session
@@ -1204,6 +1205,65 @@ def backtest_run_detail(run_id: str):
     if not item:
         raise HTTPException(status_code=404, detail="回测结果不存在")
     return item
+
+
+@app.get("/api/v1/validation/frozen", tags=["validation"])
+def validation_frozen():
+    return validation_platform.frozen_manifest()
+
+
+@app.post("/api/v1/validation/split", tags=["validation"])
+def validation_split(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="H1"),
+    oos_months: int = Query(default=6, ge=1, le=24),
+    is_months: int = Query(default=24, ge=6, le=60),
+):
+    try:
+        frame = data_platform.load_frame(symbol, timeframe)
+        result = validation_platform.split_is_oos(frame, is_months, oos_months)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    result.pop("train", None)
+    result.pop("test", None)
+    return result
+
+
+@app.post("/api/v1/validation/freeze", tags=["validation"], status_code=201)
+def validation_freeze(
+    name: str = Query(min_length=1, max_length=80),
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="H1"),
+    session: Session = Depends(require_risk),
+):
+    try:
+        frame = data_platform.load_frame(symbol, timeframe)
+        entry = validation_platform.freeze_frame(
+            frame, name, int(data_platform.manifest().get("version", 0))
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    STATE.audit_external("DATASET_FROZEN", session.username, f"{name} rows={entry['rows']}")
+    return entry
+
+
+@app.post("/api/v1/validation/oos-access", tags=["validation"], status_code=201)
+def validation_oos_access(
+    name: str = Query(min_length=1),
+    reason: str = Query(default="formal evaluation"),
+    session: Session = Depends(require_risk),
+):
+    try:
+        entry = validation_platform.log_oos_access(name, session.username, reason)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    STATE.audit_external("OOS_ACCESS", session.username, f"{name} · {reason}")
+    return entry
+
+
+@app.get("/api/v1/validation/oos-access", tags=["validation"])
+def validation_oos_log():
+    return {"items": validation_platform.oos_access_log()}
 
 
 @app.post("/api/v1/data/costs/rebuild", tags=["data"], status_code=201)

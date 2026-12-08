@@ -4,8 +4,17 @@ from datetime import UTC, datetime
 
 import pandas as pd
 
+from server import data as data_platform
 from server.strategy import EmaCrossStrategy
-from server.validation import compare_signals, isomorphism_check
+from server.validation import (
+    compare_signals,
+    freeze_frame,
+    frozen_manifest,
+    isomorphism_check,
+    log_oos_access,
+    oos_access_log,
+    split_is_oos,
+)
 
 
 def bars(rows: int = 160, reverse: bool = False) -> pd.DataFrame:
@@ -47,3 +56,22 @@ def test_compare_signals_missing_timestamp() -> None:
     result = compare_signals(a, b)
     assert result["ok"] is False
     assert result["differences"][0]["type"] == "missing"
+
+
+def test_split_freeze_and_oos_access_log(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(data_platform, "DATA_ROOT", tmp_path / "market")
+    frame = bars(400)
+    frame["ts"] = pd.date_range(datetime(2025, 1, 1, tzinfo=UTC), periods=400, freq="D")
+    split = split_is_oos(frame, is_months=24, oos_months=6)
+    assert split["is"]["rows"] > 0
+    assert split["oos"]["rows"] > 0
+    assert split["is"]["end"] < split["oos"]["start"]
+
+    entry = freeze_frame(split["test"], "OOS-2026Q4", 7)
+    assert entry["rows"] == split["oos"]["rows"]
+    assert entry["sha256"]
+    assert frozen_manifest()["frozen"][0]["name"] == "OOS-2026Q4"
+
+    access = log_oos_access("OOS-2026Q4", "researcher", "final evaluation")
+    assert access["name"] == "OOS-2026Q4"
+    assert oos_access_log()[-1]["actor"] == "researcher"
