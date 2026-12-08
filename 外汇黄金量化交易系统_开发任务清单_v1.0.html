@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">64</b> 已实现</span>
+    <span><b id="implDone">65</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">57</b> 待开发</span>
+    <span><b id="implTodo">56</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -662,7 +662,7 @@ const EPICS = [
       {id:"T3.3",title:"撮合与成交模型",desc:"下一 bar 开盘成交、限价/止损、部分成交、拒单。",acc:"成交价可解释；边界场景有测试。",dep:"T3.2",est:3,p:"P0",impl:"done"},
       {id:"T3.4",title:"成本模型",desc:"点差、佣金、swap、滑点、延迟、跳空。",acc:"每笔成本可分解；参数可配置。",dep:"T3.3",est:4,p:"P0",impl:"done"},
       {id:"T3.5",title:"账户与保证金模拟",desc:"净值、可用保证金、强平线、杠杆。",acc:"与经纪商计算误差小于 1%。",dep:"T3.3",est:2,p:"P0",impl:"done"},
-      {id:"T3.6",title:"绩效报告",desc:"CAGR、Sharpe、Sortino、Calmar、回撤、PF、Expectancy、换手。",acc:"一键生成报告；指标定义写文档。",dep:"T3.5",est:2,p:"P0"},
+      {id:"T3.6",title:"绩效报告",desc:"CAGR、Sharpe、Sortino、Calmar、回撤、PF、Expectancy、换手。",acc:"一键生成报告；指标定义写文档。",dep:"T3.5",est:2,p:"P0",impl:"done"},
       {id:"T3.7",title:"向量化初筛",desc:"VectorBT 批量参数扫描与热力图。",acc:"1 万组参数 10 分钟内；抽样与事件驱动一致。",dep:"T3.4",est:2,p:"P1"},
       {id:"T3.8",title:"回测结果存储",desc:"run_id、数据版本、commit、参数、指标。",acc:"任意历史回测可复现与对比。",dep:"T3.6",est:1,p:"P0"},
       {id:"T3.9",title:"回测实盘同构校验",desc:"同一策略代码在回测与模拟盘跑，比较信号。",acc:"同时段信号差异小于 1%。",dep:"T3.8",est:2,p:"P0"}
