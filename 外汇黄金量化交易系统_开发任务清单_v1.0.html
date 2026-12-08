@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">72</b> 已实现</span>
+    <span><b id="implDone">73</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">49</b> 待开发</span>
+    <span><b id="implTodo">48</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -676,7 +676,7 @@ const EPICS = [
       {id:"T4.3",title:"Purged K-Fold 与 Embargo",desc:"标签重叠 purge、缓冲期 embargo。",acc:"交叉验证无泄漏；与朴素 CV 对比。",dep:"T4.2",est:3,p:"P0",impl:"done"},
       {id:"T4.4",title:"参数敏感性",desc:"±20% 邻域、二维热力图、平台区识别。",acc:"标记刀锋参数；给出稳健区间。",dep:"T4.2",est:1,p:"P0",impl:"done"},
       {id:"T4.5",title:"成本压力测试",desc:"点差与滑点 2 倍、佣金加 50%。",acc:"压力下仍为正才可进入下一关。",dep:"T4.4",est:1,p:"P0",impl:"done"},
-      {id:"T4.6",title:"蒙特卡洛",desc:"trade bootstrap、block bootstrap、5% 分位。",acc:"输出终值与回撤分布。",dep:"T4.5",est:1,p:"P0"},
+      {id:"T4.6",title:"蒙特卡洛",desc:"trade bootstrap、block bootstrap、5% 分位。",acc:"输出终值与回撤分布。",dep:"T4.5",est:1,p:"P0",impl:"done"},
       {id:"T4.7",title:"上线评分卡",desc:"自动汇总门槛指标，输出 Go/No-Go。",acc:"与设计文档门槛一致；结果归档。",dep:"T4.6",est:2,p:"P0"}
     ]
   },

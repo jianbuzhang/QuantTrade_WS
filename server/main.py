@@ -28,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from . import backtest_store
 from . import data as data_platform
 from . import features as feature_platform
+from . import monte_carlo as monte_carlo_platform
 from . import research as research_platform
 from . import validation as validation_platform
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
@@ -1205,6 +1206,24 @@ def backtest_run_detail(run_id: str):
     if not item:
         raise HTTPException(status_code=404, detail="回测结果不存在")
     return item
+
+
+@app.get("/api/v1/validation/monte-carlo/{run_id}", tags=["validation"])
+def validation_monte_carlo(
+    run_id: str,
+    simulations: int = Query(default=1000, ge=100, le=10000),
+    seed: int = Query(default=42),
+):
+    item = backtest_store.load_run(run_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="回测结果不存在")
+    return monte_carlo_platform.monte_carlo_report(
+        item.get("equity_curve", []),
+        item.get("trades", []),
+        float(item.get("metrics", {}).get("initial_equity", 100_000)),
+        simulations,
+        seed,
+    )
 
 
 @app.get("/api/v1/validation/frozen", tags=["validation"])
