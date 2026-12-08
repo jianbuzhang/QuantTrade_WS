@@ -80,6 +80,30 @@ def test_microstructure_features_bounds_and_missing_policy() -> None:
     assert missing["spread_z"].iloc[0] == 0.0
 
 
+def test_cross_asset_and_regime_features() -> None:
+    frame = bars(160)
+    context = bars(160)
+    context["close"] = context["close"] * 0.9
+    context["open"] = context["close"]
+    context["high"] = context["close"] + 0.5
+    context["low"] = context["close"] - 0.5
+    features = compute_feature_set(frame, context={"EURUSD": context})
+    data = features.frame
+    assert {
+        "dxy_proxy_ret",
+        "usd_beta_60",
+        "corr_eurusd_20",
+        "vol_percentile",
+        "trend_strength",
+        "regime",
+    } <= set(data.columns)
+    assert data["corr_eurusd_20"].dropna().between(-1, 1).all()
+    assert set(data["regime"].unique()) <= {"trending", "ranging", "high_vol"}
+    assert data["dxy_proxy_ret"].abs().sum() > 0
+    no_context = compute_feature_set(frame).frame
+    assert no_context["dxy_proxy_ret"].abs().sum() == 0
+
+
 def test_ema_matches_manual_recursion() -> None:
     frame = bars(20)
     frame["close"] = list(range(1, 21))

@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">57</b> 已实现</span>
+    <span><b id="implDone">58</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">64</b> 待开发</span>
+    <span><b id="implTodo">63</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -649,7 +649,7 @@ const EPICS = [
       {id:"T2.1",title:"特征框架",desc:"滚动窗口、无前视约束、版本化、golden test。",acc:"访问未来数据会报错；特征可复现。",dep:"T1.4",est:2,p:"P0",impl:"done"},
       {id:"T2.2",title:"基础技术特征",desc:"收益、ATR、ADX、EMA、Donchian、布林、RSI。",acc:"与 TA-Lib 或手工计算对齐；边界正确。",dep:"T2.1",est:3,p:"P0",impl:"done"},
       {id:"T2.3",title:"微观结构特征",desc:"点差 z-score、tick 不平衡、成交频率。",acc:"tick 与 bar 粒度一致；缺失值策略明确。",dep:"T2.1",est:2,p:"P1",impl:"done"},
-      {id:"T2.4",title:"跨品种与 regime 特征",desc:"DXY beta、滚动相关性、波动分位、趋势强度。",acc:"窗口可配置；regime 标签可复现。",dep:"T2.2",est:2,p:"P1"},
+      {id:"T2.4",title:"跨品种与 regime 特征",desc:"DXY beta、滚动相关性、波动分位、趋势强度。",acc:"窗口可配置；regime 标签可复现。",dep:"T2.2",est:2,p:"P1",impl:"done"},
       {id:"T2.5",title:"特征快照",desc:"按日期与品种落盘，绑定数据 manifest。",acc:"同一 run 复现同一特征集。",dep:"T2.2",est:1,p:"P0",impl:"done"},
       {id:"T2.6",title:"研究模板",desc:"notebook 模板：加载、画图、统计、导出信号。",acc:"新策略 30 分钟内可开始研究。",dep:"T2.5",est:1,p:"P0"}
     ]

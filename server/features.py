@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from . import data as data_platform
+from .config import INSTRUMENTS
 
 
 class LookaheadError(RuntimeError):
@@ -81,6 +82,7 @@ def compute_feature_set(
     frame: pd.DataFrame,
     params: dict[str, Any] | None = None,
     input_manifest_version: int = 0,
+    context: dict[str, pd.DataFrame] | None = None,
 ) -> FeatureSet:
     if frame.empty:
         raise ValueError("空 bar 数据集")
@@ -121,6 +123,29 @@ def compute_feature_set(
     data["trade_frequency"] = (
         data["volume"] / data["volume"].rolling(20, min_periods=5).mean().replace(0, np.nan)
     ).fillna(1.0)
+    data["vol_percentile"] = data["atr"].rolling(100, min_periods=20).rank(pct=True).fillna(0.5)
+    data["trend_strength"] = (data["adx"].fillna(0) / 100).clip(0, 1)
+    data["regime"] = np.select(
+        [data["vol_percentile"] >= 0.8, data["adx"].fillna(0) >= 20],
+        ["high_vol", "trending"],
+        default="ranging",
+    )
+    data["dxy_proxy_ret"] = 0.0
+    data["usd_beta_60"] = 0.0
+    data["corr_eurusd_20"] = 0.0
+    if context and "EURUSD" in context and not context["EURUSD"].empty:
+        eur = context["EURUSD"].copy()
+        eur["ts"] = pd.to_datetime(eur["ts"], utc=True)
+        eur = eur.sort_values("ts").reset_index(drop=True)
+        eur["ctx_ret"] = eur["close"].pct_change()
+        merged = data[["ts", "ret_1"]].merge(eur[["ts", "ctx_ret"]], on="ts", how="left")
+        data["dxy_proxy_ret"] = (-merged["ctx_ret"]).fillna(0.0).to_numpy()
+        cov = merged["ret_1"].rolling(60, min_periods=20).cov(merged["ctx_ret"])
+        var = merged["ctx_ret"].rolling(60, min_periods=20).var()
+        data["usd_beta_60"] = (cov / var.replace(0, np.nan)).fillna(0.0).to_numpy()
+        data["corr_eurusd_20"] = (
+            merged["ret_1"].rolling(20, min_periods=10).corr(merged["ctx_ret"]).fillna(0.0).clip(-1, 1)
+        ).to_numpy()
     return FeatureSet(
         frame=data,
         params=params,
@@ -189,6 +214,12 @@ def feature_spec() -> dict[str, Any]:
             "spread_z",
             "tick_imbalance",
             "trade_frequency",
+            "vol_percentile",
+            "trend_strength",
+            "regime",
+            "dxy_proxy_ret",
+            "usd_beta_60",
+            "corr_eurusd_20",
         ],
         "guard": "data_at(ts) 禁止访问最后 bar 之后的数据",
     }
@@ -232,10 +263,19 @@ def write_feature_snapshot(
 ) -> dict[str, Any]:
     frame = data_platform.load_frame(symbol, timeframe, start, end)
     data_manifest = data_platform.manifest()
+    context: dict[str, pd.DataFrame] = {}
+    for other in INSTRUMENTS:
+        if other == symbol.upper():
+            continue
+        try:
+            context[other] = data_platform.load_frame(other, timeframe, start, end)
+        except FileNotFoundError:
+            continue
     feature_set = compute_feature_set(
         frame,
         params,
         input_manifest_version=int(data_manifest.get("version", 0)),
+        context=context,
     )
     target = _feature_root() / symbol.upper() / timeframe
     target.mkdir(parents=True, exist_ok=True)
