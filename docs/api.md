@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.34.0）
+# QT Console BFF API（v0.35.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -601,6 +601,18 @@ UTC 交易日历，周一至周五开市。
 - `GET /validation/oos-access`：OOS 访问日志；
 - `GET /validation/cv?n_samples=&n_splits=&purge=&embargo=`：Purged K-Fold 与朴素 CV 对比；
 - `GET /validation/sensitivity?symbol=&timeframe=&fast=&slow=`：±20% 参数矩阵与平台区。
+
+### GET `/validation/cost-stress?symbol=&timeframe=&fast=&slow=`
+
+成本压力：点差×2、佣金×1.5、滑点可配；返回 baseline/stressed 指标与 `ok`。
+
+### GET `/validation/monte-carlo/{run_id}?simulations=&seed=`
+
+Monte Carlo：trade bootstrap 与 block bootstrap 的终值/回撤分位与盈利概率。
+
+### GET `/validation/scorecard/{run_id}?simulations=&seed=`
+
+上线评分卡：收益/Sharpe/回撤/PF/样本/压力/MC，输出 `go`、`score` 与逐项结果。
 
 ### GET `/reconcile`
 

@@ -506,20 +506,35 @@ def main() -> int:
             "/api/v1/validation/sensitivity?symbol=EURUSD&timeframe=M15&fast=5&slow=20"
         )
         assert status == 200 and sensitivity["cells"]
+        run_id = backtest["run_id"]
+        status, monte = call(f"/api/v1/validation/monte-carlo/{run_id}?simulations=100")
+        assert status == 200 and monte["trade_bootstrap"]["simulations"] == 100
+        status, score = call(f"/api/v1/validation/scorecard/{run_id}?simulations=100")
+        assert status == 200 and "go" in score
+        status, stress = call(
+            "/api/v1/validation/cost-stress?symbol=EURUSD&timeframe=M15&fast=5&slow=20"
+        )
+        assert status == 200 and "stressed" in stress
         print(
-            "28. validation .......",
+            "28. cost stress ......",
+            "ok=" + str(stress["ok"]),
+            "delta=" + str(stress["return_delta_pct"]) + "%",
+        )
+        print(
+            "29. validation .......",
             "cv_folds=" + str(cv["n_splits"]),
             "grid=" + str(len(sensitivity["cells"])),
+            "go=" + str(score["go"]),
         )
 
         status, reset = call("/api/v1/demo/reset", "POST", token=risk_token)
         assert status == 200 and len(reset["positions"]) == 3
-        print("29. reset demo ........ 3 positions restored (risk role)")
+        print("30. reset demo ........ 3 positions restored (risk role)")
 
         status, freeze = call("/api/v1/deployment/freeze", "POST", token=risk_token)
         assert status == 201 and freeze["manifest"]["ready"] is True
         print(
-            "30. deployment freeze .",
+            "31. deployment freeze .",
             freeze["manifest"]["version"],
             "commit=" + freeze["manifest"]["git_commit"][:8],
         )
