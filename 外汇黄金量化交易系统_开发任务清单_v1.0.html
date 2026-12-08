@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">75</b> 已实现</span>
+    <span><b id="implDone">76</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">46</b> 待开发</span>
+    <span><b id="implTodo">45</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -684,7 +684,7 @@ const EPICS = [
     id:"E5", title:"策略研发", phase:"策略", weeks:"W8–W10", goal:"产出 2–3 个通过门槛、低相关、可冻结的策略。",
     tasks:[
       {id:"T5.1",title:"策略基类与规范",desc:"状态机、信号字段、日志、参数 schema。",acc:"新策略可自动接入回测与风控。",dep:"T3.2",est:1,p:"P0",impl:"done"},
-      {id:"T5.2",title:"S1 趋势突破 v1",desc:"Donchian 55 + ADX 20 + 1.5 ATR 止损 + 移动止损。",acc:"4 品种独立回测；达标或明确淘汰。",dep:"T5.1",est:4,p:"P0"},
+      {id:"T5.2",title:"S1 趋势突破 v1",desc:"Donchian 55 + ADX 20 + 1.5 ATR 止损 + 移动止损。",acc:"4 品种独立回测；达标或明确淘汰。",dep:"T5.1",est:4,p:"P0",impl:"done"},
       {id:"T5.3",title:"S1 参数与 regime 分析",desc:"参数邻域、趋势/震荡、年份拆分。",acc:"参数平台存在；失效区间有解释。",dep:"T5.2",est:2,p:"P0"},
       {id:"T5.4",title:"S2 伦敦 ORB v1",desc:"30 分钟区间、缓冲、单次入场、日内平仓。",acc:"EUR/GBP 回测；滑点敏感度可接受。",dep:"T5.1",est:4,p:"P0"},
       {id:"T5.5",title:"S2 过滤器",desc:"区间宽度分位、点差、新闻窗口。",acc:"提升盈亏比或回撤，且样本量足够。",dep:"T5.4",est:2,p:"P0"},

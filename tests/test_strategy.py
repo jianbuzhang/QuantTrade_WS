@@ -9,6 +9,7 @@ from server.backtest import event_timestamps_monotonic, run_strategy_backtest
 from server.strategy import (
     BaseStrategy,
     EmaCrossStrategy,
+    S1TrendBreakout,
     Signal,
     StrategyContext,
     StrategyValidationError,
@@ -87,6 +88,49 @@ class DummyStrategy(BaseStrategy):
             stop_loss=context.bar["close"] - 1,
             take_profit=context.bar["close"] + 2,
         )
+
+
+def test_s1_trend_breakout_signals() -> None:
+    strategy = S1TrendBreakout()
+    breakout = StrategyContext(
+        ts="2026-12-01T00:00:00+00:00",
+        index=0,
+        bar={"close": 105.0},
+        position=0.0,
+        entry=0.0,
+        equity=100_000.0,
+        features={"donchian_upper": 104.0, "donchian_lower": 98.0, "adx": 25.0, "atr": 2.0},
+    )
+    signal = strategy.on_bar(breakout)
+    assert signal is not None and signal.side == "buy"
+    assert signal.stop_loss == 102.0
+    assert signal.take_profit == 111.0
+    assert "Donchian" in signal.reason
+
+    exit_context = StrategyContext(
+        ts="2026-12-01T01:00:00+00:00",
+        index=1,
+        bar={"close": 97.0},
+        position=0.1,
+        entry=105.0,
+        equity=99_000.0,
+        features={"donchian_upper": 104.0, "donchian_lower": 98.0, "adx": 15.0, "atr": 2.0},
+    )
+    exit_signal = strategy.on_bar(exit_context)
+    assert exit_signal is not None and exit_signal.side == "sell"
+    assert exit_signal.target_position == 0.0
+
+    weak = StrategyContext(
+        ts="2026-12-01T02:00:00+00:00",
+        index=2,
+        bar={"close": 106.0},
+        position=0.0,
+        entry=0.0,
+        equity=100_000.0,
+        features={"donchian_upper": 104.0, "donchian_lower": 98.0, "adx": 15.0, "atr": 2.0},
+    )
+    assert strategy.on_bar(weak) is None
+    assert any(item["id"] == "s1_trend_breakout" for item in strategy_catalog())
 
 
 def test_base_strategy_state_machine_and_validation() -> None:

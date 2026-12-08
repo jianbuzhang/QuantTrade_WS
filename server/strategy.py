@@ -158,7 +158,63 @@ class EmaCrossStrategy(Strategy):
         return None
 
 
-STRATEGIES: dict[str, type[Strategy]] = {"ema_cross": EmaCrossStrategy}
+class S1TrendBreakout(BaseStrategy):
+    name = "s1_trend_breakout"
+    params_schema = {
+        "donchian_period": "Donchian 周期",
+        "adx_threshold": "ADX 过滤阈值",
+        "atr_multiple": "ATR 止损倍数",
+        "qty": "下单手数",
+    }
+
+    def __init__(
+        self,
+        donchian_period: int = 55,
+        adx_threshold: float = 20.0,
+        atr_multiple: float = 1.5,
+        qty: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self.params = {
+            "donchian_period": donchian_period,
+            "adx_threshold": adx_threshold,
+            "atr_multiple": atr_multiple,
+            "qty": qty,
+        }
+
+    def generate(self, context: StrategyContext) -> Signal | None:
+        upper = context.features.get("donchian_upper")
+        lower = context.features.get("donchian_lower")
+        adx = context.features.get("adx")
+        atr = context.features.get("atr")
+        if upper is None or lower is None or adx is None or atr is None or atr <= 0:
+            return None
+        close = float(context.bar["close"])
+        qty = float(self.params["qty"])
+        multiple = float(self.params["atr_multiple"])
+        if context.position <= 0 and close > upper and adx >= float(self.params["adx_threshold"]):
+            return Signal(
+                side="buy",
+                qty=qty,
+                stop_loss=round(close - multiple * atr, 5),
+                take_profit=round(close + multiple * 2 * atr, 5),
+                reason=f"Donchian breakout close={close:.4f} upper={upper:.4f} adx={adx:.1f}",
+                target_position=qty,
+            )
+        if context.position > 0 and close < lower:
+            return Signal(
+                side="sell",
+                qty=min(qty, context.position),
+                reason=f"Donchian exit close={close:.4f} lower={lower:.4f}",
+                target_position=0.0,
+            )
+        return None
+
+
+STRATEGIES: dict[str, type[Strategy]] = {
+    "ema_cross": EmaCrossStrategy,
+    "s1_trend_breakout": S1TrendBreakout,
+}
 
 
 def strategy_catalog() -> list[dict[str, Any]]:
