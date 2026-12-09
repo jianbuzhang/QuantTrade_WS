@@ -37,5 +37,5 @@ ORDER_ROUTING: dict[str, Any] = _orders_doc
 
 CONFIG_STATUS: dict[str, Any] = validate_configs(_instruments_doc, _risk_doc, _costs_doc, AUTH)
 
-APP_VERSION = "0.40.0"
+APP_VERSION = "0.41.0"
 APP_NAME = "QT Console BFF"

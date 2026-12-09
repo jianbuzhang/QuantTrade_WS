@@ -127,6 +127,15 @@ class AcceptanceSignRequest(BaseModel):
     comment: str = Field(default="", max_length=1000)
 
 
+class MetaLabelRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    strategy: str = Field(default="s1_trend_breakout", max_length=60)
+    horizon: int = Field(default=10, ge=1, le=200)
+    folds: int = Field(default=5, ge=2, le=10)
+    threshold: float = Field(default=0.55, gt=0, lt=1)
+    embargo: int = Field(default=2, ge=0, le=50)
+
+
 class ParameterScanRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     strategy: str = Field(default="s1_trend_breakout", max_length=60)

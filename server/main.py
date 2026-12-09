@@ -32,6 +32,7 @@ from . import cost_calibration as cost_calibration_platform
 from . import data as data_platform
 from . import execution_compare as execution_compare_platform
 from . import features as feature_platform
+from . import meta_label as meta_label_platform
 from . import monte_carlo as monte_carlo_platform
 from . import parameter_scan as parameter_scan_platform
 from . import portfolio as portfolio_platform
@@ -71,6 +72,7 @@ from .models import (
     FlattenAllRequest,
     KillSwitchRequest,
     LoginRequest,
+    MetaLabelRequest,
     OrderCreateRequest,
     OrderModifyRequest,
     OrderPreviewRequest,
@@ -1549,6 +1551,37 @@ def research_cointegration(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/research/meta-label", tags=["features"], status_code=201)
+def research_meta_label(
+    payload: MetaLabelRequest,
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M15"),
+    limit: int = Query(default=5000, ge=200, le=50000),
+    session: Session = Depends(require_risk),
+):
+    try:
+        frame = data_platform.load_frame(symbol, timeframe).tail(limit)
+        result = meta_label_platform.run_meta_label(
+            frame,
+            payload.strategy,
+            payload.horizon,
+            payload.folds,
+            payload.threshold,
+            payload.embargo,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "META_LABEL_RUN",
+        session.username,
+        f"{symbol} {timeframe} {payload.strategy} samples={result['samples']} "
+        f"ok={result['ok']} backend={result['backend']}",
+    )
+    return result
 
 
 @app.post("/api/v1/backtest/pair", tags=["backtest"], status_code=201)
