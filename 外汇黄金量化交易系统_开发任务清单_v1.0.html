@@ -396,14 +396,14 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">85</b> 已实现</span>
+    <span><b id="implDone">86</b> 已实现</span>
     <span><b id="implPartial">4</b> 部分</span>
-    <span><b id="implTodo">35</b> 待开发</span>
+    <span><b id="implTodo">34</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.37.0 · Iteration 37）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
+    <b>当前实现进度（v0.38.0 · Iteration 38）：</b>10 页控制台、手动下单闭环、策略干预、Kill Switch、
     改单/部分平仓、移动端应急、系统业务流已完成。
     <b>T1.3–T1.6 / T1.8 数据平台</b>（Parquet/manifest/API/UTC 日历/质量审计/成本入库）、
     <b>T6.1–T6.7 风控体系</b>（参数/仓位/检查链/熔断/过滤/Kill Switch/测试，状态覆盖率 92%）、
@@ -775,7 +775,7 @@ const EPICS = [
       {id:"T10.1",title:"模拟盘部署与冻结",desc:"部署清单、版本/commit/配置哈希/策略参数冻结。",acc:"部署清单完成；版本可追溯。",dep:"T9.8",est:1,p:"P0",impl:"done"},
       {id:"T10.2",title:"四周运行与巡检",desc:"每日检查心跳、成交、告警、对账。",acc:"连续 4 周无重大事故；日志完整。",dep:"T10.1",est:4,p:"P0",impl:"partial"},
       {id:"T10.3",title:"理论与实际成交对比",desc:"滑点、延迟、成交率、点差。",acc:"实际滑点不超过假设 1.5 倍。",dep:"T10.2",est:2,p:"P0",impl:"done"},
-      {id:"T10.4",title:"告警与恢复实战",desc:"真实触发并处理至少 3 类告警。",acc:"处理时长与 Runbook 一致。",dep:"T10.2",est:1,p:"P1"},
+      {id:"T10.4",title:"告警与恢复实战",desc:"真实触发并处理至少 3 类告警。",acc:"处理时长与 Runbook 一致。",dep:"T10.2",est:1,p:"P1",impl:"done"},
       {id:"T10.5",title:"成本模型校准",desc:"用实际数据更新点差、滑点、swap。",acc:"回测成本与实盘偏差小于 20%。",dep:"T10.3",est:1,p:"P0"},
       {id:"T10.6",title:"模拟盘验收报告",desc:"汇总绩效、事故、偏差与 Go/No-Go。",acc:"相关人签字确认。",dep:"T10.5",est:1,p:"P0"}
     ]

@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import alert_review as alert_review_platform
 from . import backtest_store
 from . import data as data_platform
 from . import execution_compare as execution_compare_platform
@@ -55,6 +56,7 @@ from .logs import log_event, log_file, logs_schema, query_logs
 from .market import MarketSimulator
 from .metrics import HTTP_LATENCY, HTTP_REQUESTS, metrics_payload
 from .models import (
+    AlertReviewRequest,
     ApprovalCreateRequest,
     ApprovalDecisionRequest,
     ApprovalRejectRequest,
@@ -1518,6 +1520,44 @@ def runbook_drill(
         return STATE.runbook_drill(runbook_id, notes or "", session.username)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/alerts/reviews", tags=["console"])
+def alert_reviews():
+    """Postmortem review coverage, MTTA and runbook SLA compliance."""
+    return alert_review_platform.summary(STATE.alerts)
+
+
+@app.post("/api/v1/alerts/{alert_id}/review", tags=["console"], status_code=201)
+def alert_review(
+    alert_id: str,
+    payload: AlertReviewRequest,
+    session: Session = Depends(require_risk),
+):
+    try:
+        bundle = STATE.alert_runbook(alert_id)
+        review = alert_review_platform.review_alert(
+            bundle["alert"],
+            bundle["runbook"],
+            session.username,
+            payload.disposition,
+            payload.actions,
+            payload.notes,
+            payload.resolved_at,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "ALERT_REVIEW",
+        session.username,
+        f"{alert_id} {review['runbook_id']} within_sla={review['within_sla']}",
+    )
+    return {
+        "review": review,
+        "summary": alert_review_platform.summary(STATE.alerts),
+    }
 
 
 @app.get("/api/v1/alerts/{alert_id}/runbook", tags=["console"])

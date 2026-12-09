@@ -103,6 +103,14 @@ class ApprovalRejectRequest(BaseModel):
     reason: str = Field(default="", max_length=300)
 
 
+class AlertReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    disposition: str = Field(default="true_positive", max_length=40)
+    actions: list[str] = Field(default_factory=list, max_length=20)
+    notes: str = Field(default="", max_length=1000)
+    resolved_at: str | None = Field(default=None, max_length=40)
+
+
 class FlattenAllRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     confirm: str
