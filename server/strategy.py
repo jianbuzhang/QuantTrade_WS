@@ -327,10 +327,74 @@ class S2LondonORB(BaseStrategy):
         return None
 
 
+class S3MeanReversion(BaseStrategy):
+    name = "s3_mean_reversion"
+    params_schema = {
+        "rsi_low": "RSI 超卖阈值",
+        "rsi_high": "RSI 超买阈值",
+        "atr_multiple": "ATR 止损倍数",
+        "qty": "下单手数",
+    }
+
+    def __init__(
+        self,
+        rsi_low: float = 30.0,
+        rsi_high: float = 70.0,
+        atr_multiple: float = 1.5,
+        qty: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self.params = {
+            "rsi_low": rsi_low,
+            "rsi_high": rsi_high,
+            "atr_multiple": atr_multiple,
+            "qty": qty,
+        }
+
+    def generate(self, context: StrategyContext) -> Signal | None:
+        lower = context.features.get("bb_lower")
+        upper = context.features.get("bb_upper")
+        mid = context.features.get("bb_mid")
+        rsi = context.features.get("rsi")
+        atr = context.features.get("atr")
+        if None in (lower, upper, mid, rsi) or not atr or atr <= 0:
+            return None
+        close = float(context.bar["close"])
+        qty = float(self.params["qty"])
+        multiple = float(self.params["atr_multiple"])
+        if context.position <= 0 and close < lower and rsi < float(self.params["rsi_low"]):
+            return Signal(
+                side="buy",
+                qty=qty,
+                stop_loss=round(close - multiple * atr, 5),
+                take_profit=round(mid, 5),
+                reason=f"mean reversion long close={close:.4f} lower={lower:.4f} rsi={rsi:.1f}",
+                target_position=qty,
+            )
+        if context.position > 0 and (close >= mid or rsi > float(self.params["rsi_high"])):
+            return Signal(
+                side="sell",
+                qty=min(qty, context.position),
+                reason=f"mean reversion exit close={close:.4f} mid={mid:.4f} rsi={rsi:.1f}",
+                target_position=0.0,
+            )
+        if context.position == 0 and close > upper and rsi > float(self.params["rsi_high"]):
+            return Signal(
+                side="sell",
+                qty=qty,
+                stop_loss=round(close + multiple * atr, 5),
+                take_profit=round(mid, 5),
+                reason=f"mean reversion short close={close:.4f} upper={upper:.4f} rsi={rsi:.1f}",
+                target_position=-qty,
+            )
+        return None
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
     "ema_cross": EmaCrossStrategy,
     "s1_trend_breakout": S1TrendBreakout,
     "s2_london_orb": S2LondonORB,
+    "s3_mean_reversion": S3MeanReversion,
 }
 
 

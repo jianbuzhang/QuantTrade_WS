@@ -11,6 +11,7 @@ from server.strategy import (
     EmaCrossStrategy,
     S1TrendBreakout,
     S2LondonORB,
+    S3MeanReversion,
     Signal,
     StrategyContext,
     StrategyValidationError,
@@ -178,6 +179,31 @@ def test_s2_filters_block_low_range_and_high_spread() -> None:
     high_spread = S2LondonORB(spread_z_limit=1.0)
     assert high_spread.on_bar(ctx("2026-12-01T08:00:00+00:00", 101.0, 99.0, 100.0, 4.0)) is None
     assert high_spread.on_bar(ctx("2026-12-01T08:40:00+00:00", 102.8, 101.8, 102.6, 4.0)) is None
+
+
+def test_s3_mean_reversion_long_short_and_exit() -> None:
+    strategy = S3MeanReversion()
+
+    def ctx(close, position=0.0, rsi=20.0, lower=96.0, mid=100.0, upper=104.0):
+        return StrategyContext(
+            ts="2026-12-01T00:00:00+00:00",
+            index=0,
+            bar={"close": close},
+            position=position,
+            entry=close,
+            equity=100_000.0,
+            features={"bb_lower": lower, "bb_mid": mid, "bb_upper": upper, "rsi": rsi, "atr": 2.0},
+        )
+
+    long_signal = strategy.on_bar(ctx(95.0, rsi=25.0))
+    assert long_signal is not None and long_signal.side == "buy"
+    assert long_signal.stop_loss == 92.0
+    assert long_signal.take_profit == 100.0
+    exit_signal = strategy.on_bar(ctx(100.5, position=0.1, rsi=55.0))
+    assert exit_signal is not None and exit_signal.side == "sell"
+    short_signal = strategy.on_bar(ctx(105.0, rsi=75.0))
+    assert short_signal is not None and short_signal.side == "sell"
+    assert strategy.on_bar(ctx(100.0, rsi=50.0)) is None
 
 
 def test_base_strategy_state_machine_and_validation() -> None:
