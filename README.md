@@ -53,8 +53,9 @@
 - 验收报告：6 项门禁 GO/NO-GO、阻断项与双角色签字
 - 工程治理：ADR 索引、80% 覆盖率门禁、安全审计、周度风险登记、发布一致性检查
 - 研究扩展：参数网格扫描/Top-N/热力图、S4 黄金 regime、S5 EUR/GBP 协整配对
+- ML 元标签：Purged CV、泄漏检查、LightGBM 可选与逻辑回归回退
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
-- 自动化验收：5 个 Vitest + 36 个 Playwright e2e；后端 255 个 pytest
+- 自动化验收：5 个 Vitest + 36 个 Playwright e2e；后端 258 个 pytest
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI
 - 容器化：Docker Compose（BFF + SQLite 卷 + Prometheus + Grafana）+ `/metrics`
 - 系统业务流：4 阶段 12 节点、实时状态、点击节点跳转
