@@ -39,8 +39,11 @@ jobs:
       - name: Mypy
         run: mypy server
 
-      - name: Pytest
-        run: pytest -q
+      - name: Pytest + coverage
+        run: pytest -q --cov=server --cov-report=json:data/coverage.json
+
+      - name: Coverage gate (80%)
+        run: python scripts/coverage_gate.py --report data/coverage.json --threshold 80
 
   frontend:
     name: Vitest + Playwright
