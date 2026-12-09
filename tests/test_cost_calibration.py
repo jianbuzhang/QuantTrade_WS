@@ -37,6 +37,19 @@ def test_cost_calibration_marks_config_fallback() -> None:
     assert report["recommendation"]["slippage_pips_default"] == 0.18
 
 
+def test_cost_calibration_zero_slippage_falls_back() -> None:
+    report = cost_calibration.build_report(
+        "XAUUSD",
+        {"spread": 0.23},
+        [0.22, 0.23],
+        {"orders_submitted": 2, "orders_rejected": 0, "avg_slippage_pips": 0.0},
+    )
+    rows = {row["component"]: row for row in report["rows"]}
+    assert rows["slippage"]["available"] is False
+    assert rows["slippage"]["source"] == "config_fallback"
+    assert report["recommendation"]["slippage_pips_default"] == 0.2
+
+
 def test_cost_calibration_apply_writes_proposal(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(cost_calibration, "CALIBRATION_ROOT", tmp_path / "costs")
     report = cost_calibration.build_report(

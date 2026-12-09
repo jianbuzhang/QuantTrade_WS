@@ -1302,6 +1302,7 @@ def _acceptance_report() -> dict[str, object]:
 @app.get("/api/v1/simulation/acceptance", tags=["validation"])
 def simulation_acceptance():
     report = _acceptance_report()
+    simulation_acceptance_platform.save_report(report)
     report["signatures"] = simulation_acceptance_platform.recent_signatures()
     return report
 
@@ -1311,9 +1312,12 @@ def simulation_acceptance_sign(
     payload: AcceptanceSignRequest,
     session: Session = Depends(require_approver),
 ):
+    report = simulation_acceptance_platform.load_report(payload.report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="验收报告不存在，请重新生成")
     try:
         result = simulation_acceptance_platform.sign_report(
-            _acceptance_report(),
+            report,
             session.username,
             session.role,
             payload.decision,

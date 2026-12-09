@@ -57,6 +57,9 @@ def test_acceptance_signature_requires_two_roles(tmp_path, monkeypatch) -> None:
         simulation_acceptance, "SIGNATURE_PATH", tmp_path / "acceptance" / "signatures.jsonl"
     )
     report = simulation_acceptance.build_report(**inputs(False))
+    path = simulation_acceptance.save_report(report)
+    assert path.endswith(f"{report['report_id']}.json")
+    assert simulation_acceptance.load_report(report["report_id"])["decision"] == "NO-GO"
     try:
         simulation_acceptance.sign_report(report, "risk.demo", "risk", "APPROVED", "", "NO")
     except ValueError as exc:

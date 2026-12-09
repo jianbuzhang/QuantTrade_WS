@@ -122,6 +122,7 @@ class CostCalibrationApplyRequest(BaseModel):
 class AcceptanceSignRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     confirm: str
+    report_id: str = Field(min_length=5, max_length=60, pattern=r"^ACC-[A-Za-z0-9-]+$")
     decision: str = Field(default="APPROVED", max_length=20)
     comment: str = Field(default="", max_length=1000)
 

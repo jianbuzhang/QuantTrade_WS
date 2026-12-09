@@ -102,10 +102,11 @@ def build_report(
         )
     )
     spread_source = "SIM spread_history" if recent else "SIM quote" if quote else "config_fallback"
-    has_execution = (
-        int(execution.get("orders_submitted", 0)) + int(execution.get("orders_rejected", 0)) > 0
+    reported_slippage = float(execution.get("avg_slippage_pips", 0) or 0)
+    has_slippage = reported_slippage > 0
+    observed_slippage = (
+        reported_slippage if has_slippage else float(COSTS.get("slippage_pips_default", 0.2))
     )
-    observed_slippage = float(execution.get("avg_slippage_pips", 0)) if has_execution else 0.0
     swaps = COSTS.get("swaps", {}).get(symbol, {})
     assumed_swap = (abs(float(swaps.get("long", 0))) + abs(float(swaps.get("short", 0)))) / 2
     assumed = {
@@ -123,13 +124,13 @@ def build_report(
     sources = {
         "spread": spread_source,
         "commission": "config_fallback",
-        "slippage": "SIM execution_summary" if has_execution else "config_fallback",
+        "slippage": "SIM execution_summary" if has_slippage else "config_fallback",
         "swap": "config_fallback",
     }
     available = {
         "spread": bool(recent) or bool(quote),
         "commission": False,
-        "slippage": has_execution,
+        "slippage": has_slippage,
         "swap": False,
     }
     units = {"spread": "price", "commission": "USD/lot", "slippage": "pips", "swap": "USD/lot/day"}
@@ -145,6 +146,7 @@ def build_report(
                 "orders_submitted": int(execution.get("orders_submitted", 0)),
                 "orders_rejected": int(execution.get("orders_rejected", 0)),
                 "fill_rate_pct": execution.get("fill_rate_pct", 0),
+                "slippage_reported_pips": reported_slippage,
             },
             "recommendation": {
                 "spread": _round(observed_spread),

@@ -142,6 +142,29 @@ def build_report(
     }
 
 
+def save_report(report: dict[str, Any]) -> str:
+    ACCEPTANCE_ROOT.mkdir(parents=True, exist_ok=True)
+    path = ACCEPTANCE_ROOT / f"{report.get('report_id')}.json"
+    if not path.exists():
+        path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        return str(path.relative_to(ROOT)).replace("\\", "/")
+    except ValueError:
+        return str(path).replace("\\", "/")
+
+
+def load_report(report_id: str) -> dict[str, Any] | None:
+    if not report_id.startswith("ACC-") or "/" in report_id or "\\" in report_id:
+        return None
+    path = ACCEPTANCE_ROOT / f"{report_id}.json"
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+
+
 def _signatures() -> list[dict[str, Any]]:
     if not SIGNATURE_PATH.exists():
         return []
