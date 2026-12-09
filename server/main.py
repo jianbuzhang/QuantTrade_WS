@@ -1574,12 +1574,10 @@ def backtest_pair(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    STATE.audit_external(
-        "PAIR_BACKTEST",
-        session.username,
-        f"{symbol_a}/{symbol_b} {timeframe} trades={result['trades']} "
-        f"return={result['metrics']['total_return_pct']}",
-    )
+    detail = f"{symbol_a}/{symbol_b} {timeframe} ok={result['ok']} trades={result['trades']}"
+    if result.get("metrics"):
+        detail += f" return={result['metrics']['total_return_pct']}"
+    STATE.audit_external("PAIR_BACKTEST", session.username, detail)
     return result
 
 
