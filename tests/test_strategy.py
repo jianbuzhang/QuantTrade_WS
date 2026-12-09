@@ -10,6 +10,7 @@ from server.strategy import (
     BaseStrategy,
     EmaCrossStrategy,
     S1TrendBreakout,
+    S2LondonORB,
     Signal,
     StrategyContext,
     StrategyValidationError,
@@ -131,6 +132,30 @@ def test_s1_trend_breakout_signals() -> None:
     )
     assert strategy.on_bar(weak) is None
     assert any(item["id"] == "s1_trend_breakout" for item in strategy_catalog())
+
+
+def test_s2_london_orb_range_breakout_and_exit() -> None:
+    strategy = S2LondonORB(buffer_pips=2, pip_size=0.01)
+
+    def ctx(ts: str, high: float, low: float, close: float, position: float = 0.0):
+        return StrategyContext(
+            ts=ts,
+            index=0,
+            bar={"high": high, "low": low, "close": close},
+            position=position,
+            entry=close,
+            equity=100_000.0,
+            features={},
+        )
+
+    assert strategy.on_bar(ctx("2026-12-01T08:00:00+00:00", 101.0, 99.0, 100.0)) is None
+    assert strategy.on_bar(ctx("2026-12-01T08:15:00+00:00", 101.5, 99.5, 100.5)) is None
+    buy = strategy.on_bar(ctx("2026-12-01T08:40:00+00:00", 102.8, 101.8, 102.6))
+    assert buy is not None and buy.side == "buy"
+    assert buy.stop_loss == 99.0
+    assert "ORB" in buy.reason
+    exit_signal = strategy.on_bar(ctx("2026-12-01T21:00:00+00:00", 102.0, 101.0, 101.5, 0.1))
+    assert exit_signal is not None and exit_signal.side == "sell"
 
 
 def test_base_strategy_state_machine_and_validation() -> None:

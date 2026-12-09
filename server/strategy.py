@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import pandas as pd
+
 Side = Literal["buy", "sell"]
 
 
@@ -211,9 +213,102 @@ class S1TrendBreakout(BaseStrategy):
         return None
 
 
+class S2LondonORB(BaseStrategy):
+    name = "s2_london_orb"
+    params_schema = {
+        "session_hour": "伦敦开盘小时（UTC）",
+        "range_minutes": "开盘区间分钟",
+        "buffer_pips": "突破缓冲 pips",
+        "qty": "下单手数",
+        "exit_hour": "日内平仓小时（UTC）",
+        "pip_size": "pip 大小",
+    }
+
+    def __init__(
+        self,
+        session_hour: int = 8,
+        range_minutes: int = 30,
+        buffer_pips: float = 2.0,
+        qty: float = 0.1,
+        exit_hour: int = 21,
+        pip_size: float = 0.01,
+    ) -> None:
+        super().__init__()
+        self.params = {
+            "session_hour": session_hour,
+            "range_minutes": range_minutes,
+            "buffer_pips": buffer_pips,
+            "qty": qty,
+            "exit_hour": exit_hour,
+            "pip_size": pip_size,
+        }
+        self._day = None
+        self._range_high: float | None = None
+        self._range_low: float | None = None
+        self._entered = False
+
+    def generate(self, context: StrategyContext) -> Signal | None:
+        stamp = pd.Timestamp(context.ts)
+        day = stamp.date()
+        if day != self._day:
+            self._day = day
+            self._range_high = None
+            self._range_low = None
+            self._entered = False
+        hour = stamp.hour
+        minute = stamp.minute
+        session_hour = int(self.params["session_hour"])
+        range_end = session_hour * 60 + int(self.params["range_minutes"])
+        current = hour * 60 + minute
+        if session_hour * 60 <= current < range_end:
+            high = float(context.bar["high"])
+            low = float(context.bar["low"])
+            self._range_high = high if self._range_high is None else max(self._range_high, high)
+            self._range_low = low if self._range_low is None else min(self._range_low, low)
+            return None
+        if self._entered and (hour >= int(self.params["exit_hour"]) or hour < session_hour):
+            return Signal(
+                side="sell",
+                qty=min(float(self.params["qty"]), context.position),
+                reason="ORB session exit",
+                target_position=0.0,
+            )
+        if self._range_high is None or self._range_low is None or self._entered:
+            return None
+        if hour >= int(self.params["exit_hour"]):
+            return None
+        close = float(context.bar["close"])
+        buffer = float(self.params["buffer_pips"]) * float(self.params["pip_size"])
+        qty = float(self.params["qty"])
+        if close > self._range_high + buffer:
+            self._entered = True
+            risk = max(0.01, close - self._range_low)
+            return Signal(
+                side="buy",
+                qty=qty,
+                stop_loss=round(self._range_low, 5),
+                take_profit=round(close + risk * 1.5, 5),
+                reason=f"ORB long breakout {self._range_high:.4f}+{buffer:.4f}",
+                target_position=qty,
+            )
+        if close < self._range_low - buffer:
+            self._entered = True
+            risk = max(0.01, self._range_high - close)
+            return Signal(
+                side="sell",
+                qty=qty,
+                stop_loss=round(self._range_high, 5),
+                take_profit=round(close - risk * 1.5, 5),
+                reason=f"ORB short breakout {self._range_low:.4f}-{buffer:.4f}",
+                target_position=-qty,
+            )
+        return None
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
     "ema_cross": EmaCrossStrategy,
     "s1_trend_breakout": S1TrendBreakout,
+    "s2_london_orb": S2LondonORB,
 }
 
 
