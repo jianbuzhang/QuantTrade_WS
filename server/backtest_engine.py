@@ -159,7 +159,7 @@ class BacktestEngine:
             feature_row = {
                 key: value
                 for key, value in self.features.iloc[index].to_dict().items()
-                if key not in ("ts", "open", "high", "low", "close", "volume", "regime", "spread")
+                if key not in ("ts", "open", "high", "low", "close", "volume", "spread")
             }
         return {
             "ts": ts,

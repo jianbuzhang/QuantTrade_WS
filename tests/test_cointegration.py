@@ -14,8 +14,9 @@ def pair_frames(rows: int = 500) -> tuple[pd.DataFrame, pd.DataFrame]:
     start = datetime(2026, 1, 1, tzinfo=UTC)
     ts = pd.date_range(start, periods=rows, freq="15min", tz=UTC)
     rng = np.random.default_rng(7)
-    base = 1.08 + np.cumsum(rng.normal(0, 0.0002, rows))
-    hedge = 0.85 + np.cumsum(rng.normal(0, 0.00018, rows))
+    common = rng.normal(0, 0.0002, rows)
+    base = 1.08 + np.cumsum(common)
+    hedge = 0.85 + np.cumsum(common * 0.8 + rng.normal(0, 0.00002, rows))
     primary = pd.DataFrame(
         {
             "ts": ts,

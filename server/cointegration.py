@@ -53,6 +53,18 @@ def pair_backtest(
     from .strategy import S5Cointegration
     from .strategy_analysis import _run
 
+    diagnostics = cointegration_report(primary, hedge, window)
+    if not diagnostics["ok"]:
+        return {
+            "ok": False,
+            "params": S5Cointegration(entry_z, exit_z, stop_z, qty).snapshot()["params"],
+            "diagnostics": diagnostics,
+            "metrics": {},
+            "costs": {},
+            "trades": 0,
+            "bars": 0,
+            "detail": "价差相关性不足，禁止配对交易",
+        }
     frame = build_pair_frame(primary, hedge, window)
     strategy = S5Cointegration(entry_z, exit_z, stop_z, qty)
     result, _ = _run(frame, strategy, initial_equity)
@@ -60,7 +72,7 @@ def pair_backtest(
     return {
         "ok": True,
         "params": strategy.snapshot()["params"],
-        "diagnostics": cointegration_report(primary, hedge, window),
+        "diagnostics": diagnostics,
         "metrics": report["metrics"],
         "costs": report["costs"],
         "trades": len(result.trades),
