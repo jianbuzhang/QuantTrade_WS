@@ -111,6 +111,14 @@ class AlertReviewRequest(BaseModel):
     resolved_at: str | None = Field(default=None, max_length=40)
 
 
+class CostCalibrationApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    confirm: str
+    symbol: str = Field(default="XAUUSD", max_length=20)
+    date: str | None = Field(default=None, max_length=20)
+    reason: str = Field(default="", max_length=300)
+
+
 class FlattenAllRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     confirm: str

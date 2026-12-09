@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import alert_review as alert_review_platform
 from . import backtest_store
+from . import cost_calibration as cost_calibration_platform
 from . import data as data_platform
 from . import execution_compare as execution_compare_platform
 from . import features as feature_platform
@@ -61,6 +62,7 @@ from .models import (
     ApprovalDecisionRequest,
     ApprovalRejectRequest,
     ClosePositionRequest,
+    CostCalibrationApplyRequest,
     FlattenAllRequest,
     KillSwitchRequest,
     LoginRequest,
@@ -1291,6 +1293,50 @@ def validation_execution_compare(
         theory["latency_ms"],
         float(actual.get("p50_latency_ms", 0)),
     )
+
+
+def _cost_calibration_report(symbol: str, date: str | None) -> dict[str, object]:
+    symbol = symbol.upper()
+    if symbol not in INSTRUMENTS:
+        raise HTTPException(status_code=400, detail=f"未知品种：{symbol}")
+    return cost_calibration_platform.build_report(
+        symbol,
+        STATE.quotes.get(symbol),
+        STATE.spread_history.get(symbol, []),
+        STATE.execution_summary(date),
+    )
+
+
+@app.get("/api/v1/validation/cost-calibration", tags=["validation"])
+def validation_cost_calibration(
+    symbol: str = Query(default="XAUUSD"),
+    date: str | None = Query(default=None),
+):
+    return _cost_calibration_report(symbol, date)
+
+
+@app.post("/api/v1/validation/cost-calibration/apply", tags=["validation"], status_code=201)
+def validation_cost_calibration_apply(
+    payload: CostCalibrationApplyRequest,
+    session: Session = Depends(require_risk),
+):
+    if payload.confirm != "CALIBRATE":
+        raise HTTPException(status_code=400, detail="confirm 必须为 CALIBRATE")
+    report = _cost_calibration_report(payload.symbol, payload.date)
+    try:
+        proposal = cost_calibration_platform.apply_report(report, session.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    STATE.audit_external(
+        "COST_CALIBRATION",
+        session.username,
+        f"{payload.symbol} max_dev={report['max_deviation_pct']}% path={proposal['path']}",
+    )
+    return {
+        "proposal": proposal,
+        "report": report,
+        "reason": payload.reason,
+    }
 
 
 @app.post("/api/v1/backtest/run", tags=["backtest"], status_code=201)
