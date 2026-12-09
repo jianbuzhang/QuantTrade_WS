@@ -32,6 +32,7 @@ from . import monte_carlo as monte_carlo_platform
 from . import portfolio as portfolio_platform
 from . import research as research_platform
 from . import scorecard as scorecard_platform
+from . import simulation as simulation_platform
 from . import strategy_analysis as strategy_analysis_platform
 from . import strategy_freeze as strategy_freeze_platform
 from . import validation as validation_platform
@@ -1222,6 +1223,51 @@ def strategies_freeze(session: Session = Depends(require_risk)):
         session.username,
         f"策略冻结 {result['manifest']['version']} strategies={len(result['manifest']['strategies'])}",
     )
+    return result
+
+
+def _simulation_payload() -> dict[str, object]:
+    connectivity = STATE._connectivity()
+    audit = STATE.audit_verify()
+    return {
+        "heartbeat_ms": connectivity.get("heartbeat_ms", 999),
+        "tick_age_s": connectivity.get("tick_age_s", 99),
+        "reconcile_ok": STATE.reconcile_ok,
+        "sync_ok": STATE.sync_ok,
+        "audit_ok": audit.get("ok", False),
+        "audit_head": audit.get("head_seq", 0),
+        "unacknowledged": sum(1 for alert in STATE.alerts if not alert.get("acknowledged")),
+        "kill_switch": STATE.kill_active,
+    }
+
+
+@app.get("/api/v1/simulation/status", tags=["validation"])
+def simulation_status():
+    return simulation_platform.status(_simulation_payload())
+
+
+@app.post("/api/v1/simulation/start", tags=["validation"], status_code=201)
+def simulation_start(
+    days: int = Query(default=28, ge=1, le=120),
+    session: Session = Depends(require_risk),
+):
+    result = simulation_platform.start_run(days, session.username)
+    STATE.audit_external("SIMULATION_START", session.username, result["run_id"])
+    return result
+
+
+@app.post("/api/v1/simulation/checkpoint", tags=["validation"], status_code=201)
+def simulation_checkpoint(
+    notes: str | None = Query(default=None),
+    session: Session = Depends(require_risk),
+):
+    try:
+        result = simulation_platform.record_checkpoint(
+            _simulation_payload(), session.username, notes or ""
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    STATE.audit_external("SIMULATION_CHECKPOINT", session.username, f"ok={result['ok']}")
     return result
 
 
