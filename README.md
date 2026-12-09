@@ -7,7 +7,7 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.36.0 · Iteration 36）
+## 当前版本（v0.37.0 · Iteration 37）
 
 - 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计

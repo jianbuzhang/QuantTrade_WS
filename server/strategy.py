@@ -357,8 +357,13 @@ class S3MeanReversion(BaseStrategy):
         mid = context.features.get("bb_mid")
         rsi = context.features.get("rsi")
         atr = context.features.get("atr")
-        if None in (lower, upper, mid, rsi) or not atr or atr <= 0:
+        if lower is None or upper is None or mid is None or rsi is None or atr is None or atr <= 0:
             return None
+        lower = float(lower)
+        upper = float(upper)
+        mid = float(mid)
+        rsi = float(rsi)
+        atr = float(atr)
         close = float(context.bar["close"])
         qty = float(self.params["qty"])
         multiple = float(self.params["atr_multiple"])

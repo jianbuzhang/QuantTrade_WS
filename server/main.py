@@ -29,6 +29,7 @@ from . import backtest_store
 from . import data as data_platform
 from . import features as feature_platform
 from . import monte_carlo as monte_carlo_platform
+from . import portfolio as portfolio_platform
 from . import research as research_platform
 from . import scorecard as scorecard_platform
 from . import strategy_analysis as strategy_analysis_platform
@@ -1190,6 +1191,18 @@ def research_parameter_groups(
     if not frames:
         raise HTTPException(status_code=404, detail="没有可用数据")
     return strategy_analysis_platform.multi_symbol_parameter_groups(frames)
+
+
+@app.get("/api/v1/research/portfolio", tags=["features"])
+def research_portfolio(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="H1"),
+):
+    try:
+        frame = data_platform.load_frame(symbol, timeframe)
+        return portfolio_platform.portfolio_report(frame)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/backtest/run", tags=["backtest"], status_code=201)
