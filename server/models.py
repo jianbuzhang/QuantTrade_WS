@@ -127,6 +127,13 @@ class AcceptanceSignRequest(BaseModel):
     comment: str = Field(default="", max_length=1000)
 
 
+class ParameterScanRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    strategy: str = Field(default="s1_trend_breakout", max_length=60)
+    grid: dict[str, list[float | int]] = Field(default_factory=dict)
+    top_n: int = Field(default=10, ge=1, le=50)
+
+
 class RiskRegisterCreateRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     week: str = Field(min_length=7, max_length=8)

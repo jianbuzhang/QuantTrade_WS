@@ -32,6 +32,7 @@ from . import data as data_platform
 from . import execution_compare as execution_compare_platform
 from . import features as feature_platform
 from . import monte_carlo as monte_carlo_platform
+from . import parameter_scan as parameter_scan_platform
 from . import portfolio as portfolio_platform
 from . import research as research_platform
 from . import risk_register as risk_register_platform
@@ -72,6 +73,7 @@ from .models import (
     OrderCreateRequest,
     OrderModifyRequest,
     OrderPreviewRequest,
+    ParameterScanRequest,
     PositionSizeRequest,
     RiskRegisterCreateRequest,
     RiskRegisterStatusRequest,
@@ -1486,6 +1488,37 @@ def backtest_run(
         "BACKTEST_RUN",
         session.username,
         f"{symbol} {timeframe} {strategy} run={result['run_id']}",
+    )
+    return result
+
+
+@app.post("/api/v1/backtest/scan", tags=["backtest"], status_code=201)
+def backtest_scan(
+    payload: ParameterScanRequest,
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="M15"),
+    initial_equity: float = Query(default=100_000.0, gt=0),
+    limit: int = Query(default=20000, ge=50, le=50000),
+    session: Session = Depends(require_risk),
+):
+    try:
+        frame = data_platform.load_frame(symbol, timeframe).tail(limit)
+        result = parameter_scan_platform.scan_parameters(
+            frame,
+            payload.strategy,
+            payload.grid or None,
+            initial_equity,
+            payload.top_n,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "PARAMETER_SCAN",
+        session.username,
+        f"{symbol} {timeframe} {payload.strategy} combos={result['combinations']} "
+        f"elapsed={result['elapsed_seconds']}s",
     )
     return result
 
