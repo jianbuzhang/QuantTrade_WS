@@ -44,8 +44,12 @@
 - 回测引擎：next-bar 撮合、成本分解、保证金/强平、绩效报告与结果存储
 - 验证体系：同构校验、IS/OOS 冻结、Walk-Forward、Purged K-Fold、参数敏感性
 - 上线验证：成本压力、Monte Carlo、Go/No-Go 评分卡、S1/S2/S3 策略族与多品种参数分组
+- 组合初测：相关性矩阵、组合曲线与分散化判断
+- 策略冻结 v1.0：代码 hash/参数/数据 manifest/回测 run/风险检查
+- 模拟盘巡检：运行进度、7 项每日检查与检查点
+- 成交对比：理论/实际滑点、成交率、延迟阈值
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
-- 自动化验收：5 个 Vitest + 15 个 Playwright e2e
+- 自动化验收：5 个 Vitest + 36 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI
 - 容器化：Docker Compose（BFF + SQLite 卷 + Prometheus + Grafana）+ `/metrics`
 - 系统业务流：4 阶段 12 节点、实时状态、点击节点跳转

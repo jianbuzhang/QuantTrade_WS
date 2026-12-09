@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.36.0）
+# QT Console BFF API（v0.37.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -621,6 +621,34 @@ S1 按 regime/年份拆分绩效，Donchian/ADX/ATR 参数网格与 best。
 ### GET `/research/parameter-groups?symbols=&timeframe=`
 
 黄金/外汇参数分组、组内共识参数与理由。
+
+### GET `/research/portfolio?symbol=&timeframe=`
+
+组合初测：权重归一、相关性矩阵、组合权益曲线、最佳单策略与分散化判断。
+
+### GET `/strategies/freeze`
+
+策略冻结 v1.0 清单：代码 SHA-256、参数与 schema、数据 manifest、回测 run、4 项检查。
+
+### POST `/strategies/freeze`
+
+冻结策略 v1.0（risk），写入 `data/freeze/strategy-v1.0.json` 并返回 `audit_id`。
+
+### GET `/simulation/status`
+
+模拟盘运行状态、进度、剩余天数与 7 项巡检结果。
+
+### POST `/simulation/start?days=28`
+
+启动模拟盘运行（risk，1–120 天），返回 `run_id` 与计划结束时间。
+
+### POST `/simulation/checkpoint?notes=`
+
+写入每日检查点（risk），追加 `data/simulation/checkpoints.jsonl`。
+
+### GET `/validation/execution-compare?run_id=&date=`
+
+理论/实际滑点、成交率、延迟对比；滑点 ≤1.5 倍、成交率 ≥80%、延迟 ≤3 倍为通过。
 
 ### GET `/reconcile`
 
