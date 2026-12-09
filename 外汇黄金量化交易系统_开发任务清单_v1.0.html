@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">87</b> 已实现</span>
+    <span><b id="implDone">88</b> 已实现</span>
     <span><b id="implPartial">4</b> 部分</span>
-    <span><b id="implTodo">33</b> 待开发</span>
+    <span><b id="implTodo">32</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -779,7 +779,7 @@ const EPICS = [
       {id:"T10.5",title:"成本模型校准",desc:"用实际数据更新点差、滑点、swap。",acc:"回测成本与实盘偏差小于 20%。",dep:"T10.3",est:1,p:"P0",impl:"done"},
       {id:"T10.6",title:"模拟盘验收报告",desc:"汇总绩效、事故、偏差与 Go/No-Go。",acc:"相关人签字确认。",dep:"T10.5",est:1,p:"P0"}
     ]
-  },
+  ,impl:"done"},
   {
     id:"E11", title:"小资金实盘", phase:"上线", weeks:"W19–W22", goal:"用最小资金验证人、系统、经纪商三方的真实配合。",
     tasks:[

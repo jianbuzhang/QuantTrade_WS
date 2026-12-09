@@ -36,6 +36,7 @@ from . import portfolio as portfolio_platform
 from . import research as research_platform
 from . import scorecard as scorecard_platform
 from . import simulation as simulation_platform
+from . import simulation_acceptance as simulation_acceptance_platform
 from . import strategy_analysis as strategy_analysis_platform
 from . import strategy_freeze as strategy_freeze_platform
 from . import validation as validation_platform
@@ -57,6 +58,7 @@ from .logs import log_event, log_file, logs_schema, query_logs
 from .market import MarketSimulator
 from .metrics import HTTP_LATENCY, HTTP_REQUESTS, metrics_payload
 from .models import (
+    AcceptanceSignRequest,
     AlertReviewRequest,
     ApprovalCreateRequest,
     ApprovalDecisionRequest,
@@ -1273,6 +1275,59 @@ def simulation_checkpoint(
     except KeyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     STATE.audit_external("SIMULATION_CHECKPOINT", session.username, f"ok={result['ok']}")
+    return result
+
+
+def _acceptance_report() -> dict[str, object]:
+    simulation = simulation_platform.status(_simulation_payload())
+    actual = STATE.execution_summary()
+    theory = execution_compare_platform.default_theoretical()
+    execution = execution_compare_platform.compare_execution(
+        theory["slippage_pips"],
+        float(actual.get("avg_slippage_pips", 0)),
+        theory["fill_rate_pct"],
+        float(actual.get("fill_rate_pct", 0)),
+        theory["latency_ms"],
+        float(actual.get("p50_latency_ms", 0)),
+    )
+    return simulation_acceptance_platform.build_report(
+        simulation,
+        execution,
+        _cost_calibration_report("XAUUSD", None),
+        alert_review_platform.summary(STATE.alerts),
+        strategy_freeze_platform.strategy_freeze_manifest(),
+    )
+
+
+@app.get("/api/v1/simulation/acceptance", tags=["validation"])
+def simulation_acceptance():
+    report = _acceptance_report()
+    report["signatures"] = simulation_acceptance_platform.recent_signatures()
+    return report
+
+
+@app.post("/api/v1/simulation/acceptance/sign", tags=["validation"], status_code=201)
+def simulation_acceptance_sign(
+    payload: AcceptanceSignRequest,
+    session: Session = Depends(require_approver),
+):
+    try:
+        result = simulation_acceptance_platform.sign_report(
+            _acceptance_report(),
+            session.username,
+            session.role,
+            payload.decision,
+            payload.comment,
+            payload.confirm,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "SIMULATION_ACCEPTANCE_SIGN",
+        session.username,
+        f"{result['report']['report_id']} {result['signature']['decision']} "
+        f"role={session.role}",
+    )
     return result
 
 

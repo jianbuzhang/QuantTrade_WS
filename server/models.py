@@ -119,6 +119,13 @@ class CostCalibrationApplyRequest(BaseModel):
     reason: str = Field(default="", max_length=300)
 
 
+class AcceptanceSignRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    confirm: str
+    decision: str = Field(default="APPROVED", max_length=20)
+    comment: str = Field(default="", max_length=1000)
+
+
 class FlattenAllRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     confirm: str
