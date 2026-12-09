@@ -222,6 +222,9 @@ class S2LondonORB(BaseStrategy):
         "qty": "下单手数",
         "exit_hour": "日内平仓小时（UTC）",
         "pip_size": "pip 大小",
+        "min_range_pips": "最小开盘区间 pips",
+        "max_range_pips": "最大开盘区间 pips",
+        "spread_z_limit": "点差 z-score 上限",
     }
 
     def __init__(
@@ -232,6 +235,9 @@ class S2LondonORB(BaseStrategy):
         qty: float = 0.1,
         exit_hour: int = 21,
         pip_size: float = 0.01,
+        min_range_pips: float = 5.0,
+        max_range_pips: float = 500.0,
+        spread_z_limit: float = 3.0,
     ) -> None:
         super().__init__()
         self.params = {
@@ -241,11 +247,15 @@ class S2LondonORB(BaseStrategy):
             "qty": qty,
             "exit_hour": exit_hour,
             "pip_size": pip_size,
+            "min_range_pips": min_range_pips,
+            "max_range_pips": max_range_pips,
+            "spread_z_limit": spread_z_limit,
         }
         self._day = None
         self._range_high: float | None = None
         self._range_low: float | None = None
         self._entered = False
+        self._blocked = False
 
     def generate(self, context: StrategyContext) -> Signal | None:
         stamp = pd.Timestamp(context.ts)
@@ -255,6 +265,7 @@ class S2LondonORB(BaseStrategy):
             self._range_high = None
             self._range_low = None
             self._entered = False
+            self._blocked = False
         hour = stamp.hour
         minute = stamp.minute
         session_hour = int(self.params["session_hour"])
@@ -274,6 +285,17 @@ class S2LondonORB(BaseStrategy):
                 target_position=0.0,
             )
         if self._range_high is None or self._range_low is None or self._entered:
+            return None
+        if self._blocked:
+            return None
+        range_pips = abs(self._range_high - self._range_low) / float(self.params["pip_size"])
+        spread_z = float(context.features.get("spread_z", 0.0))
+        if (
+            range_pips < float(self.params["min_range_pips"])
+            or range_pips > float(self.params["max_range_pips"])
+            or spread_z > float(self.params["spread_z_limit"])
+        ):
+            self._blocked = True
             return None
         if hour >= int(self.params["exit_hour"]):
             return None

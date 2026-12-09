@@ -158,6 +158,28 @@ def test_s2_london_orb_range_breakout_and_exit() -> None:
     assert exit_signal is not None and exit_signal.side == "sell"
 
 
+def test_s2_filters_block_low_range_and_high_spread() -> None:
+    strategy = S2LondonORB(min_range_pips=300, spread_z_limit=3.0)
+
+    def ctx(ts, high, low, close, spread_z=0.0):
+        return StrategyContext(
+            ts=ts,
+            index=0,
+            bar={"high": high, "low": low, "close": close},
+            position=0.0,
+            entry=close,
+            equity=100_000.0,
+            features={"spread_z": spread_z},
+        )
+
+    assert strategy.on_bar(ctx("2026-12-01T08:00:00+00:00", 101.0, 99.0, 100.0)) is None
+    assert strategy.on_bar(ctx("2026-12-01T08:40:00+00:00", 102.8, 101.8, 102.6)) is None
+
+    high_spread = S2LondonORB(spread_z_limit=1.0)
+    assert high_spread.on_bar(ctx("2026-12-01T08:00:00+00:00", 101.0, 99.0, 100.0, 4.0)) is None
+    assert high_spread.on_bar(ctx("2026-12-01T08:40:00+00:00", 102.8, 101.8, 102.6, 4.0)) is None
+
+
 def test_base_strategy_state_machine_and_validation() -> None:
     strategy = DummyStrategy()
     assert strategy.state == "idle"

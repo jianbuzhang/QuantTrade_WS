@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">78</b> 已实现</span>
+    <span><b id="implDone">79</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">43</b> 待开发</span>
+    <span><b id="implTodo">42</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -687,7 +687,7 @@ const EPICS = [
       {id:"T5.2",title:"S1 趋势突破 v1",desc:"Donchian 55 + ADX 20 + 1.5 ATR 止损 + 移动止损。",acc:"4 品种独立回测；达标或明确淘汰。",dep:"T5.1",est:4,p:"P0",impl:"done"},
       {id:"T5.3",title:"S1 参数与 regime 分析",desc:"参数邻域、趋势/震荡、年份拆分。",acc:"参数平台存在；失效区间有解释。",dep:"T5.2",est:2,p:"P0",impl:"done"},
       {id:"T5.4",title:"S2 伦敦 ORB v1",desc:"30 分钟区间、缓冲、单次入场、日内平仓。",acc:"EUR/GBP 回测；滑点敏感度可接受。",dep:"T5.1",est:4,p:"P0",impl:"done"},
-      {id:"T5.5",title:"S2 过滤器",desc:"区间宽度分位、点差、新闻窗口。",acc:"提升盈亏比或回撤，且样本量足够。",dep:"T5.4",est:2,p:"P0"},
+      {id:"T5.5",title:"S2 过滤器",desc:"区间宽度分位、点差、新闻窗口。",acc:"提升盈亏比或回撤，且样本量足够。",dep:"T5.4",est:2,p:"P0",impl:"done"},
       {id:"T5.6",title:"S3 均值回归 v1",desc:"亚盘区间或布林 + RSI，低波动 regime。",acc:"与 S1/S2 相关性小于 0.3。",dep:"T5.1",est:3,p:"P1"},
       {id:"T5.7",title:"多品种参数分组",desc:"黄金与货币对分开标定，禁止一套参数通吃。",acc:"每组独立验证；理由记录。",dep:"T5.2,T5.4",est:1,p:"P0"},
       {id:"T5.8",title:"组合初测",desc:"风险预算、相关性矩阵、组合曲线。",acc:"组合 Sharpe 高于单策略；回撤下降。",dep:"T5.2,T5.4,T5.6",est:2,p:"P0"},
