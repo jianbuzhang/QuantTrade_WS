@@ -396,8 +396,8 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">96</b> 已实现</span>
-    <span><b id="implPartial">4</b> 部分</span>
+    <span><b id="implDone">95</b> 已实现</span>
+    <span><b id="implPartial">5</b> 部分</span>
     <span><b id="implTodo">24</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
@@ -797,7 +797,7 @@ const EPICS = [
     tasks:[
       {id:"T12.1",title:"项目复盘",desc:"成本、策略、工程、运维全面复盘。",acc:"复盘报告与改进清单。",dep:"T11.6",est:2,p:"P1"},
       {id:"T12.2",title:"S4 黄金 regime",desc:"实际利率、美元、波动状态。",acc:"通过同一套门槛。",dep:"T4.7",est:3,p:"P2",impl:"done"},
-      {id:"T12.3",title:"S5 协整套利",desc:"EUR/GBP 残差、协整检验、z-score。",acc:"市场中性；回撤可控。",dep:"T4.7",est:4,p:"P2",impl:"done"},
+      {id:"T12.3",title:"S5 协整套利",desc:"EUR/GBP 残差、协整检验、z-score。",acc:"市场中性；回撤可控。",dep:"T4.7",est:4,p:"P2",impl:"partial"},
       {id:"T12.4",title:"ML 元标签",desc:"三重障碍、LightGBM、Purged CV。",acc:"相对主策略有增量；无泄漏。",dep:"T4.3",est:4,p:"P2"},
       {id:"T12.5",title:"多经纪商多账户",desc:"抽象执行适配器、资金分配。",acc:"切换经纪商不影响策略层。",dep:"T8.7",est:3,p:"P2"},
       {id:"T12.6",title:"策略退役机制",desc:"滚动绩效监控、自动降权/下线。",acc:"规则明确；有演练。",dep:"T11.6",est:2,p:"P2"},
