@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.39.0）
+# QT Console BFF API（v0.40.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -685,6 +685,18 @@ S1 按 regime/年份拆分绩效，Donchian/ADX/ATR 参数网格与 best。
 ### POST `/risk/register/{entry_id}/status`
 
 更新风险状态（risk）：`status=open|monitoring|closed`；关闭必须填写 `reason`。
+
+### POST `/backtest/scan?symbol=&timeframe=&limit=`
+
+参数网格扫描（risk）：body `{strategy, grid, top_n}`；返回 Top-N、二维热力图与 best 重跑一致性。组合上限 200。
+
+### GET `/research/cointegration?symbol_a=&symbol_b=&timeframe=&window=`
+
+EUR/GBP 价差诊断：滚动 beta、spread、z-score、收益率相关性、半衰期。
+
+### POST `/backtest/pair?symbol_a=&symbol_b=&timeframe=&window=&entry_z=&exit_z=`
+
+协整配对回测（risk）；价差相关性不足时返回 `ok=false`，`trades=0`，禁止交易。
 
 ### GET `/reconcile`
 
