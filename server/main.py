@@ -34,6 +34,7 @@ from . import features as feature_platform
 from . import monte_carlo as monte_carlo_platform
 from . import portfolio as portfolio_platform
 from . import research as research_platform
+from . import risk_register as risk_register_platform
 from . import scorecard as scorecard_platform
 from . import simulation as simulation_platform
 from . import simulation_acceptance as simulation_acceptance_platform
@@ -72,6 +73,8 @@ from .models import (
     OrderModifyRequest,
     OrderPreviewRequest,
     PositionSizeRequest,
+    RiskRegisterCreateRequest,
+    RiskRegisterStatusRequest,
     StrategyActionRequest,
     TotpRequest,
     UnlockRequest,
@@ -381,6 +384,62 @@ def risk_breakers_reset(
     session: Session = Depends(require_risk),
 ):
     return STATE.reset_breakers(session.username, reason or "")
+
+
+@app.get("/api/v1/risk/register", tags=["risk"])
+def risk_register():
+    """Weekly risk register and overdue review summary."""
+    return risk_register_platform.summary()
+
+
+@app.post("/api/v1/risk/register", tags=["risk"], status_code=201)
+def risk_register_create(
+    payload: RiskRegisterCreateRequest,
+    session: Session = Depends(require_risk),
+):
+    try:
+        entry = risk_register_platform.create_entry(
+            payload.week,
+            payload.title,
+            payload.owner,
+            session.username,
+            payload.likelihood,
+            payload.impact,
+            payload.category,
+            payload.mitigation,
+            payload.review_date,
+            payload.status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "RISK_REGISTER_CREATE",
+        session.username,
+        f"{entry['id']} {entry['week']} {entry['level']} {entry['title']}",
+    )
+    return entry
+
+
+@app.post("/api/v1/risk/register/{entry_id}/status", tags=["risk"])
+def risk_register_status(
+    entry_id: str,
+    payload: RiskRegisterStatusRequest,
+    session: Session = Depends(require_risk),
+):
+    try:
+        entry = risk_register_platform.update_status(
+            entry_id, payload.status, payload.reason, session.username
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "RISK_REGISTER_STATUS",
+        session.username,
+        f"{entry_id} {entry['status']} {payload.reason}",
+    )
+    return entry
 
 
 @app.get("/api/v1/risk/decisions", tags=["risk"])

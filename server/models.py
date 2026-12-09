@@ -127,6 +127,25 @@ class AcceptanceSignRequest(BaseModel):
     comment: str = Field(default="", max_length=1000)
 
 
+class RiskRegisterCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    week: str = Field(min_length=7, max_length=8)
+    title: str = Field(min_length=1, max_length=200)
+    owner: str = Field(min_length=1, max_length=80)
+    likelihood: int = Field(default=3, ge=1, le=5)
+    impact: int = Field(default=3, ge=1, le=5)
+    category: str = Field(default="operations", max_length=60)
+    mitigation: str = Field(default="", max_length=2000)
+    review_date: str | None = Field(default=None, max_length=20)
+    status: str = Field(default="open", max_length=20)
+
+
+class RiskRegisterStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    status: str = Field(min_length=4, max_length=20)
+    reason: str = Field(default="", max_length=1000)
+
+
 class FlattenAllRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     confirm: str
