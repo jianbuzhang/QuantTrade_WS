@@ -48,6 +48,9 @@
 - 策略冻结 v1.0：代码 hash/参数/数据 manifest/回测 run/风险检查
 - 模拟盘巡检：运行进度、7 项每日检查与检查点
 - 成交对比：理论/实际滑点、成交率、延迟阈值
+- 告警复盘：处置动作、MTTA、Runbook SLA 与 P0/P1 闭环
+- 成本校准：20% 偏差门禁、配置回退标记与校准提案
+- 验收报告：6 项门禁 GO/NO-GO、阻断项与双角色签字
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 36 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI

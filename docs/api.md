@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.37.0）
+# QT Console BFF API（v0.38.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -649,6 +649,30 @@ S1 按 regime/年份拆分绩效，Donchian/ADX/ATR 参数网格与 best。
 ### GET `/validation/execution-compare?run_id=&date=`
 
 理论/实际滑点、成交率、延迟对比；滑点 ≤1.5 倍、成交率 ≥80%、延迟 ≤3 倍为通过。
+
+### GET `/alerts/reviews`
+
+告警复盘覆盖率、MTTA、Runbook SLA；至少 3 条且 P0/P1 全部复盘才通过。
+
+### POST `/alerts/{alert_id}/review`
+
+提交复盘（risk）：`disposition`、`actions[]`、`notes`、`resolved_at`；无匹配 Runbook 或空动作返回 400。
+
+### GET `/validation/cost-calibration?symbol=&date=`
+
+成本校准：点差取 SIM 点差历史、滑点取执行汇总；佣金/swap 无观测时标记 `config_fallback`；偏差 ≤20%。
+
+### POST `/validation/cost-calibration/apply`
+
+生成校准提案（risk，`confirm=CALIBRATE`），写入 `data/market/costs/`，不自动热加载配置。
+
+### GET `/simulation/acceptance`
+
+验收报告：模拟进度、成交质量、成本偏差、告警复盘、P0/P1 闭环、策略冻结 6 项门禁 → GO / NO-GO。
+
+### POST `/simulation/acceptance/sign`
+
+验收签字（risk/approver，`confirm=SIGN`，`decision=APPROVED|REJECTED`），签名追加落盘并写审计。
 
 ### GET `/reconcile`
 
