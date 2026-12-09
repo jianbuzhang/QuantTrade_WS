@@ -33,6 +33,7 @@ from . import portfolio as portfolio_platform
 from . import research as research_platform
 from . import scorecard as scorecard_platform
 from . import strategy_analysis as strategy_analysis_platform
+from . import strategy_freeze as strategy_freeze_platform
 from . import validation as validation_platform
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
@@ -1203,6 +1204,25 @@ def research_portfolio(
         return portfolio_platform.portfolio_report(frame)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/strategies/freeze", tags=["features"])
+def strategies_freeze_status():
+    return strategy_freeze_platform.strategy_freeze_manifest()
+
+
+@app.post("/api/v1/strategies/freeze", tags=["features"], status_code=201)
+def strategies_freeze(session: Session = Depends(require_risk)):
+    try:
+        result = strategy_freeze_platform.freeze_strategies(session.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    STATE.audit_external(
+        "STRATEGY_FROZEN",
+        session.username,
+        f"策略冻结 {result['manifest']['version']} strategies={len(result['manifest']['strategies'])}",
+    )
+    return result
 
 
 @app.post("/api/v1/backtest/run", tags=["backtest"], status_code=201)

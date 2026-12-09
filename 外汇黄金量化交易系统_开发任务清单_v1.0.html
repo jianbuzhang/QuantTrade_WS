@@ -396,9 +396,9 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">83</b> 已实现</span>
+    <span><b id="implDone">84</b> 已实现</span>
     <span><b id="implPartial">3</b> 部分</span>
-    <span><b id="implTodo">38</b> 待开发</span>
+    <span><b id="implTodo">37</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
@@ -692,7 +692,7 @@ const EPICS = [
       {id:"T5.7",title:"多品种参数分组",desc:"黄金与货币对分开标定，禁止一套参数通吃。",acc:"每组独立验证；理由记录。",dep:"T5.2,T5.4",est:1,p:"P0",impl:"done"},
       {id:"T5.8",title:"组合初测",desc:"风险预算、相关性矩阵、组合曲线。",acc:"组合 Sharpe 高于单策略；回撤下降。",dep:"T5.2,T5.4,T5.6",est:2,p:"P0",impl:"done"},
       {id:"T5.9",title:"策略文档与 ADR",desc:"逻辑、参数、失效条件、复现步骤。",acc:"他人可按文档复现。",dep:"T5.8",est:1,p:"P0",impl:"done"},
-      {id:"T5.10",title:"策略冻结 v1.0",desc:"代码 tag、配置、数据快照、回测报告。",acc:"一键重跑得到相同结果。",dep:"T5.9",est:1,p:"P0"}
+      {id:"T5.10",title:"策略冻结 v1.0",desc:"代码 tag、配置、数据快照、回测报告。",acc:"一键重跑得到相同结果。",dep:"T5.9",est:1,p:"P0",impl:"done"}
     ]
   },
   {
