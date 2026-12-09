@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import backtest_store
 from . import data as data_platform
+from . import execution_compare as execution_compare_platform
 from . import features as feature_platform
 from . import monte_carlo as monte_carlo_platform
 from . import portfolio as portfolio_platform
@@ -1269,6 +1270,25 @@ def simulation_checkpoint(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     STATE.audit_external("SIMULATION_CHECKPOINT", session.username, f"ok={result['ok']}")
     return result
+
+
+@app.get("/api/v1/validation/execution-compare", tags=["validation"])
+def validation_execution_compare(
+    run_id: str | None = Query(default=None),
+    date: str | None = Query(default=None),
+):
+    if run_id and not backtest_store.load_run(run_id):
+        raise HTTPException(status_code=404, detail="回测结果不存在")
+    actual = STATE.execution_summary(date)
+    theory = execution_compare_platform.default_theoretical()
+    return execution_compare_platform.compare_execution(
+        theory["slippage_pips"],
+        float(actual.get("avg_slippage_pips", 0)),
+        theory["fill_rate_pct"],
+        float(actual.get("fill_rate_pct", 0)),
+        theory["latency_ms"],
+        float(actual.get("p50_latency_ms", 0)),
+    )
 
 
 @app.post("/api/v1/backtest/run", tags=["backtest"], status_code=201)
