@@ -12,6 +12,7 @@ from server.strategy import (
     S1TrendBreakout,
     S2LondonORB,
     S3MeanReversion,
+    S4GoldRegime,
     Signal,
     StrategyContext,
     StrategyValidationError,
@@ -204,6 +205,38 @@ def test_s3_mean_reversion_long_short_and_exit() -> None:
     short_signal = strategy.on_bar(ctx(105.0, rsi=75.0))
     assert short_signal is not None and short_signal.side == "sell"
     assert strategy.on_bar(ctx(100.0, rsi=50.0)) is None
+
+
+def test_s4_gold_regime_long_exit_and_short() -> None:
+    strategy = S4GoldRegime()
+
+    def ctx(close, position=0.0, regime="trending", adx=25.0, fast=100.0, slow=99.0):
+        return StrategyContext(
+            ts="2026-12-01T00:00:00+00:00",
+            index=0,
+            bar={"close": close},
+            position=position,
+            entry=close,
+            equity=100_000.0,
+            features={
+                "regime": regime,
+                "adx": adx,
+                "atr": 2.0,
+                "dxy_proxy_ret": -0.001,
+                "vol_percentile": 0.5,
+                "ema_fast": fast,
+                "ema_slow": slow,
+            },
+        )
+
+    long_signal = strategy.on_bar(ctx(101.0))
+    assert long_signal is not None and long_signal.side == "buy"
+    assert long_signal.stop_loss == 98.0
+    assert strategy.on_bar(ctx(100.0, adx=10.0)) is None
+    exit_signal = strategy.on_bar(ctx(98.0, position=0.1))
+    assert exit_signal is not None and exit_signal.side == "sell"
+    short_signal = strategy.on_bar(ctx(98.0, fast=99.0, slow=100.0))
+    assert short_signal is not None and short_signal.side == "sell"
 
 
 def test_base_strategy_state_machine_and_validation() -> None:

@@ -31,6 +31,7 @@ def test_strategy_freeze_manifest_and_write(tmp_path, monkeypatch) -> None:
         "s1_trend_breakout",
         "s2_london_orb",
         "s3_mean_reversion",
+        "s4_gold_regime",
     }
     assert manifest["code_hashes"]["server/strategy.py"] != "missing"
     result = strategy_freeze.freeze_strategies("risk")

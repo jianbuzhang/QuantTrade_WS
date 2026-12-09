@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import uuid
@@ -16,7 +17,7 @@ from .config import APP_VERSION, ROOT
 from .costs import CostModel
 from .features import compute_feature_set
 from .performance import report_engine_result
-from .strategy import EmaCrossStrategy, StrategyContext
+from .strategy import STRATEGIES, StrategyContext
 
 BACKTEST_ROOT = Path(os.environ.get("QT_BACKTEST_DIR") or ROOT / "data" / "backtests")
 
@@ -38,16 +39,15 @@ def run_backtest(
     limit: int = 2000,
     persist: bool = True,
 ) -> dict[str, Any]:
-    if strategy != "ema_cross":
+    if strategy not in STRATEGIES:
         raise ValueError(f"未知策略：{strategy}")
     frame = data_platform.load_frame(symbol, timeframe).tail(limit)
     features = compute_feature_set(frame).frame
     params = {**(params or {})}
-    instance = EmaCrossStrategy(
-        fast=int(params.get("fast", 20)),
-        slow=int(params.get("slow", 50)),
-        qty=float(params.get("qty", 0.1)),
-    )
+    strategy_cls = STRATEGIES[strategy]
+    allowed = set(inspect.signature(strategy_cls.__init__).parameters) - {"self"}
+    filtered = {key: value for key, value in params.items() if key in allowed}
+    instance = strategy_cls(**filtered)
     engine = BacktestEngine(
         frame,
         initial_equity=initial_equity,

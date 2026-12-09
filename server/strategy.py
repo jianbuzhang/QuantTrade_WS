@@ -395,11 +395,91 @@ class S3MeanReversion(BaseStrategy):
         return None
 
 
+class S4GoldRegime(BaseStrategy):
+    name = "s4_gold_regime"
+    params_schema = {
+        "adx_threshold": "趋势强度阈值",
+        "dxy_limit": "美元逆风容忍度",
+        "vol_limit": "波动分位上限",
+        "atr_multiple": "ATR 止损倍数",
+        "qty": "下单手数",
+    }
+
+    def __init__(
+        self,
+        adx_threshold: float = 18.0,
+        dxy_limit: float = 0.002,
+        vol_limit: float = 0.95,
+        atr_multiple: float = 1.5,
+        qty: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self.params = {
+            "adx_threshold": adx_threshold,
+            "dxy_limit": dxy_limit,
+            "vol_limit": vol_limit,
+            "atr_multiple": atr_multiple,
+            "qty": qty,
+        }
+
+    def generate(self, context: StrategyContext) -> Signal | None:
+        regime = context.features.get("regime")
+        adx = context.features.get("adx")
+        atr = context.features.get("atr")
+        dxy = context.features.get("dxy_proxy_ret", 0.0)
+        vol_pct = context.features.get("vol_percentile", 0.5)
+        fast = context.features.get("ema_fast")
+        slow = context.features.get("ema_slow")
+        if regime is None or adx is None or atr is None or atr <= 0 or fast is None or slow is None:
+            return None
+        close = float(context.bar["close"])
+        qty = float(self.params["qty"])
+        multiple = float(self.params["atr_multiple"])
+        trend_ok = float(adx) >= float(self.params["adx_threshold"])
+        vol_ok = float(vol_pct) <= float(self.params["vol_limit"])
+        if context.position > 0 and (regime == "ranging" or close < float(slow)):
+            return Signal(
+                side="sell",
+                qty=min(qty, context.position),
+                reason=f"S4 regime exit close={close:.4f} regime={regime}",
+                target_position=0.0,
+            )
+        if context.position < 0 and (regime == "ranging" or close > float(slow)):
+            return Signal(
+                side="buy",
+                qty=min(qty, abs(context.position)),
+                reason=f"S4 regime exit close={close:.4f} regime={regime}",
+                target_position=0.0,
+            )
+        if context.position != 0 or not (trend_ok and vol_ok):
+            return None
+        if regime == "trending" and close > float(fast) >= float(slow):
+            return Signal(
+                side="buy",
+                qty=qty,
+                stop_loss=round(close - multiple * float(atr), 5),
+                take_profit=round(close + multiple * 2 * float(atr), 5),
+                reason=f"S4 long trend adx={float(adx):.1f} dxy={float(dxy):.5f}",
+                target_position=qty,
+            )
+        if regime == "trending" and close < float(fast) <= float(slow):
+            return Signal(
+                side="sell",
+                qty=qty,
+                stop_loss=round(close + multiple * float(atr), 5),
+                take_profit=round(close - multiple * 2 * float(atr), 5),
+                reason=f"S4 short trend adx={float(adx):.1f} dxy={float(dxy):.5f}",
+                target_position=-qty,
+            )
+        return None
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
     "ema_cross": EmaCrossStrategy,
     "s1_trend_breakout": S1TrendBreakout,
     "s2_london_orb": S2LondonORB,
     "s3_mean_reversion": S3MeanReversion,
+    "s4_gold_regime": S4GoldRegime,
 }
 
 
