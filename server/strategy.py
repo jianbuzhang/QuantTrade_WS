@@ -474,12 +474,78 @@ class S4GoldRegime(BaseStrategy):
         return None
 
 
+class S5Cointegration(BaseStrategy):
+    name = "s5_cointegration"
+    params_schema = {
+        "entry_z": "入场 z-score",
+        "exit_z": "离场 z-score",
+        "stop_z": "止损 z-score",
+        "qty": "下单手数",
+    }
+
+    def __init__(
+        self,
+        entry_z: float = 2.0,
+        exit_z: float = 0.5,
+        stop_z: float = 3.5,
+        qty: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self.params = {
+            "entry_z": entry_z,
+            "exit_z": exit_z,
+            "stop_z": stop_z,
+            "qty": qty,
+        }
+
+    def generate(self, context: StrategyContext) -> Signal | None:
+        z = context.features.get("coint_z")
+        if z is None or pd.isna(z):
+            return None
+        z = float(z)
+        qty = float(self.params["qty"])
+        exit_z = float(self.params["exit_z"])
+        stop_z = float(self.params["stop_z"])
+        if context.position > 0 and (z >= -exit_z or z <= -stop_z):
+            return Signal(
+                side="sell",
+                qty=min(qty, context.position),
+                reason=f"S5 long exit z={z:.2f}",
+                target_position=0.0,
+            )
+        if context.position < 0 and (z <= exit_z or z >= stop_z):
+            return Signal(
+                side="buy",
+                qty=min(qty, abs(context.position)),
+                reason=f"S5 short exit z={z:.2f}",
+                target_position=0.0,
+            )
+        if context.position != 0:
+            return None
+        if z <= -float(self.params["entry_z"]):
+            return Signal(
+                side="buy",
+                qty=qty,
+                reason=f"S5 long spread z={z:.2f}",
+                target_position=qty,
+            )
+        if z >= float(self.params["entry_z"]):
+            return Signal(
+                side="sell",
+                qty=qty,
+                reason=f"S5 short spread z={z:.2f}",
+                target_position=-qty,
+            )
+        return None
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
     "ema_cross": EmaCrossStrategy,
     "s1_trend_breakout": S1TrendBreakout,
     "s2_london_orb": S2LondonORB,
     "s3_mean_reversion": S3MeanReversion,
     "s4_gold_regime": S4GoldRegime,
+    "s5_cointegration": S5Cointegration,
 }
 
 

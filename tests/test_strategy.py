@@ -13,6 +13,7 @@ from server.strategy import (
     S2LondonORB,
     S3MeanReversion,
     S4GoldRegime,
+    S5Cointegration,
     Signal,
     StrategyContext,
     StrategyValidationError,
@@ -237,6 +238,28 @@ def test_s4_gold_regime_long_exit_and_short() -> None:
     assert exit_signal is not None and exit_signal.side == "sell"
     short_signal = strategy.on_bar(ctx(98.0, fast=99.0, slow=100.0))
     assert short_signal is not None and short_signal.side == "sell"
+
+
+def test_s5_cointegration_entry_exit_and_stop() -> None:
+    strategy = S5Cointegration()
+
+    def ctx(z, position=0.0):
+        return StrategyContext(
+            ts="2026-12-01T00:00:00+00:00",
+            index=0,
+            bar={"close": 1.08},
+            position=position,
+            entry=1.08,
+            equity=100_000.0,
+            features={"coint_z": z},
+        )
+
+    assert strategy.on_bar(ctx(-2.2)).side == "buy"
+    assert strategy.on_bar(ctx(2.2)).side == "sell"
+    assert strategy.on_bar(ctx(-0.4, position=0.1)).side == "sell"
+    assert strategy.on_bar(ctx(0.4, position=-0.1)).side == "buy"
+    assert strategy.on_bar(ctx(-3.6, position=0.1)).side == "sell"
+    assert strategy.on_bar(ctx(0.0)) is None
 
 
 def test_base_strategy_state_machine_and_validation() -> None:

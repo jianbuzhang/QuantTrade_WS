@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import alert_review as alert_review_platform
 from . import backtest_store
+from . import cointegration as cointegration_platform
 from . import cost_calibration as cost_calibration_platform
 from . import data as data_platform
 from . import execution_compare as execution_compare_platform
@@ -1467,16 +1468,26 @@ def backtest_run(
     fast: int = Query(default=20, ge=2, le=200),
     slow: int = Query(default=50, ge=3, le=500),
     qty: float = Query(default=0.1, gt=0, le=20),
+    params: str | None = Query(default=None, description="策略参数 JSON"),
     initial_equity: float = Query(default=100_000.0, gt=0),
     limit: int = Query(default=2000, ge=50, le=20000),
     session: Session = Depends(require_risk),
 ):
+    strategy_params: dict[str, object] = {"fast": fast, "slow": slow, "qty": qty}
+    if params:
+        try:
+            extra = json.loads(params)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail="params 必须为 JSON 对象") from exc
+        if not isinstance(extra, dict):
+            raise HTTPException(status_code=400, detail="params 必须为 JSON 对象")
+        strategy_params.update(extra)
     try:
         result = backtest_store.run_backtest(
             symbol,
             timeframe,
             strategy,
-            {"fast": fast, "slow": slow, "qty": qty},
+            strategy_params,
             initial_equity,
             limit,
         )
@@ -1519,6 +1530,55 @@ def backtest_scan(
         session.username,
         f"{symbol} {timeframe} {payload.strategy} combos={result['combinations']} "
         f"elapsed={result['elapsed_seconds']}s",
+    )
+    return result
+
+
+@app.get("/api/v1/research/cointegration", tags=["features"])
+def research_cointegration(
+    symbol_a: str = Query(default="EURUSD"),
+    symbol_b: str = Query(default="GBPUSD"),
+    timeframe: str = Query(default="M15"),
+    window: int = Query(default=60, ge=20, le=500),
+):
+    try:
+        primary = data_platform.load_frame(symbol_a, timeframe)
+        hedge = data_platform.load_frame(symbol_b, timeframe)
+        return cointegration_platform.cointegration_report(primary, hedge, window)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/backtest/pair", tags=["backtest"], status_code=201)
+def backtest_pair(
+    symbol_a: str = Query(default="EURUSD"),
+    symbol_b: str = Query(default="GBPUSD"),
+    timeframe: str = Query(default="M15"),
+    window: int = Query(default=60, ge=20, le=500),
+    entry_z: float = Query(default=2.0, gt=0, le=5),
+    exit_z: float = Query(default=0.5, ge=0, le=3),
+    stop_z: float = Query(default=3.5, gt=0, le=8),
+    qty: float = Query(default=0.1, gt=0, le=20),
+    limit: int = Query(default=20000, ge=50, le=50000),
+    session: Session = Depends(require_risk),
+):
+    try:
+        primary = data_platform.load_frame(symbol_a, timeframe).tail(limit)
+        hedge = data_platform.load_frame(symbol_b, timeframe).tail(limit)
+        result = cointegration_platform.pair_backtest(
+            primary, hedge, window, entry_z, exit_z, stop_z, qty
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "PAIR_BACKTEST",
+        session.username,
+        f"{symbol_a}/{symbol_b} {timeframe} trades={result['trades']} "
+        f"return={result['metrics']['total_return_pct']}",
     )
     return result
 
