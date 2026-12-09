@@ -31,6 +31,7 @@ from . import features as feature_platform
 from . import monte_carlo as monte_carlo_platform
 from . import research as research_platform
 from . import scorecard as scorecard_platform
+from . import strategy_analysis as strategy_analysis_platform
 from . import validation as validation_platform
 from .archive import archive_day, archive_file, get_archive, list_archives, verify_archive
 from .auditctx import ACTOR, CLIENT_IP, REQUEST_ID, REQUEST_PATH
@@ -1161,6 +1162,34 @@ def research_export(
         f"{symbol} {timeframe} rows={result['rows']}",
     )
     return result
+
+
+@app.get("/api/v1/research/s1-analysis", tags=["features"])
+def research_s1_analysis(
+    symbol: str = Query(default="XAUUSD"),
+    timeframe: str = Query(default="H1"),
+):
+    try:
+        frame = data_platform.load_frame(symbol, timeframe)
+        return strategy_analysis_platform.s1_regime_analysis(frame)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/research/parameter-groups", tags=["features"])
+def research_parameter_groups(
+    symbols: str = Query(default="XAUUSD,EURUSD,GBPUSD,AUDUSD"),
+    timeframe: str = Query(default="H1"),
+):
+    frames = {}
+    for symbol in [item.strip().upper() for item in symbols.split(",") if item.strip()]:
+        try:
+            frames[symbol] = data_platform.load_frame(symbol, timeframe)
+        except FileNotFoundError:
+            continue
+    if not frames:
+        raise HTTPException(status_code=404, detail="没有可用数据")
+    return strategy_analysis_platform.multi_symbol_parameter_groups(frames)
 
 
 @app.post("/api/v1/backtest/run", tags=["backtest"], status_code=201)
