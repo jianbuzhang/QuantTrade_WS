@@ -59,7 +59,8 @@ def test_cost_calibration_apply_writes_proposal(tmp_path, monkeypatch) -> None:
         {"orders_submitted": 3, "orders_rejected": 0, "avg_slippage_pips": 0.2},
     )
     proposal = cost_calibration.apply_report(report, "risk.demo")
-    assert proposal["status"] == "pending_review"
+    assert proposal["status"] == "within_threshold"
+    assert proposal["current_ok"] is True
     assert (tmp_path / "costs" / proposal["path"].split("/")[-1]).exists()
 
     failed = cost_calibration.build_report(
@@ -68,12 +69,22 @@ def test_cost_calibration_apply_writes_proposal(tmp_path, monkeypatch) -> None:
         [0.3, 0.31],
         {"orders_submitted": 3, "orders_rejected": 0, "avg_slippage_pips": 0.2},
     )
+    proposal = cost_calibration.apply_report(failed, "risk.demo")
+    assert proposal["status"] == "requires_review"
+    assert proposal["current_ok"] is False
+
+    empty = cost_calibration.compare_costs(
+        {"spread": 0.22},
+        {"spread": 0.22},
+        available={"spread": False},
+        sources={"spread": "config_fallback"},
+    )
     try:
-        cost_calibration.apply_report(failed, "risk.demo")
+        cost_calibration.apply_report(empty, "risk.demo")
     except ValueError as exc:
-        assert "偏差" in str(exc)
+        assert "观测" in str(exc)
     else:
-        raise AssertionError("failed calibration must not be applied")
+        raise AssertionError("calibration without observations must be rejected")
 
 
 def test_cost_calibration_api_permissions() -> None:

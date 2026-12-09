@@ -162,9 +162,8 @@ def build_report(
 
 
 def apply_report(report: dict[str, Any], actor: str) -> dict[str, Any]:
-    if not report.get("ok"):
-        failed = "、".join(report.get("failed", [])) or "观测样本不足"
-        raise ValueError(f"成本偏差超过阈值或缺少观测：{failed}")
+    if not report.get("measured"):
+        raise ValueError("缺少可用成本观测，不能生成校准提案")
     CALIBRATION_ROOT.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     proposal = {
@@ -172,7 +171,9 @@ def apply_report(report: dict[str, Any], actor: str) -> dict[str, Any]:
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "actor": actor,
         "symbol": report.get("symbol"),
-        "status": "pending_review",
+        "status": "within_threshold" if report.get("ok") else "requires_review",
+        "current_ok": bool(report.get("ok")),
+        "failed": report.get("failed", []),
         "recommendation": report.get("recommendation", {}),
         "max_deviation_pct": report.get("max_deviation_pct", 0.0),
         "note": "写入提案文件，需人工评审后更新 configs/costs.yaml；不会自动热加载。",
