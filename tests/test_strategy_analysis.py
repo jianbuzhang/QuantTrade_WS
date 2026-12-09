@@ -47,3 +47,5 @@ def test_multi_symbol_parameter_groups() -> None:
     assert result["symbols"]["EURUSD"]["best"]
     assert result["groups"]["gold"] == ["XAUUSD"]
     assert result["groups"]["fx"] == ["EURUSD"]
+    assert result["group_details"]["gold"]["params"]
+    assert "黄金与外汇分开标定" in result["group_details"]["fx"]["rationale"]

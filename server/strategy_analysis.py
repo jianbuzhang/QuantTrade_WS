@@ -136,9 +136,30 @@ def multi_symbol_parameter_groups(
         results[symbol.upper()] = {"best": best, "rows": len(frame)}
         group = "gold" if symbol.upper() == "XAUUSD" else "fx"
         groups[group].append(symbol.upper())
+
+    def _recommend(symbols: list[str]) -> dict[str, Any]:
+        keys = [
+            tuple(sorted(results[symbol]["best"]["params"].items()))
+            for symbol in symbols
+            if results[symbol]["best"]
+        ]
+        if not keys:
+            return {"params": {}, "rationale": "无可用结果"}
+        winner = max(set(keys), key=keys.count)
+        return {
+            "params": dict(winner),
+            "rationale": (
+                "黄金与外汇分开标定：黄金波动/点差结构与货币对不同，"
+                "禁止一套参数通吃；每组独立回测后取组内共识参数。"
+            ),
+            "symbols": symbols,
+        }
+
+    groups_detail = {name: _recommend(values) for name, values in groups.items() if values}
     return {
         "ok": bool(results),
         "symbols": results,
         "groups": groups,
+        "group_details": groups_detail,
         "group_count": sum(1 for values in groups.values() if values),
     }
