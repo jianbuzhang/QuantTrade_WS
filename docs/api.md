@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.35.0）
+# QT Console BFF API（v0.36.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -613,6 +613,14 @@ Monte Carlo：trade bootstrap 与 block bootstrap 的终值/回撤分位与盈�
 ### GET `/validation/scorecard/{run_id}?simulations=&seed=`
 
 上线评分卡：收益/Sharpe/回撤/PF/样本/压力/MC，输出 `go`、`score` 与逐项结果。
+
+### GET `/research/s1-analysis?symbol=&timeframe=`
+
+S1 按 regime/年份拆分绩效，Donchian/ADX/ATR 参数网格与 best。
+
+### GET `/research/parameter-groups?symbols=&timeframe=`
+
+黄金/外汇参数分组、组内共识参数与理由。
 
 ### GET `/reconcile`
 

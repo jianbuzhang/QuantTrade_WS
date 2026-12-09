@@ -54,7 +54,7 @@
 10. **每次迭代必须**：通过测试 → 更新任务清单实现状态 → 更新软件说明书 → 更新开发进度 → Git 提交。
 11. **任务清单零遗漏**：每轮迭代结束，未完成任务必须留在清单中并说明阻塞原因；不得用“下一轮再说”掩盖。
 
-## 4. 当前架构（Iteration 35）
+## 4. 当前架构（Iteration 36）
 
 ```
 浏览器（原生 ES5/ES2020 控制台，零构建）
@@ -164,9 +164,9 @@ python scripts/smoke_test.py
 - 破坏性操作：请求体必须带 `confirm` 字段或明确 `reason`。
 - 所有写操作返回 `audit_id`。
 
-## 10. 当前迭代状态（Iteration 35）
+## 10. 当前迭代状态（Iteration 36）
 
-**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收 + 质量门禁/CI + 容器化监控 + Kill Switch/一键全平双人复核 + 审计归档 + 配置/密钥门禁 + 行情图表增强 + 部分成交 + 启动/重连对账 + 故障注入测试 + 执行质量统计 + OMS 审计回放 + 账户/保证金同步 + 结构化日志 + Prometheus 业务指标 + 告警分级与送达回执 + Runbook 处置与演练 + 幂等/恢复/灾备/日报/Grafana + 订单路由/价格保护/风控审计演练/部署冻结 + E6 风控参数/仓位/检查链/熔断/过滤 + Kill Switch 文件标志与测试收口 + E1 数据平台 Parquet/manifest/API/质量/成本 + 跨源校验/数据 CI/特征框架/技术特征/特征快照 + 微观结构/跨品种 regime/研究模板/事件驱动内核/策略接口 + 撮合/成本/账户/绩效/回测存储 + 同构校验/IS-OOS/Walk-Forward/Purged CV/参数敏感性 + 成本压力/蒙特卡洛/评分卡/策略基类/S1。
+**目标**：E0 工程底座 + E9A 控制台核心骨架 + 生产级认证 + WebSocket/SSE 实时通道 + 改单/部分平仓 + SQLite 持久化 + 规范化交易账本 + 不可篡改审计与回放 + 动态系统业务流 + Playwright/Vitest 自动化验收 + 质量门禁/CI + 容器化监控 + Kill Switch/一键全平双人复核 + 审计归档 + 配置/密钥门禁 + 行情图表增强 + 部分成交 + 启动/重连对账 + 故障注入测试 + 执行质量统计 + OMS 审计回放 + 账户/保证金同步 + 结构化日志 + Prometheus 业务指标 + 告警分级与送达回执 + Runbook 处置与演练 + 幂等/恢复/灾备/日报/Grafana + 订单路由/价格保护/风控审计演练/部署冻结 + E6 风控参数/仓位/检查链/熔断/过滤 + Kill Switch 文件标志与测试收口 + E1 数据平台 Parquet/manifest/API/质量/成本 + 跨源校验/数据 CI/特征框架/技术特征/特征快照 + 微观结构/跨品种 regime/研究模板/事件驱动内核/策略接口 + 撮合/成本/账户/绩效/回测存储 + 同构校验/IS-OOS/Walk-Forward/Purged CV/参数敏感性 + 成本压力/蒙特卡洛/评分卡/策略基类/S1 + S1 regime/S2 ORB/S3 均值回归/多品种分组。
 
 **已完成**：
 - 仓库结构、AGENTS、配置、FastAPI BFF、模拟行情/账户/策略/风险/审计
@@ -215,7 +215,7 @@ python scripts/smoke_test.py
 - 回测引擎：next-bar 撮合、成本分解、保证金/强平、绩效报告、结果存储
 - 验证体系：同构校验、IS/OOS 冻结、Walk-Forward、Purged K-Fold、参数敏感性
 - 上线验证：成本压力、Monte Carlo、Go/No-Go 评分卡
-- 策略：BaseStrategy/状态机/S1 Donchian 趋势突破
+- 策略：BaseStrategy/状态机/S1 Donchian 趋势突破/S2 伦敦 ORB/S3 均值回归/多品种参数分组
 
 **未完成（下一迭代）**：
 - T0.4 Docker/CI 运行时验证（开发机无 Docker、无 remote）
@@ -236,4 +236,4 @@ python scripts/smoke_test.py
 
 ---
 
-**最后更新**：2026-12-08 · Iteration 35（T4.5 / T4.6 / T4.7 / T5.1 / T5.2 已完成）
+**最后更新**：2026-12-09 · Iteration 36（T5.3 / T5.4 / T5.5 / T5.6 / T5.7 已完成）

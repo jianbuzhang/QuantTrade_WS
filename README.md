@@ -43,7 +43,7 @@
 - 研究/回测：微观结构、跨品种 regime、研究模板、事件驱动内核、策略接口
 - 回测引擎：next-bar 撮合、成本分解、保证金/强平、绩效报告与结果存储
 - 验证体系：同构校验、IS/OOS 冻结、Walk-Forward、Purged K-Fold、参数敏感性
-- 上线验证：成本压力、Monte Carlo、Go/No-Go 评分卡、S1 趋势突破策略
+- 上线验证：成本压力、Monte Carlo、Go/No-Go 评分卡、S1/S2/S3 策略族与多品种参数分组
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
 - 自动化验收：5 个 Vitest + 15 个 Playwright e2e
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI
