@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.38.0）
+# QT Console BFF API（v0.39.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -673,6 +673,18 @@ S1 按 regime/年份拆分绩效，Donchian/ADX/ATR 参数网格与 best。
 ### POST `/simulation/acceptance/sign`
 
 验收签字（risk/approver，`confirm=SIGN`，`decision=APPROVED|REJECTED`），签名追加落盘并写审计。
+
+### GET `/risk/register`
+
+周度风险登记：评分、critical/high、责任人、复核日期、逾期提醒。
+
+### POST `/risk/register`
+
+新增风险条目（risk）：`week`、`title`、`owner`、`likelihood`、`impact`、`mitigation`、`review_date`。
+
+### POST `/risk/register/{entry_id}/status`
+
+更新风险状态（risk）：`status=open|monitoring|closed`；关闭必须填写 `reason`。
 
 ### GET `/reconcile`
 
