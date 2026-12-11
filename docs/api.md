@@ -1,4 +1,4 @@
-# QT Console BFF API（v0.42.0）
+# QT Console BFF API（v0.43.0）
 
 Base URL：`http://127.0.0.1:8000/api/v1`  
 交互式文档：<http://127.0.0.1:8000/docs>
@@ -705,6 +705,30 @@ ML 元标签（risk）：body `{strategy, horizon, folds, threshold, embargo}`�
 ### GET `/governance/board`
 
 迭代治理看板：任务 done/partial/todo、优先级分布、部分完成原因、P0 待开发、风险登记、ADR、发布与阻断项。只读聚合，任务状态直接解析任务清单。
+
+### GET `/simulation/auto`
+
+自动巡检状态：是否启用、今日是否已写、漏检天数、连续天数、轮询秒数。
+
+### POST `/simulation/auto/checkpoint`
+
+手动触发自动检查点（risk）；同一 UTC 日重复调用返回 `recorded=false`。
+
+### GET `/simulation/checkpoints?limit=`
+
+检查点历史与每日进度。
+
+### GET `/data/import/files`
+
+列出 `data/import` 下的 CSV 文件。
+
+### POST `/data/import/validate?path=&symbol=&timeframe=`
+
+校验 CSV：UTC、OHLC、重复时间戳、正价格、路径限制。
+
+### POST `/data/import/csv?path=&symbol=&timeframe=`
+
+导入 CSV（risk），写入 Parquet + manifest，来源 `csv_import`。
 
 ### GET `/reconcile`
 

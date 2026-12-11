@@ -1,6 +1,6 @@
 # 安全审计（T13.3）
 
-> 版本：v0.42.0 · SIM  
+> 版本：v0.43.0 · SIM  
 > 脚本：`scripts/security_audit.py`  
 > 最近执行：2026-12-09 · 结果：PASS
 
