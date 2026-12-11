@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -33,6 +34,7 @@ from . import data as data_platform
 from . import execution_compare as execution_compare_platform
 from . import features as feature_platform
 from . import governance as governance_platform
+from . import import_data as import_data_platform
 from . import meta_label as meta_label_platform
 from . import monte_carlo as monte_carlo_platform
 from . import parameter_scan as parameter_scan_platform
@@ -113,14 +115,33 @@ async def lifespan(_: FastAPI):
                 log_event("error", "alert_escalation", f"后台告警/日报任务失败：{exc}")
             await asyncio.sleep(15)
 
+    async def simulation_checkpoint_loop() -> None:
+        if os.environ.get("QT_SIM_AUTORUN", "0") != "1":
+            return
+        interval = max(10.0, float(os.environ.get("QT_SIM_TICK_SECONDS", "60")))
+        while True:
+            try:
+                result = simulation_platform.auto_tick(_simulation_payload(), "auto")
+                if result.get("recorded"):
+                    STATE.audit_external(
+                        "SIMULATION_CHECKPOINT_AUTO",
+                        "system",
+                        f"{result['day']} ok={(result.get('checkpoint') or {}).get('ok')}",
+                    )
+                    log_event("info", "simulation_checkpoint", "自动巡检检查点已写入")
+            except Exception as exc:  # pragma: no cover - defensive background guard
+                log_event("error", "simulation_checkpoint", f"自动巡检失败：{exc}")
+            await asyncio.sleep(interval)
+
     sync_task = asyncio.create_task(account_sync_loop())
     escalation_task = asyncio.create_task(alert_escalation_loop())
+    checkpoint_task = asyncio.create_task(simulation_checkpoint_loop())
     try:
         yield
     finally:
-        for task in (sync_task, escalation_task):
+        for task in (sync_task, escalation_task, checkpoint_task):
             task.cancel()
-        for task in (sync_task, escalation_task):
+        for task in (sync_task, escalation_task, checkpoint_task):
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         await HUB.stop()
@@ -1162,6 +1183,54 @@ def data_calendar(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/data/import/files", tags=["data"])
+def data_import_files():
+    return {"root": "data/import", "items": import_data_platform.list_files()}
+
+
+@app.post("/api/v1/data/import/validate", tags=["data"])
+def data_import_validate(
+    path: str = Query(...),
+    symbol: str = Query(default="EURUSD"),
+    timeframe: str = Query(default="M15"),
+):
+    try:
+        frame, quality = import_data_platform.read_csv(path)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "ok": quality.get("ok", False),
+        "accepted": True,
+        "symbol": symbol.upper(),
+        "timeframe": timeframe,
+        "rows": len(frame),
+        "quality": quality,
+    }
+
+
+@app.post("/api/v1/data/import/csv", tags=["data"], status_code=201)
+def data_import_csv(
+    path: str = Query(...),
+    symbol: str = Query(default="EURUSD"),
+    timeframe: str = Query(default="M15"),
+    session: Session = Depends(require_risk),
+):
+    try:
+        result = import_data_platform.import_csv(path, symbol, timeframe)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    STATE.audit_external(
+        "DATA_CSV_IMPORT",
+        session.username,
+        f"{symbol.upper()} {timeframe} rows={result['rows']} quality_ok={result['ok']}",
+    )
+    return result
+
+
 @app.get("/api/v1/data/costs", tags=["data"])
 def data_costs():
     return data_platform.load_costs()
@@ -1404,6 +1473,32 @@ def simulation_acceptance_sign(
         f"role={session.role}",
     )
     return result
+
+
+@app.get("/api/v1/simulation/auto", tags=["validation"])
+def simulation_auto_status():
+    return simulation_platform.auto_status()
+
+
+@app.post("/api/v1/simulation/auto/checkpoint", tags=["validation"], status_code=201)
+def simulation_auto_checkpoint(session: Session = Depends(require_risk)):
+    result = simulation_platform.auto_tick(_simulation_payload(), session.username)
+    if result.get("recorded"):
+        STATE.audit_external(
+            "SIMULATION_CHECKPOINT_AUTO",
+            session.username,
+            f"{result['day']} ok={(result.get('checkpoint') or {}).get('ok')}",
+        )
+    return result
+
+
+@app.get("/api/v1/simulation/checkpoints", tags=["validation"])
+def simulation_checkpoints(limit: int = Query(default=30, ge=1, le=200)):
+    return {
+        "count": simulation_platform.checkpoint_count(),
+        "daily": simulation_platform.daily_progress(),
+        "items": simulation_platform.checkpoint_history(limit),
+    }
 
 
 @app.get("/api/v1/validation/execution-compare", tags=["validation"])

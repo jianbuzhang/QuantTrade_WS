@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -90,7 +91,10 @@ def inspect(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def record_checkpoint(
-    payload: dict[str, Any], actor: str = "system", notes: str = ""
+    payload: dict[str, Any],
+    actor: str = "system",
+    notes: str = "",
+    source: str = "manual",
 ) -> dict[str, Any]:
     run = load_run()
     if not run:
@@ -99,6 +103,7 @@ def record_checkpoint(
     checkpoint = {
         "ts": _now().isoformat(timespec="seconds"),
         "actor": actor,
+        "source": source,
         "notes": notes,
         "ok": result["ok"],
         "checks": result["checks"],
@@ -130,6 +135,8 @@ def status(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         "remaining_days": round(max(0.0, (planned - now).total_seconds()) / 86400, 2),
         "completed": completed,
         "inspection": inspect(payload or {}),
+        "daily": daily_progress(now),
+        "auto": auto_status(now),
     }
 
 
@@ -137,3 +144,99 @@ def checkpoint_count() -> int:
     if not CHECKPOINT_PATH.exists():
         return 0
     return sum(1 for _ in CHECKPOINT_PATH.open(encoding="utf-8"))
+
+
+def _checkpoint_days() -> list[str]:
+    if not CHECKPOINT_PATH.exists():
+        return []
+    days = []
+    for line in CHECKPOINT_PATH.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+            days.append(str(item.get("ts"))[:10])
+        except json.JSONDecodeError:
+            continue
+    return days
+
+
+def daily_progress(now: datetime | None = None) -> dict[str, Any]:
+    run = load_run()
+    now = now or _now()
+    if not run:
+        return {"expected_days": 0, "checkpoint_days": 0, "missing_days": [], "streak": 0}
+    start = datetime.fromisoformat(run["started_at"]).date()
+    today = now.date()
+    expected = [
+        (start + timedelta(days=offset)).isoformat() for offset in range((today - start).days + 1)
+    ]
+    recorded = sorted(set(_checkpoint_days()))
+    recorded_set = set(recorded)
+    missing = [day for day in expected if day not in recorded_set]
+    streak = 0
+    cursor = today
+    while cursor.isoformat() in recorded_set:
+        streak += 1
+        cursor -= timedelta(days=1)
+    return {
+        "expected_days": len(expected),
+        "checkpoint_days": len(recorded_set),
+        "missing_days": missing,
+        "missing_count": len(missing),
+        "streak": streak,
+        "last_checkpoint_day": recorded[-1] if recorded else None,
+        "ok": not missing,
+    }
+
+
+def auto_tick(
+    payload: dict[str, Any],
+    actor: str = "auto",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    run = load_run()
+    now = now or _now()
+    if not run:
+        return {"recorded": False, "reason": "not_started"}
+    planned_end = datetime.fromisoformat(run["planned_end"])
+    if now >= planned_end:
+        return {"recorded": False, "reason": "completed"}
+    today = now.date().isoformat()
+    if today in set(_checkpoint_days()):
+        return {"recorded": False, "reason": "already_recorded_today", "day": today}
+    checkpoint = record_checkpoint(
+        payload,
+        actor=actor,
+        notes="auto daily checkpoint",
+        source="auto",
+    )
+    return {"recorded": True, "reason": "recorded", "day": today, "checkpoint": checkpoint}
+
+
+def auto_status(now: datetime | None = None) -> dict[str, Any]:
+    run = load_run()
+    now = now or _now()
+    enabled = os.environ.get("QT_SIM_AUTORUN", "0") == "1"
+    progress = daily_progress(now)
+    return {
+        "enabled": enabled,
+        "run_id": (run or {}).get("run_id"),
+        "tick_seconds": float(os.environ.get("QT_SIM_TICK_SECONDS", "60")),
+        "today_recorded": now.date().isoformat() in set(_checkpoint_days()),
+        "daily": progress,
+    }
+
+
+def checkpoint_history(limit: int = 30) -> list[dict[str, Any]]:
+    if not CHECKPOINT_PATH.exists():
+        return []
+    items: list[dict[str, Any]] = []
+    for line in CHECKPOINT_PATH.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            items.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return items[-limit:][::-1]
