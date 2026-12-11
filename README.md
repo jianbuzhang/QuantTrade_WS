@@ -7,9 +7,9 @@
 
 ![总览驾驶舱](docs/screenshots/overview.png)
 
-## 当前版本（v0.41.0 · Iteration 41）
+## 当前版本（v0.42.0 · Iteration 42）
 
-- 10 页可视化控制台：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
+- 11 页可视化控制台（含治理看板）：总览 / 系统业务流 / 行情 / 账户 / 交易 / 策略 / 风险 / 通讯 / 日志 / 设置
 - FastAPI BFF + 模拟行情 / 账户 / OMS / 风控 / 审计
 - 手动下单：预览 → 风控检查 → 二次确认 → 幂等提交 → 持仓 → 审计
 - 策略启停、平仓、一键全平（双人复核）、Kill Switch（双人复核）、告警确认
@@ -54,8 +54,9 @@
 - 工程治理：ADR 索引、80% 覆盖率门禁、安全审计、周度风险登记、发布一致性检查
 - 研究扩展：参数网格扫描/Top-N/热力图、S4 黄金 regime、S5 EUR/GBP 协整配对
 - ML 元标签：Purged CV、泄漏检查、LightGBM 可选与逻辑回归回退
+- 治理看板：任务/风险/ADR/发布/阻断聚合，任务清单单一事实来源
 - 规范化交易表：订单/订单事件/成交/持仓逐笔落库，支持查询与快照对账
-- 自动化验收：5 个 Vitest + 36 个 Playwright e2e；后端 258 个 pytest
+- 自动化验收：5 个 Vitest + 36 个 Playwright e2e；后端 261 个 pytest
 - 质量门禁：ruff / black / mypy / pre-commit + GitHub Actions CI
 - 容器化：Docker Compose（BFF + SQLite 卷 + Prometheus + Grafana）+ `/metrics`
 - 系统业务流：4 阶段 12 节点、实时状态、点击节点跳转
