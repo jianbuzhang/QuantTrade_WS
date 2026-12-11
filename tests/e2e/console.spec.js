@@ -134,10 +134,20 @@ test.describe("控制台 UI 与可访问性", () => {
     await expect(card).toContainText("生成 SIM 数据");
   });
 
-  test("10 个页面路由可切换且无 JS 错误", async ({ page }) => {
+  test("治理看板显示任务、风险与 ADR", async ({ page }) => {
+    await page.goto("/#/governance");
+    await waitForSnapshot(page);
+    await page.waitForFunction(() => window.QT.state.governance && window.QT.state.governance.loaded);
+    await expect(page.locator(".card", { hasText: "任务实现进度" })).toBeVisible();
+    await expect(page.locator(".card", { hasText: "部分完成与阻断" })).toBeVisible();
+    await expect(page.locator(".card", { hasText: "周度风险登记" })).toBeVisible();
+    await expect(page.locator(".card", { hasText: "ADR 与发布" })).toBeVisible();
+  });
+
+  test("11 个页面路由可切换且无 JS 错误", async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    const routes = ["overview", "flow", "market", "account", "trade", "strategy", "risk", "connectivity", "logs", "settings"];
+    const routes = ["overview", "flow", "governance", "market", "account", "trade", "strategies", "risk", "connectivity", "logs", "settings"];
     for (const route of routes) {
       await page.goto(`/#/${route}`);
       await waitForSnapshot(page);

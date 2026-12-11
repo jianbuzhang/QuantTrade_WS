@@ -1080,7 +1080,52 @@
       "</div>";
   }
 
-  QT.views = { overview, flow, market, account, trade, strategies, risk, connectivity, logs, settings };
+  function governance() {
+    const g = QT.state.governance.board;
+    if (!g) return '<div class="loading"><div class="spinner"></div><p>正在加载迭代治理数据…</p><span class="muted small">GET /api/v1/governance/board</span></div>';
+    const t = g.tasks;
+    const priorityRows = Object.keys(t.by_priority || {}).sort().map(p => {
+      const row = t.by_priority[p];
+      return "<tr><td><b>" + F.esc(p) + "</b></td><td class=\"num\">" + row.done + "</td><td class=\"num\">" + row.partial + "</td><td class=\"num\">" + row.todo + "</td></tr>";
+    }).join("");
+    const partialRows = (g.partials || []).length
+      ? g.partials.map(p => "<tr><td><b>" + F.esc(p.id) + "</b></td><td>" + F.esc(p.title) + "</td><td>" + badge(p.priority, "warn") + "</td><td class=\"small\">" + F.esc(p.reason) + "</td></tr>").join("")
+      : '<tr><td colspan="4" class="muted">当前没有部分完成项。</td></tr>';
+    const p0Rows = (g.todo_p0 || []).length
+      ? g.todo_p0.map(p => "<tr><td><b>" + F.esc(p.id) + "</b></td><td>" + F.esc(p.title) + "</td><td class=\"num\">" + p.estimate + " 人日</td></tr>").join("")
+      : '<tr><td colspan="3" class="muted">P0 待开发项已清零。</td></tr>';
+    const risk = g.risks || { items: [] };
+    const riskRows = (risk.items || []).length
+      ? risk.items.slice(0, 6).map(r => "<tr><td><b>" + F.esc(r.id) + "</b></td><td>" + F.esc(r.title) + "</td><td>" + badge(r.level, r.level === "critical" || r.level === "high" ? "danger" : "warn") + "</td><td>" + F.esc(r.owner) + "</td><td class=\"small\">" + F.esc(r.review_date || "—") + "</td></tr>").join("")
+      : '<tr><td colspan="5" class="muted">风险登记为空；可在风险中心写入。</td></tr>';
+    const adrRows = (g.adrs || []).map(a => "<div class=\"check-row pass\"><span class=\"check-icon\">✓</span><span><b>ADR-" + F.esc(a.id) + "</b> " + F.esc(a.title) + " <span class=\"muted small\">· " + F.esc(a.date) + "</span></span></div>").join("");
+    return '<div class="kpi-grid">' +
+        kpi("任务总数", t.total, "15 Epics · 124 Tasks") +
+        kpi("已实现", t.done, "done · " + F.pct(t.done_pct), "good") +
+        kpi("部分实现", t.partial, "partial", t.partial ? "warn" : "") +
+        kpi("待开发", t.todo, "todo · 剩余 " + t.remaining_days + " 人日", t.todo ? "warn" : "good") +
+      "</div>" +
+      '<div class="grid-12">' +
+        card("任务实现进度", '<div class="setting-row"><span>已实现</span><div class="bar"><i style="width:' + t.done_pct + '%"></i></div><b>' + F.pct(t.done_pct) + "</b></div>" +
+          '<div class="setting-row"><span>加权进度</span><div class="bar"><i style="width:' + t.weighted_pct + '%"></i></div><b>' + F.pct(t.weighted_pct) + "</b></div>" +
+          '<div class="table-wrap"><table class="table"><thead><tr><th>优先级</th><th>Done</th><th>Partial</th><th>Todo</th></tr></thead><tbody>' + priorityRows + "</tbody></table></div>" +
+          '<div class="hint">impl 徽标是开发实现状态；人工验收 checkbox 独立维护。</div>',
+          '<span class="badge ok">v' + F.esc(g.version) + " · Iteration " + g.iteration + "</span>", "col-7") +
+        card("部分完成与阻断", '<div class="table-wrap"><table class="table"><thead><tr><th>任务</th><th>标题</th><th>优先级</th><th>原因</th></tr></thead><tbody>' + partialRows + "</tbody></table></div>" +
+          '<div class="hint">阻断：' + (g.blockers || []).map(b => F.esc(b.id + " " + b.title + "：" + b.reason)).join("；") + "</div>",
+          badge(t.partial ? "需关注" : "正常", t.partial ? "warn" : "ok"), "col-5") +
+      "</div>" +
+      '<div class="grid-12">' +
+        card("周度风险登记", '<div class="info-list two"><div><span>Open</span><b>' + risk.open + "</b></div><div><span>Critical/High</span><b class=\"" + (risk.critical_open ? "neg" : "pos") + "\">" + risk.critical_open + "</b></div><div><span>逾期复核</span><b class=\"" + (risk.overdue_reviews ? "neg" : "pos") + "\">" + risk.overdue_reviews + "</b></div><div><span>总条目</span><b>" + risk.total + "</b></div></div>" +
+          '<div class="table-wrap"><table class="table"><thead><tr><th>ID</th><th>风险</th><th>等级</th><th>责任人</th><th>复核</th></tr></thead><tbody>' + riskRows + "</tbody></table></div>",
+          '<a class="link" href="#/risk">风险中心 →</a>', "col-6") +
+        card("ADR 与发布", '<div class="info-list two"><div><span>版本</span><b class="mono">' + F.esc(g.release.version) + "</b></div><div><span>Tag</span><b class=\"mono\">" + F.esc(g.release.tag) + "</b></div><div><span>Commit</span><b class=\"mono\" title=\"" + F.esc(g.release.commit || "") + "\">" + F.esc((g.release.commit || "—").slice(0, 12)) + "</b></div><div><span>生成时间</span><b>" + F.ts(g.generated_at) + "</b></div></div>" + adrRows,
+          '<a class="link" href="/tasks" target="_blank" rel="noopener">任务清单 →</a>', "col-6") +
+      "</div>" +
+      card("P0 待开发", '<div class="table-wrap"><table class="table"><thead><tr><th>任务</th><th>标题</th><th>估算</th></tr></thead><tbody>' + p0Rows + "</tbody></table></div>", "", "col-12");
+  }
+
+  QT.views = { overview, flow, market, account, trade, strategies, risk, connectivity, logs, settings, governance };
 
   QT.views.after = function (page) {
     const s = QT.state.snapshot;
@@ -1113,6 +1158,9 @@
     }
     if (page === "settings" && QT.loadDataPlatform && !QT.state.dataPlatform.loaded && !QT.state.dataPlatform.loading) {
       QT.loadDataPlatform();
+    }
+    if (page === "governance" && QT.loadGovernance && !QT.state.governance.loaded && !QT.state.governance.loading) {
+      QT.loadGovernance();
     }
     if (page === "logs" && QT.loadAudit && !QT.state.auditData.loaded && !QT.state.auditData.loading) {
       QT.loadAudit(true);

@@ -197,7 +197,7 @@
 
   function system() {
     return {
-      app: "QT Console", version: "0.41.0", env: "SIM",
+      app: "QT Console", version: "0.42.0", env: "SIM",
       storage: { mode: "memory", persisted: false, path: "—", size_bytes: 0, updated_at: null },
       modules: [
         { name: "FastAPI", role: "BFF / REST", version: "0.124", status: "online" },
@@ -209,7 +209,7 @@
         { name: "Risk Engine", role: "预交易风控", version: "1.0", status: "online" },
         { name: "Mock OMS", role: "订单 / 持仓 / 审计", version: "1.0", status: "online" },
         { name: "Realtime Hub", role: "WS / SSE 增量推送", version: "0.8", status: "online" },
-        { name: "Console UI", role: "可视化交易控制台", version: "0.41.0", status: "online" }
+        { name: "Console UI", role: "可视化交易控制台", version: "0.42.0", status: "online" }
       ],
       features: [
         { name: "登录与角色", status: "ready", detail: "trader / risk / viewer + 交易解锁" },
@@ -262,7 +262,7 @@
     const acc = accountView(views);
     const strategies = state.strategies.map(s => ({ ...s, positions: state.positions.filter(p => p.strategy === s.id).length }));
     return {
-      meta: { server_time: nowIso(), mode: "SIM", version: "0.41.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
+      meta: { server_time: nowIso(), mode: "SIM", version: "0.42.0", uptime_s: 3600, revision: 0, source: "offline-mock", disclaimer: "离线演示数据，不构成投资建议" },
       account: acc, account_sync: accountSyncView(acc), quotes: deep(state.quotes), positions: views,
       orders: deep(state.orders.slice(0, 30)), strategies,
       risk: riskView(acc, views), connectivity: connectivity(),
@@ -514,7 +514,7 @@
     const q = String(params.q || "").toLowerCase();
     const rows = state.audit.map(a => ({
       id: "LOG-" + a.id, ts: a.ts, level: "info", event: "audit", message: a.detail,
-      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.41.0",
+      service: "qt-bff", env: "SIM", app: "QT Console", version: "0.42.0",
       actor: a.actor, request_id: a.request_id, action: a.action, entity: a.entity,
       path: "/api/v1/audit", ip: null
     })).filter(item =>
@@ -527,7 +527,7 @@
 
   function logsSchema() {
     return {
-      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.41.0", path: "offline-mock",
+      format: "jsonl", service: "qt-bff", env: "SIM", version: "0.42.0", path: "offline-mock",
       fields: { ts: "时间", level: "级别", event: "事件", message: "消息", request_id: "请求 ID", actor: "操作者" },
       levels: ["debug", "info", "warn", "error"],
       redacted_keys: ["password", "token", "secret", "authorization"],
@@ -704,14 +704,47 @@
     return { drill: record, runbook: meta.runbook, audit_id: audit("RISK_DRILL", scenario, "风控演练：" + meta.title) };
   }
 
-  function freezeStatus() {
+  function governanceBoard() {
+  return {
+    ok: true,
+    version: "0.42.0",
+    iteration: 41,
+    commit: "offline",
+    generated_at: nowIso(),
+    tasks: {
+      total: 124, done: 97, partial: 4, todo: 23,
+      done_pct: 78.23, weighted_pct: 79.84, remaining_days: 48,
+      by_priority: { P0: { done: 64, partial: 2, todo: 10 }, P1: { done: 24, partial: 2, todo: 5 }, P2: { done: 9, partial: 0, todo: 8 } },
+      by_epic: {}
+    },
+    partials: [
+      { id: "T0.4", title: "容器化开发环境", priority: "P0", reason: "Docker 运行时待可用环境" },
+      { id: "T9A.1", title: "控制台技术选型与设计系统", priority: "P0", reason: "React 迁移未启动" },
+      { id: "T10.2", title: "四周运行与巡检", priority: "P0", reason: "真实 4 周运行待墙钟时间" },
+      { id: "T12.3", title: "S5 协整配对", priority: "P2", reason: "真实 EUR/GBP 数据待验证" }
+    ],
+    todo_p0: [
+      { id: "T0.5", title: "MT5 模拟账户与条款确认", estimate: 1 },
+      { id: "T1.1", title: "数据源选择与授权", estimate: 1 }
+    ],
+    risks: { ok: true, total: 3, open: 2, critical_open: 1, overdue_reviews: 0, items: [] },
+    adrs: [
+      { id: "0001", title: "采用零构建原生 JS", status: "已接受", date: "2026-12-05" },
+      { id: "0005", title: "模拟盘验收 GO/NO-GO 与双签", status: "已接受", date: "2026-12-09" }
+    ],
+    release: { version: "v0.42.0", tag: "v0.42.0", commit: "offline" },
+    blockers: [{ id: "E11", title: "小资金实盘", reason: "需 MT5、真实账户与验收 GO" }]
+  };
+}
+
+function freezeStatus() {
     const checks = [
       { id: "configs", label: "配置文件哈希可计算", ok: true, detail: "offline" },
       { id: "audit", label: "审计哈希链完整", ok: true, detail: "offline" },
       { id: "recovery", label: "恢复检查通过", ok: true, detail: "offline" },
       { id: "runbook", label: "P0/P1 Runbook 全覆盖", ok: true, detail: "offline" }
     ];
-    return { kind: "simulation-freeze", version: "0.41.0", git_commit: "offline", env: "SIM", generated_at: nowIso(), data_version: "sim-market-v1", configs: {}, strategies: [], checks: checks, ready: true, last_freeze: state.lastFreeze || null };
+    return { kind: "simulation-freeze", version: "0.42.0", git_commit: "offline", env: "SIM", generated_at: nowIso(), data_version: "sim-market-v1", configs: {}, strategies: [], checks: checks, ready: true, last_freeze: state.lastFreeze || null };
   }
 
   function freezeDeployment() {
@@ -807,7 +840,7 @@
     orderReplay, omsAuditSummary, accountSync, accountSyncNow, logs, logsSchema,
     alertDispatch, testAlert, runbooks, runbookCoverage, alertRunbook, drillRunbook,
     idempotencySummary, recovery, drills, runDrill, dailyReport, sendDailyReport,
-    riskDecisions, replayRiskDecision, riskDrills, runRiskDrill, freezeStatus, freezeDeployment,
+    riskDecisions, replayRiskDecision, riskDrills, runRiskDrill, governanceBoard, freezeStatus, freezeDeployment,
     riskParameters, positionSize, resetBreakers,
     dataOverview, generateData, rebuildCosts,
     resetDemo() { reset(); return snapshot(); }

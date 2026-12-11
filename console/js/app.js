@@ -79,7 +79,7 @@
       side.innerHTML = "<span>" + s.positions.length + " 持仓</span><span>" + unack + " 告警</span><span>" + s.strategies.filter(x => x.status === "running").length + " 运行</span>";
     }
     const ver = $("#sideVersion");
-    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.41.0") + " · SIM";
+    if (ver) ver.textContent = "v" + (s ? s.meta.version : "0.42.0") + " · SIM";
     const tick = $("#statusTick");
     if (tick && s) tick.textContent = "Tick " + s.connectivity.tick_age_s + "s";
     const lat = $("#statusLatency");
@@ -360,6 +360,24 @@
     }
   }
   QT.loadFreeze = loadFreeze;
+
+  async function loadGovernance(force) {
+    const data = QT.state.governance;
+    if (data.loading) return;
+    if (data.loaded && !force) return;
+    data.loading = true;
+    try {
+      data.board = await QTApi.governanceBoard();
+      data.loaded = true;
+      data.loading = false;
+      if (QT.state.page === "governance") render();
+    } catch (e) {
+      data.loading = false;
+      data.loaded = true;
+      QT.ui.toast("治理看板加载失败：" + e.message, "error");
+    }
+  }
+  QT.loadGovernance = loadGovernance;
 
   async function loadDataPlatform(force) {
     const data = QT.state.dataPlatform;

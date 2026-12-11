@@ -257,6 +257,10 @@
       () => request("/risk/drills/" + encodeURIComponent(scenario), { method: "POST" }),
       () => QTMock.runRiskDrill(scenario)
     ),
+    governanceBoard: () => withFallback(
+      () => request("/governance/board"),
+      () => QTMock.governanceBoard()
+    ),
     freezeStatus: () => withFallback(
       () => request("/deployment/freeze"),
       () => QTMock.freezeStatus()

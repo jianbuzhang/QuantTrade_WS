@@ -39,6 +39,7 @@
     reportData: { report: null, loading: false, loaded: false },
     freezeData: { manifest: null, loading: false, loaded: false },
     dataPlatform: { overview: null, loading: false, loaded: false },
+    governance: { board: null, loading: false, loaded: false },
     archiveData: { items: [], loading: false, loaded: false },
     modal: null,
     auth: { token: "", user: null, role: null, name: null, unlocked: false, offline: false, ready: false, expiresAt: null, preauth: null }
@@ -78,7 +79,8 @@
     { id: "risk", label: "风险", icon: "⚠", title: "风险中心", sub: "限额使用、风险桶、熔断与 Kill Switch" },
     { id: "connectivity", label: "通讯", icon: "⌘", title: "通讯与执行质量", sub: "网关心跳、Tick 年龄、延迟、拒单与滑点" },
     { id: "logs", label: "日志", icon: "▥", title: "监控与审计", sub: "结构化日志、告警与操作回放" },
-    { id: "settings", label: "设置", icon: "⚙", title: "设置与系统", sub: "主题、刷新频率、模块状态与文档入口" }
+    { id: "settings", label: "设置", icon: "⚙", title: "设置与系统", sub: "主题、刷新频率、模块状态与文档入口" },
+    { id: "governance", label: "治理", icon: "▦", title: "迭代治理看板", sub: "任务实现、风险登记、ADR 与发布状态" }
   ];
 
   const fmt = {

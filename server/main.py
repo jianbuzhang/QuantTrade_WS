@@ -32,6 +32,7 @@ from . import cost_calibration as cost_calibration_platform
 from . import data as data_platform
 from . import execution_compare as execution_compare_platform
 from . import features as feature_platform
+from . import governance as governance_platform
 from . import meta_label as meta_label_platform
 from . import monte_carlo as monte_carlo_platform
 from . import parameter_scan as parameter_scan_platform
@@ -881,6 +882,12 @@ def candles(
         return market.candles(symbol.upper(), tf, limit)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/governance/board", tags=["system"])
+def governance_board():
+    """Iteration board: task status, risk register, ADR and release state."""
+    return governance_platform.board()
 
 
 @app.get("/api/v1/config", tags=["system"])
