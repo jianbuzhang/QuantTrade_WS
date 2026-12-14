@@ -13,7 +13,8 @@ def test_task_parser_matches_source_of_truth() -> None:
     assert len(ids) == len(set(ids))
     by_id = {task["id"]: task for task in tasks}
     assert by_id["T0.1"]["impl"] == "done"
-    assert by_id["T12.3"]["impl"] == "partial"
+    assert by_id["T12.3"]["impl"] == "done"
+    assert by_id["T10.2"]["impl"] == "partial"
     assert by_id["T12.4"]["impl"] == "done"
     assert by_id["T13.4"]["impl"] == "todo"
 
@@ -23,7 +24,7 @@ def test_governance_board_aggregates_status_risk_and_adr() -> None:
     assert result["ok"] is True
     assert result["tasks"]["total"] == 124
     assert result["tasks"]["done"] + result["tasks"]["partial"] + result["tasks"]["todo"] == 124
-    assert any(item["id"] == "T12.3" for item in result["partials"])
+    assert any(item["id"] == "T10.2" for item in result["partials"])
     assert result["adrs"]
     assert result["release"]["version"].startswith("v")
     assert "risks" in result and "open" in result["risks"]

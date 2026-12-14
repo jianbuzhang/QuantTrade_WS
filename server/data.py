@@ -298,15 +298,31 @@ def audit_frame(frame: pd.DataFrame) -> dict[str, Any]:
     step = TF_SECONDS.get("M1", 60)
     if len(gaps):
         step = int(gaps.mode().iloc[0]) if not gaps.mode().empty else step
-    missing = int((gaps > step * 1.5).sum())
+    missing = 0
+    stamps = list(ordered["ts"])
+    for previous, current in zip(stamps[:-1], stamps[1:], strict=False):
+        delta = (current - previous).total_seconds()
+        if delta <= step * 1.5:
+            continue
+        expected = pd.date_range(
+            previous + pd.Timedelta(seconds=step),
+            current - pd.Timedelta(seconds=step),
+            freq=f"{step}s",
+            tz=UTC,
+        )
+        missing += int((expected.dayofweek < 5).sum())
     returns = ordered["close"].pct_change().dropna()
     jumps = int((returns.abs() > 0.05).sum())
+    daily = step >= 86400
+    missing_check = {"id": "missing_bars", "ok": missing == 0, "count": missing}
+    if daily:
+        missing_check["level"] = "warn"
     checks = [
         {"id": "duplicates", "ok": duplicates == 0, "count": duplicates},
         {"id": "invalid_ohlc", "ok": invalid_ohlc == 0, "count": invalid_ohlc},
         {"id": "negative_spread", "ok": negative_spread == 0, "count": negative_spread},
         {"id": "zero_spread", "ok": zero_spread == 0, "count": zero_spread, "level": "warn"},
-        {"id": "missing_bars", "ok": missing == 0, "count": missing},
+        missing_check,
         {"id": "jumps", "ok": jumps == 0, "count": jumps, "level": "warn"},
     ]
     issues = [item["id"] for item in checks if not item["ok"] and item.get("level") != "warn"]
