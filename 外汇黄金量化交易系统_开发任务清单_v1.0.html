@@ -396,27 +396,28 @@
 
   <div class="impl-panel">
     <span class="tag">DEV IMPL</span>
-    <span><b id="implDone">97</b> 已实现</span>
-    <span><b id="implPartial">4</b> 部分</span>
+    <span><b id="implDone">98</b> 已实现</span>
+    <span><b id="implPartial">3</b> 部分</span>
     <span><b id="implTodo">23</b> 待开发</span>
     <span class="hint">徽标 = 开发实现状态；勾选 = 人工验收，二者独立</span>
   </div>
 
   <div class="ok" style="margin-top:14px">
-    <b>当前实现进度（v0.43.0 · Iteration 43 · 97 done / 4 partial / 23 todo）：</b>
+    <b>当前实现进度（v0.44.0 · Iteration 44 · 98 done / 3 partial / 23 todo）：</b>
     11 页控制台（含治理看板）、手动下单闭环、策略干预、Kill Switch、改单/部分平仓、移动端应急、系统业务流已完成。
     <b>数据/回测：</b>T1.3–T1.6 / T1.8 Parquet/manifest/API/UTC 日历/质量审计/成本入库；CSV 导入与校验；
     T2 特征框架与技术特征；T3 事件内核/撮合/成本/绩效/回测存储/参数扫描；
     T4 同构校验/IS-OOS/Walk-Forward/Purged CV/参数敏感性/成本压力/Monte Carlo/评分卡；
-    T5 S1–S3/组合初测/策略文档/策略冻结；T12.2 S4 黄金 regime；T12.4 ML 元标签。
+    T5 S1–S3/组合初测/策略文档/策略冻结；T12.2 S4 黄金 regime；T12.3 S5 协整配对（ECB 真实日线）；
+    T12.4 ML 元标签。
     <b>交易/风控：</b>T6.1–T6.9 参数/仓位/检查链/熔断/过滤/Kill Switch/审计/演练；
     T7 路由/价格保护/部分成交/对账/执行质量/OMS 回放；
     T9A 认证/实时通道/控制台/双人复核/审计归档/自动化验收。
     <b>运维/验收：</b>T9 日志/指标/Grafana/告警/Runbook/日报/灾备；
     T10.1 部署冻结、T10.2 每日自动巡检、T10.3 成交对比、T10.4 告警复盘、
     T10.5 成本校准、T10.6 验收报告与双签；T13 ADR/覆盖率/安全审计/风险登记/发布流程。
-    <b>部分完成（4）：</b>T0.4 容器运行时待 CI；T9A.1 React 迁移未做；
-    T10.2 真实 4 周运行待计时；T12.3 真实 EUR/GBP 协整待验证。
+    <b>部分完成（3）：</b>T0.4 容器运行时待 CI；T9A.1 React 迁移未做；
+    T10.2 真实 4 周运行待计时。
     <b>当前阻断：</b>T10.6 验收保持 NO-GO；E11 小资金实盘需 MT5/真实账户，按红线暂不启动。
     详细状态见 <code>docs/开发进度.md</code> 与 <code>docs/软件说明书.md</code>。
   </div>
@@ -785,7 +786,7 @@ const EPICS = [
     tasks:[
       {id:"T12.1",title:"项目复盘",desc:"成本、策略、工程、运维全面复盘。",acc:"复盘报告与改进清单。",dep:"T11.6",est:2,p:"P1"},
       {id:"T12.2",title:"S4 黄金 regime",desc:"实际利率、美元、波动状态。",acc:"通过同一套门槛。",dep:"T4.7",est:3,p:"P2",impl:"done"},
-      {id:"T12.3",title:"S5 协整套利",desc:"EUR/GBP 残差、协整检验、z-score。",acc:"市场中性；回撤可控。",dep:"T4.7",est:4,p:"P2",impl:"partial"},
+      {id:"T12.3",title:"S5 协整套利",desc:"EUR/GBP 残差、协整检验、z-score。",acc:"市场中性；回撤可控。",dep:"T4.7",est:4,p:"P2",impl:"done"},
       {id:"T12.4",title:"ML 元标签",desc:"三重障碍、LightGBM、Purged CV。",acc:"相对主策略有增量；无泄漏。",dep:"T4.3",est:4,p:"P2",impl:"done"},
       {id:"T12.5",title:"多经纪商多账户",desc:"抽象执行适配器、资金分配。",acc:"切换经纪商不影响策略层。",dep:"T8.7",est:3,p:"P2"},
       {id:"T12.6",title:"策略退役机制",desc:"滚动绩效监控、自动降权/下线。",acc:"规则明确；有演练。",dep:"T11.6",est:2,p:"P2"},
