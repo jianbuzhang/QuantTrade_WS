@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuantTrade WS｜代码框架评估</title>
+<style>
+:root{color-scheme:light;--ink:#172b36;--muted:#465d67;--line:#c9d6d8;--accent:#006960}
+*{box-sizing:border-box}body{margin:0;background:#f3f6f5;color:var(--ink);font:16px/1.7 system-ui,sans-serif}main{max-width:1060px;margin:auto;padding:32px 24px 64px}header,section{background:white;border:1px solid var(--line);padding:clamp(18px,4vw,38px);margin-bottom:18px;border-radius:12px}header{background:#14333a;color:white;border:none}header p{max-width:56em}h1,h2,h3{line-height:1.35;margin:0 0 .55em}h1{font-size:clamp(29px,5vw,46px)}h2{font-size:25px}h3{font-size:19px}p{margin:.5em 0}.meta,small{font-size:14px}.meta{color:#bfe0db}.label{font-size:13px;font-weight:700;color:var(--accent);letter-spacing:.08em}nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin:8px 0 20px}a{color:#005f66;text-underline-offset:3px}a:focus-visible{outline:3px solid #e59522}article{padding:17px 0;border-top:1px solid var(--line)}article:last-child{padding-bottom:0}small{color:var(--muted)}code{font: .92em ui-monospace,monospace;overflow-wrap:anywhere}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}.box{padding:15px;background:#eef5f3;border-radius:6px}.flow{border-left:4px solid var(--accent);padding:8px 15px;background:#f3f7f7}.flag{color:#8c381f;font-weight:700}.step{font-weight:700;color:var(--accent)}@media print{body{background:white}main{max-width:none;padding:0}header{background:white;color:var(--ink)}.meta{color:var(--muted)}nav{display:none}section,header{border:0;padding:10px 0}article,.box{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header><p class="meta">QuantTrade WS · v0.44.0 · Iteration 44 · 基线 291282c · 2026-12-17</p>
+<h1>代码框架评估</h1><p><strong>结论：适合继续做 SIM 研究和联调，不宜据此放行实盘。</strong> 控制台已能从下单预览追踪到成交、持仓和审计；最需要补强的是异常情况下的可信度：停机后是否还会成交、重启是否保全账本、页面上的“已提交”是否来自服务端。</p></header>
+<nav aria-label="报告目录"><a href="#findings">优先修复</a><a href="#architecture">架构与功能</a><a href="#plan">升级顺序</a><a href="#evidence">验证范围</a></nav>
+<section id="findings"><span class="label">01 / 正确性</span><h2>优先修复的七个问题</h2><p>按潜在影响排序。“静态”表示已核对源码路径，未执行故障演练；“实测”表示本次运行得到结果。以下均针对 SIM 或研究环境，不代表发生过真实账户事故。</p>
+<article><h3>1. 快照损坏时，恢复流程可能清空仍完好的交易账本</h3>
+<p><span class="flag">优先阻断 · 静态</span>　<code>load()</code> 对“没有快照”和“快照 JSON 不可解析”都返回空值。构造函数在启动对账前调用 <code>reset()</code>，重建订单、事件、成交、持仓四张表。这使一次局部损坏可能扩大为历史账本丢失。</p>
+<p><b>修复与验收：</b>区分首次初始化与恢复失败；后者只读启动、告警并保留原库。在带历史成交的临时库中损坏快照，重启后四表记录和校验值应不变，且交易被禁用。</p>
+<small>T9.7 / T7.5 · <a href="../server/store.py">store.py</a>：load（387–396）、reset_ledger（897–903）；<a href="../server/state.py">state.py</a>：启动分支（103–110）、reset（427–432）</small></article>
+<article><h3>2. Kill Switch 清空持仓，却未消除存量挂单的风险</h3>
+<p><span class="flag">优先阻断 · 静态</span>　停机设置标志、停止策略并全平；快照刷新仍调用撮合，撮合器仍接受未成交及部分成交订单。旧单触价后可以重新建立敞口，无须用户再次下单。</p>
+<p><b>修复与验收：</b>在同一停机边界撤销剩余委托并阻止增加敞口的撮合，逐笔审计。分别保留未成交单和部分成交单，停机后跨过触发价，多次刷新与重启后都不得新增成交或持仓。</p>
+<small>T6.6 / T7.4 · <a href="../server/state.py">state.py</a>：snapshot（2927–2933）、_match_limit_orders（3562–3573）、flatten_all（3958–3966）、kill_switch（4086–4089）</small></article>
+<article><h3>3. 在线下单失联时，本地演示结果可能被报成提交成功</h3>
+<p><span class="flag">优先阻断 · 静态</span>　HTTP 拒绝会抛错，但网络异常走 <code>withFallback()</code>，转而调用 <code>QTMock.place()</code>。若本地预检通过，界面会用本地订单号提示成功。服务端未收到请求与已接单但响应丢失，是两种完全不同的状态。</p>
+<p><b>修复与验收：</b>显式进入离线演示后才能进行本地模拟写入；在线写入超时标为“结果待核对”。以原幂等键查单，再决定是否重试。分别验证请求未送达和回执丢失：前者不报成功，后者最多一笔服务端订单。</p>
+<small>T9A.9 · <a href="../console/js/api.js">api.js</a>：request、withFallback（100–106）、place（368–371）；<a href="../console/js/app.js">app.js</a>：submitOrder（1235–1245）</small></article>
+<article><h3>4. “运行完成度”通过，不等于已连续运行四周</h3>
+<p><b>验收阻断 · 静态</b>　计划最短可为一天，计划到期即算完成；手动巡检按次数累计，失败也计数。验收只检查已完成且至少 20 条记录，未核对实际跨度、独立日期和检查结果。因此这一项可能提前通过，不代表其余五项也会通过。</p>
+<p><b>修复与验收：</b>将 28 天实际跨度与按运行批次、日期去重的合格巡检分别校验，明确周末及漏检规则。短计划、同日重复和失败记录均不能替代连续运行证据；证据不全维持 NO-GO。</p>
+<small>T10.2 / T10.6 · <a href="../server/main.py">main.py</a>：simulation_start（1396–1402）；<a href="../server/simulation.py">simulation.py</a>：record_checkpoint、status；<a href="../server/simulation_acceptance.py">simulation_acceptance.py</a>：build_report（50–52）</small></article>
+<article><h3>5. 回测空单恰好平仓时，交易记录与已实现盈亏遗漏</h3>
+<p><b>研究结果受影响 · 实测</b>　用回测引擎对同一数量先以 101 卖出，再以 102 买回：两笔均成交、期末仓位为 0，但 <code>trades == []</code>。应有一笔亏损的已平交易。判断条件只比较前后仓位是否大于零，负数到零没有进入结算分支。</p>
+<p><b>修复与验收：</b>按反向成交实际抵消的数量结算，再处理剩余仓位；覆盖多空对称、部分减仓、归零及反手。公式核对逐笔盈亏与账户余额后，重跑受影响的绩效及策略筛选。</p>
+<small>T3.3 / T3.5 / T3.6 · <a href="../server/backtest_engine.py">backtest_engine.py</a>：BacktestEngine._fill（264–314）；样本构造取自 <a href="../tests/test_backtest_engine.py">test_backtest_engine.py</a> 的 bars()</small></article>
+<article><h3>6. 分批成交后，账本持仓均价可能仍是第一笔价格</h3>
+<p><b>对账盲区 · 静态</b>　内存按成交数量重算加权均价；持仓表冲突更新时写数量却没有写 <code>entry</code>。现有持仓对账比较数量和状态，不比较均价，因此可能显示数量一致而成本不同。</p>
+<p><b>修复与验收：</b>同步持仓成本，并用逐笔成交的加权价交叉核对。两笔不同价格成交后，快照、持仓表和成交重建值应在合约精度内一致；人为引入价差必须触发对账异常。</p>
+<small>T7.4 / T7.5 · <a href="../server/state.py">state.py</a>：_match_limit_orders（3644–3652）；<a href="../server/store.py">store.py</a>：upsert_position（838–843）、reconcile_ledger（1624–1631）</small></article>
+<article><h3>7. WebSocket 仍连通时，页面可能把旧快照标为“实时”</h3>
+<p><b>状态误判 · 静态</b>　服务端采样异常会跳过一轮；客户端连接后停止轮询，心跳只测往返延迟。传输通畅并不能证明行情或账户在更新；本发现针对显示状态，不据此断言服务端一定放单。</p>
+<p><b>修复与验收：</b>分别展示通道连通性和最后有效数据时间。保持心跳、暂停业务帧超过 5 秒后，界面应显示“数据陈旧”、禁用下单；收到新鲜快照并校验序号后才恢复。</p>
+<small>T9A.3 / T9A.9 · <a href="../server/realtime.py">realtime.py</a>：_run（120–128）；<a href="../console/js/app.js">app.js</a>：connectWebSocket、startPing、handleFrame、updateTopbar</small></article></section>
+<section id="architecture"><span class="label">02 / 系统地图</span><h2>两条主链：在线模拟交易与离线研究</h2>
+<p class="flow"><b>在线 SIM：</b>浏览器下单预览与确认 → FastAPI 鉴权与交易解锁 → 服务端风控与模拟 OMS → SQLite 交易账本与审计。反向读取经快照、WebSocket 增量、SSE 或轮询回到控制台。</p>
+<p class="flow"><b>研究：</b>导入或生成行情 → Parquet 与版本清单 → 特征与策略信号 → 下一根 K 线撮合、成本和账户估值 → 样本外验证、结果存储与冻结。研究输出不是经纪商成交回报。</p>
+<div class="grid">
+<div class="box"><b>控制台与实时</b><p>原生 JS 零构建，11 页覆盖交易、行情、治理等操作。<a href="../console/js/views.js">views.js</a> 渲染页面，<a href="../console/js/api.js">api.js</a> 访问后端；离线演示在浏览器内另存状态。实时服务用序号和有界历史补帧。</p></div>
+<div class="box"><b>交易与保护</b><p><a href="../server/main.py">main.py</a> 暴露 API；<a href="../server/auth.py">auth.py</a> 管理身份与角色，<a href="../server/risk.py">risk.py</a> 计算风险，<a href="../server/state.py">state.py</a> 编排模拟订单、成交、持仓和对账。高风险操作另有双人复核。</p></div>
+<div class="box"><b>账本与运维</b><p><a href="../server/store.py">store.py</a> 同时保存恢复快照、规范化交易记录与链式审计；<a href="../server/archive.py">archive.py</a> 提供归档校验。指标、日志、告警和处置手册支持追查，但本地哈希链不等于外部不可改写备份。</p></div>
+<div class="box"><b>研究与验证</b><p><a href="../server/data.py">data.py</a>、<a href="../server/features.py">features.py</a> 组织数据和特征；<a href="../server/backtest_engine.py">backtest_engine.py</a> 撮合，<a href="../server/validation.py">validation.py</a> 实现滚动验证和隔离样本的交叉验证。项目记录的 ECB 真实数据是日线收盘价，不能验证盘中成交质量。</p></div>
+</div></section>
+<section id="plan"><span class="label">03 / 决策顺序</span><h2>先恢复证据可信度，再扩展技术栈</h2>
+<p><span class="step">第一步｜保护现有账本与模拟账户。</span> 将问题 1–3 的验收条件加入恢复、停机和下单回执测试。先做可恢复备份，在临时数据库演练；不要用真实留存的 SIM 历史试验重置流程。</p>
+<p><span class="step">第二步｜重建研究与验收依据。</span> 修复问题 4–7，复算持仓成本和回测报告，标明受影响的历史结果。再为 T4.1 增加窗口边界验收：<a href="../server/validation.py">split_is_oos（119–150）</a> 当前只用 <code>oos_months</code> 划分，<code>is_months</code> 写入元数据却未限制训练集；6 个月与 24 个月的训练集应能区分。</p>
+<p><span class="step">第三步｜按已有风险拆模块。</span> <code>snapshot()</code> 既供观察又推进撮合，读频率会影响模拟执行节奏。先用确定性行情测试固定成交序列，再把撮合时钟从读接口分离。多实例广播之前先明确唯一成交写入者；仅增加 Redis 推送不能解决重复撮合。</p>
+<p><span class="step">最后｜用运行证据决定发布。</span> T0.4 留存 Docker/CI 实际运行与卷恢复证据；T10.2 累积真实连续四周巡检，再评 T10.6。T9A.1 的 React 迁移可后置，不应取代交易正确性修复。未过 G4/G5 与独立评审，不接实盘。</p></section>
+<section id="evidence"><span class="label">04 / 可追溯性</span><h2>验证范围与限制</h2>
+<p><b>基线：</b><a href="../外汇黄金量化交易系统_开发任务清单_v1.0.html">任务清单</a>记录 124 项：98 done、3 partial、23 todo。它们是开发实现状态，不等于人工验收；本报告是只读审阅，不变更徽标、版本或验收勾选。</p>
+<p><b>本次运行：</b><code>python -m pytest -q tests/test_tasklist.py tests/test_backtest_engine.py</code> 共 8 项通过；另跑了上文的空单平仓样例。尝试加入 <code>tests/test_simulation_acceptance.py</code> 时，因环境缺少 FastAPI，测试收集失败，不能据此判断该套件通过或失败。</p>
+<p><b>未验证：</b>全量 pytest、浏览器端到端、容器运行、四周墙钟记录及经纪商对账。本报告不构成安全审计、实盘资格认定或收益判断。后续复核入口：<a href="../.github/workflows/ci.yml">CI 配置</a>、<a href="开发进度.md">开发进度</a>、<a href="adr/0005-simulation-go-no-go.md">模拟盘验收决策</a>。</p>
+</section></main></body></html>
